@@ -1,0 +1,119 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { ShoppingCart, X, Trash2 } from "lucide-react";
+import { supabaseBrowser } from "@/lib/supabase/client";
+
+export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean };
+export type Medio = { id_medio:number; nombre:string };
+const money = (n:number) => n.toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
+const precioDe = (p:Prod) => Number(p.precio_oferta ?? p.precio_publico ?? 0);
+const num = (s:string) => Number(s.replace(",", ".")) || 0;
+const KEY = "dtup-carrito";
+
+export default function Tienda({ productos, medios, logueado }: { productos:Prod[]; medios:Medio[]; logueado:boolean }) {
+  const [cat, setCat] = useState("Todas");
+  const [cart, setCart] = useState<Record<number,string>>({});
+  const [abierto, setAbierto] = useState(false);
+  const [medio, setMedio] = useState(""); const [nota, setNota] = useState("");
+  const [msg, setMsg] = useState<{ok:boolean;t:string}|null>(null); const [env, setEnv] = useState(false);
+
+  useEffect(() => { try { const s = localStorage.getItem(KEY); if (s) setCart(JSON.parse(s)); } catch {} }, []);
+  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch {} }, [cart]);
+  useEffect(() => { if (!medio && medios[0]) setMedio(String(medios[0].id_medio)); }, [medios, medio]);
+
+  const cats = useMemo(() => ["Todas", ...Array.from(new Set(productos.map((p) => p.categoria))).sort()], [productos]);
+  const visibles = cat === "Todas" ? productos : productos.filter((p) => p.categoria === cat);
+  const lineas = productos.filter((p) => cart[p.id_producto] !== undefined);
+  const total = lineas.reduce((a, p) => a + precioDe(p) * num(cart[p.id_producto]), 0);
+  const cantidadTotal = lineas.length;
+
+  const agregar = (p:Prod) => { setCart((c) => (c[p.id_producto] !== undefined ? c : { ...c, [p.id_producto]: "1" })); setAbierto(true); setMsg(null); };
+  const quitar = (id:number) => setCart((c) => { const n = { ...c }; delete n[id]; return n; });
+
+  async function confirmar() {
+    const items = lineas.map((p) => ({ id_producto: p.id_producto, cantidad: num(cart[p.id_producto]) }));
+    if (items.some((i) => !(i.cantidad > 0))) return setMsg({ ok:false, t:"Revisá las cantidades." });
+    setEnv(true); setMsg(null);
+    const { data, error } = await supabaseBrowser().rpc("crear_pedido", { p_items: items, p_id_medio: Number(medio), p_nota: nota || null });
+    setEnv(false);
+    if (error) return setMsg({ ok:false, t:error.message });
+    const nombre = medios.find((m) => String(m.id_medio) === medio)?.nombre ?? "";
+    setCart({}); setNota("");
+    setMsg({ ok:true, t:`¡Pedido #${data} recibido! ${nombre.toLowerCase().includes("mercado") ? "Coordinamos el pago con Mercado Pago con vos." : `Pagás con ${nombre.toLowerCase()} al retirar o recibir.`} Podés seguirlo en "Mis pedidos".` });
+  }
+
+  const campo = "w-full rounded-lg border border-line bg-panel px-3 py-2.5 text-sm outline-none focus:border-accent";
+  return (
+    <>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {cats.map((c) => (
+            <button key={c} onClick={() => setCat(c)} className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm ${cat === c ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>{c}</button>
+          ))}
+        </div>
+        <button onClick={() => setAbierto(true)} className="relative flex shrink-0 items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover">
+          <ShoppingCart size={16} />Carrito
+          {cantidadTotal > 0 && <span className="grid size-5 place-items-center rounded-full bg-accent text-xs text-accent-fg">{cantidadTotal}</span>}
+        </button>
+      </div>
+
+      {msg?.ok && !abierto && <p className="mb-4 rounded-lg border border-line bg-panel p-3 text-sm">{msg.t}</p>}
+
+      {visibles.length === 0 ? <p className="mt-24 text-center text-muted">Todavía no hay productos publicados.</p> : (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+          {visibles.map((p) => (
+            <article key={p.id_producto} className="flex flex-col rounded-xl border border-line bg-panel p-4">
+              <p className="text-xs text-muted">{p.categoria}{p.marca ? ` · ${p.marca}` : ""}</p>
+              <h2 className="mt-1 font-semibold leading-snug">{p.nombre}</h2>
+              {p.es_fraccion && <p className="mt-1 text-xs text-muted">Se vende fraccionado{p.tipo_fraccion ? ` (por ${p.tipo_fraccion})` : ""}</p>}
+              <div className="mt-3 flex items-baseline gap-2">
+                {p.precio_oferta != null
+                  ? <><span className="text-lg font-bold text-accent">{money(Number(p.precio_oferta))}</span><span className="text-sm text-muted line-through">{money(Number(p.precio_publico ?? 0))}</span></>
+                  : <span className="text-lg font-bold">{p.precio_publico != null ? money(Number(p.precio_publico)) : "Consultar"}</span>}
+              </div>
+              <button onClick={() => agregar(p)} disabled={!p.disponible || p.precio_publico == null} className="mt-3 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
+                {p.disponible ? "Agregar" : "Sin stock"}
+              </button>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {abierto && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={() => setAbierto(false)}>
+          <aside className="flex h-full w-full max-w-md flex-col border-l border-line bg-bg p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-bold">Tu pedido</h2><button aria-label="Cerrar" onClick={() => setAbierto(false)}><X size={20} /></button></div>
+            <div className="flex-1 space-y-2 overflow-y-auto">
+              {msg?.ok && <p className="rounded-lg border border-line bg-panel p-3 text-sm">{msg.t}</p>}
+              {lineas.length === 0 && !msg?.ok && <p className="py-10 text-center text-sm text-muted">Tu carrito está vacío.</p>}
+              {lineas.map((p) => (
+                <div key={p.id_producto} className="flex items-center gap-2 rounded-lg border border-line bg-panel p-3">
+                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{p.nombre}</p><p className="text-xs text-muted">{money(precioDe(p))}{p.es_fraccion ? ` por ${p.tipo_fraccion ?? "unidad"}` : " c/u"}</p></div>
+                  <input inputMode="decimal" value={cart[p.id_producto]} onChange={(e) => setCart((c) => ({ ...c, [p.id_producto]: e.target.value }))} className="w-20 rounded-lg border border-line bg-bg px-2 py-1.5 text-right text-sm" aria-label="Cantidad" />
+                  <p className="w-24 text-right text-sm font-semibold">{money(precioDe(p) * num(cart[p.id_producto]))}</p>
+                  <button aria-label="Quitar" onClick={() => quitar(p.id_producto)} className="text-muted hover:text-accent"><Trash2 size={16} /></button>
+                </div>
+              ))}
+            </div>
+            {lineas.length > 0 && (
+              <div className="space-y-3 border-t border-line pt-3">
+                <div className="flex items-baseline justify-between"><span className="text-muted">Total</span><span className="text-2xl font-bold">{money(total)}</span></div>
+                {!logueado ? (
+                  <Link href="/login" className="block rounded-lg bg-accent py-3 text-center text-sm font-semibold text-accent-fg">Ingresá para hacer tu pedido</Link>
+                ) : (
+                  <>
+                    <select value={medio} onChange={(e) => setMedio(e.target.value)} className={campo}>{medios.map((m) => <option key={m.id_medio} value={m.id_medio}>{m.nombre}</option>)}</select>
+                    <textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={2} placeholder="Retiro en el local o envío (indicá dirección) y cualquier aclaración" className={campo} />
+                    {msg && !msg.ok && <p className="text-sm text-accent">{msg.t}</p>}
+                    <button onClick={confirmar} disabled={env} className="w-full rounded-lg bg-accent py-3 text-sm font-semibold text-accent-fg disabled:opacity-50">{env ? "Enviando..." : "Confirmar pedido"}</button>
+                  </>
+                )}
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}
