@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { SECCIONES } from "@/lib/secciones";
+import { SECCIONES, CAMPOS_PRODUCTO } from "@/lib/secciones";
 import { altaVendedor } from "./acciones";
 
 export type Perfil = { id: string; nombre: string | null; email: string | null; rol: string; permisos: string[] | null };
@@ -10,18 +10,41 @@ export type Perfil = { id: string; nombre: string | null; email: string | null; 
 const INICIALES = ["stock", "ventas", "pedidos"];
 const campo = "w-full rounded-lg border border-line bg-bg px-3 py-2.5 text-sm outline-none focus:border-accent";
 
+const CAMPOS_INICIALES = ["productos.datos", "productos.imagen"];
+
 function Casillas({ marcadas, onToggle }: { marcadas: string[]; onToggle: (k: string) => void }) {
   return (
-    <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-      {SECCIONES.map((s) => (
-        <label key={s.k} className="flex cursor-pointer items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={marcadas.includes(s.k)} onChange={() => onToggle(s.k)} />
-          {s.label}
-        </label>
-      ))}
+    <div className="space-y-3">
+      <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+        {SECCIONES.map((s) => (
+          <label key={s.k} className="flex cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={marcadas.includes(s.k)} onChange={() => onToggle(s.k)} />
+            {s.label}
+          </label>
+        ))}
+      </div>
+      {marcadas.includes("productos") && (
+        <div className="rounded-lg border border-line p-3">
+          <p className="mb-2 text-xs text-muted">En Productos, este vendedor puede ver y editar solo lo que tildes. Lo destildado queda oculto y bloqueado.</p>
+          <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+            {CAMPOS_PRODUCTO.map((c) => (
+              <label key={c.k} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={marcadas.includes(c.k)} onChange={() => onToggle(c.k)} />
+                {c.label}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
+// Al tildar Productos se preseleccionan los campos seguros; al destildarlo se quitan todos los campos.
+const alternarLista = (lista: string[], k: string) => {
+  if (lista.includes(k)) return lista.filter((x) => x !== k && !(k === "productos" && x.startsWith("productos.")));
+  return k === "productos" ? [...lista, k, ...CAMPOS_INICIALES.filter((c) => !lista.includes(c))] : [...lista, k];
+};
 
 export default function Usuarios({ perfiles }: { perfiles: Perfil[] }) {
   const router = useRouter();
@@ -34,7 +57,7 @@ export default function Usuarios({ perfiles }: { perfiles: Perfil[] }) {
 
   async function alternar(id: string, k: string) {
     const actual = mapa[id] ?? [];
-    const nuevo = actual.includes(k) ? actual.filter((x) => x !== k) : [...actual, k];
+    const nuevo = alternarLista(actual, k);
     setMapa((m) => ({ ...m, [id]: nuevo })); setErr("");
     const { error } = await supabaseBrowser().from("perfiles").update({ permisos: nuevo }).eq("id", id);
     if (error) { setMapa((m) => ({ ...m, [id]: actual })); setErr(error.message); }
@@ -80,7 +103,7 @@ export default function Usuarios({ perfiles }: { perfiles: Perfil[] }) {
           <input className={campo} type="email" placeholder="Correo" value={email} onChange={(e) => setEmail(e.target.value)} required />
           <input className={campo} type="text" placeholder="Contraseña inicial (mín. 6)" value={pass} onChange={(e) => setPass(e.target.value)} />
         </div>
-        <Casillas marcadas={nuevos} onToggle={(k) => setNuevos((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))} />
+        <Casillas marcadas={nuevos} onToggle={(k) => setNuevos((c) => alternarLista(c, k))} />
         {msg && <p className={`text-sm ${msg.ok ? "" : "text-accent"}`}>{msg.t}</p>}
         <button disabled={env} className="rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-accent-fg disabled:opacity-50">{env ? "Guardando..." : "Dar de alta"}</button>
       </form>

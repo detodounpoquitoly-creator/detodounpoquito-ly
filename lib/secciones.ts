@@ -13,3 +13,14 @@ export const SECCIONES = [
 ] as const;
 
 export type Seccion = (typeof SECCIONES)[number]["k"];
+
+// Casilleros de la pantalla Productos que se pueden habilitar por vendedor (se guardan en perfiles.permisos).
+export const CAMPOS_PRODUCTO = [
+  { k: "productos.datos", label: "Nombre, código, categoría, marca, descripción, IVA y fraccionado" },
+  { k: "productos.imagen", label: "Imagen" },
+  { k: "productos.stock", label: "Stock mínimo" },
+  { k: "productos.publicar", label: "Publicar / ocultar y activar / desactivar" },
+  { k: "productos.precios", label: "Editar precio público y de reventa" },
+  { k: "productos.costos", label: "Ver y editar costos y márgenes" },
+] as const;
+export type CampoProducto = (typeof CAMPOS_PRODUCTO)[number]["k"];
