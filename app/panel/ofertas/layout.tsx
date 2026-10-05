@@ -1,7 +1,5 @@
-import { redirect } from "next/navigation";
-import { usuarioActual } from "@/lib/supabase/server";
-export default async function SoloAdmin({ children }: { children: React.ReactNode }) {
-  const { rol } = await usuarioActual();
-  if (rol !== "administrador") redirect("/panel");
+import { guardia } from "@/lib/permisos";
+export default async function Guardia({ children }: { children: React.ReactNode }) {
+  await guardia("ofertas");
   return children;
 }

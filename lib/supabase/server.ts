@@ -13,7 +13,7 @@ export type Rol = "cliente" | "vendedor" | "administrador";
 export async function usuarioActual() {
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return { sb, user: null, rol: null as Rol | null, nombre: null as string | null };
-  const { data } = await sb.from("perfiles").select("rol,nombre").eq("id", user.id).single();
-  return { sb, user, rol: (data?.rol ?? "cliente") as Rol, nombre: (data?.nombre ?? user.email) as string };
+  if (!user) return { sb, user: null, rol: null as Rol | null, nombre: null as string | null, permisos: [] as string[] };
+  const { data } = await sb.from("perfiles").select("rol,nombre,permisos").eq("id", user.id).single();
+  return { sb, user, rol: (data?.rol ?? "cliente") as Rol, nombre: (data?.nombre ?? user.email) as string, permisos: (data?.permisos ?? []) as string[] };
 }
