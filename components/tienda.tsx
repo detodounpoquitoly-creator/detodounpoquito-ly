@@ -4,12 +4,26 @@ import Link from "next/link";
 import { ShoppingCart, X, Trash2 } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
-export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean };
+export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null };
 export type Medio = { id_medio:number; nombre:string };
 const money = (n:number) => n.toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
 const precioDe = (p:Prod) => Number(p.precio_oferta ?? p.precio_publico ?? 0);
 const num = (s:string) => Number(s.replace(",", ".")) || 0;
 const KEY = "dtup-carrito";
+
+// Foto del producto; si no tiene (o no carga), se muestra el logo del local.
+function Foto({ url, alt }: { url?: string | null; alt: string }) {
+  const [falla, setFalla] = useState(false);
+  const logo = !url || falla;
+  return (
+    <div className="mb-3 grid aspect-square place-items-center overflow-hidden rounded-lg bg-bg">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={logo ? "/logo.png" : url!} alt={logo ? "De Todo Un Poquito" : alt} loading="lazy"
+        onError={() => { if (!logo) setFalla(true); }}
+        className={logo ? "size-1/2 object-contain opacity-60" : "size-full object-cover"} />
+    </div>
+  );
+}
 
 export default function Tienda({ productos, medios, logueado }: { productos:Prod[]; medios:Medio[]; logueado:boolean }) {
   const [cat, setCat] = useState("Todas");
@@ -71,6 +85,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
           {visibles.map((p) => (
             <article key={p.id_producto} className="flex flex-col rounded-xl border border-line bg-panel p-4">
+              <Foto url={p.imagen_url} alt={p.nombre} />
               <p className="text-xs text-muted">{p.categoria}{p.marca ? ` · ${p.marca}` : ""}</p>
               <h2 className="mt-1 font-semibold leading-snug">{p.nombre}</h2>
               {p.es_fraccion && <p className="mt-1 text-xs text-muted">Se vende fraccionado{p.tipo_fraccion ? ` (por ${p.tipo_fraccion})` : ""}</p>}

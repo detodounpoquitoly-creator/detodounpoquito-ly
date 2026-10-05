@@ -32,12 +32,26 @@ const vacio: Form = {
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
 
+type Filtro = "todos" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos";
+const POR_PAGINA = 50;
+const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
+  { k: "todos", t: "Todos", f: () => true },
+  { k: "ocultos", t: "Sin publicar", f: (i) => !i.visible_web },
+  { k: "visibles", t: "Publicados", f: (i) => i.visible_web },
+  { k: "sinprecio", t: "Sin precio", f: (i) => i.precio_publico <= 0 },
+  { k: "sincosto", t: "Sin costo", f: (i) => i.costo_unitario <= 0 },
+  { k: "inactivos", t: "Inactivos", f: (i) => i.estado !== "ACTIVO" },
+];
+
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
 
 export default function ProductosPage() {
   const [items, setItems] = useState<Form[]>([]);
   const [q, setQ] = useState("");
+  const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [pagina, setPagina] = useState(0);
+  const [sel, setSel] = useState<Set<number>>(new Set());
   const [form, setForm] = useState<Form | null>(null);
   const [msg, setMsg] = useState("");
   const [margenes, setMargenes] = useState<{ categoria: string; presentacion: string; margen: number }[]>([]);
@@ -70,11 +84,29 @@ export default function ProductosPage() {
 
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return t
-      ? items.filter((i) =>
-          [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t))
-      : items;
-  }, [items, q]);
+    const f = FILTROS.find((x) => x.k === filtro)!.f;
+    return items.filter((i) => f(i) && (!t || [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t)));
+  }, [items, q, filtro]);
+  const cuenta = useMemo(() => Object.fromEntries(FILTROS.map((x) => [x.k, items.filter(x.f).length])), [items]);
+  const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
+  const pag = Math.min(pagina, paginas - 1);
+  const visiblesPag = filtrados.slice(pag * POR_PAGINA, (pag + 1) * POR_PAGINA);
+
+  // Publicar = activo + visible en la tienda. Nunca se publica un producto sin precio.
+  async function publicar(ids: number[], publicar: boolean) {
+    const validos = publicar ? ids.filter((id) => (items.find((i) => i.id_producto === id)?.precio_publico ?? 0) > 0) : ids;
+    const omitidos = ids.length - validos.length;
+    if (!validos.length) return setMsg("Ninguno tiene precio cargado: no se pueden publicar.");
+    const r = await sb.from("productos")
+      .update(publicar ? { estado: "ACTIVO", visible_web: true } : { visible_web: false })
+      .in("id_producto", validos);
+    if (r.error) return setMsg(r.error.message);
+    setSel(new Set());
+    setMsg(`${publicar ? "Publicados" : "Ocultados"}: ${validos.length}.` + (omitidos ? ` Omitidos por no tener precio: ${omitidos}.` : ""));
+    cargar();
+  }
+  const alternarSel = (id: number) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const todosPag = visiblesPag.length > 0 && visiblesPag.every((p) => sel.has(p.id_producto!));
 
   async function guardar() {
     if (!form) return;
@@ -166,15 +198,34 @@ export default function ProductosPage() {
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-semibold">Productos</h1>
         <input className={input + " max-w-xs"} placeholder="Buscar nombre, código, marca…"
-          value={q} onChange={(e) => setQ(e.target.value)} />
+          value={q} onChange={(e) => { setQ(e.target.value); setPagina(0); }} />
         <button className={btn} onClick={() => setForm({ ...vacio })}>+ Nuevo producto</button>
         {msg && <span className="text-sm text-muted">{msg}</span>}
       </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {FILTROS.map((x) => (
+          <button key={x.k} onClick={() => { setFiltro(x.k); setPagina(0); setSel(new Set()); }}
+            className={`rounded-full border px-3 py-1 text-sm ${filtro === x.k ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
+            {x.t} ({cuenta[x.k] ?? 0})
+          </button>
+        ))}
+      </div>
+      {sel.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-accent p-2 text-sm">
+          <span>{sel.size} seleccionados</span>
+          <button className={btn} onClick={() => publicar([...sel], true)}>Publicar en la tienda</button>
+          <button className={btn} onClick={() => publicar([...sel], false)}>Ocultar de la tienda</button>
+          <button className={btn} onClick={() => setSel(new Set())}>Limpiar</button>
+        </div>
+      )}
 
       <div className="overflow-x-auto rounded-md border border-line bg-panel">
         <table className="w-full text-sm">
           <thead className="text-left text-muted">
             <tr>
+              <th className="p-2"><input type="checkbox" aria-label="Seleccionar página" checked={todosPag}
+                onChange={() => setSel((s) => { const n = new Set(s); visiblesPag.forEach((p) => todosPag ? n.delete(p.id_producto!) : n.add(p.id_producto!)); return n; })} /></th>
               <th className="p-2">Código</th><th className="p-2">Nombre</th>
               <th className="p-2">Categoría</th><th className="p-2 text-right">Stock</th>
               <th className="p-2 text-right">P. público</th><th className="p-2">Web</th>
@@ -182,14 +233,18 @@ export default function ProductosPage() {
             </tr>
           </thead>
           <tbody>
-            {filtrados.map((p) => (
+            {visiblesPag.map((p) => (
               <tr key={p.id_producto} className="border-t border-line">
+                <td className="p-2"><input type="checkbox" aria-label="Seleccionar" checked={sel.has(p.id_producto!)} onChange={() => alternarSel(p.id_producto!)} /></td>
                 <td className="p-2">{p.codigo_interno}</td>
                 <td className="p-2">{p.nombre}{p.es_fraccion ? ` (${p.tipo_fraccion || "fracción"})` : ""}</td>
                 <td className="p-2">{p.categoria}</td>
                 <td className={"p-2 text-right " + (p.stock_actual <= p.stock_minimo ? "text-accent" : "")}>{p.stock_actual}</td>
-                <td className="p-2 text-right">${p.precio_publico.toLocaleString("es-AR")}</td>
-                <td className="p-2">{p.visible_web ? "Sí" : "No"}</td>
+                <td className="p-2 text-right">{p.precio_publico > 0 ? "$" + p.precio_publico.toLocaleString("es-AR") : <span className="text-accent">Sin precio</span>}</td>
+                <td className="p-2">
+                  <button className={`rounded-full border px-2 py-0.5 text-xs ${p.visible_web ? "border-accent bg-accent text-accent-fg" : "border-line text-muted"}`}
+                    onClick={() => publicar([p.id_producto!], !p.visible_web)}>{p.visible_web ? "Publicado" : "Oculto"}</button>
+                </td>
                 <td className="p-2">{p.estado}</td>
                 <td className="flex gap-2 p-2">
                   <button className={btn} onClick={() => setForm(p)}>Editar</button>
@@ -201,6 +256,13 @@ export default function ProductosPage() {
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="flex items-center justify-between text-sm text-muted">
+        <span>{filtrados.length} productos · página {pag + 1} de {paginas}</span>
+        <div className="flex gap-2">
+          <button className={btn} disabled={pag === 0} onClick={() => setPagina(pag - 1)}>Anterior</button>
+          <button className={btn} disabled={pag >= paginas - 1} onClick={() => setPagina(pag + 1)}>Siguiente</button>
+        </div>
       </div>
 
       {form && (
