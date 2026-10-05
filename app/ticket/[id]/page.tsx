@@ -14,7 +14,7 @@ const ESTADOS: Record<string, string> = { PENDIENTE: "Pendiente de pago", PAGADA
 type Item = { nombre: string; es_fraccion: boolean; tipo_fraccion: string | null; cantidad: number; precio_unitario: number; importe_total: number };
 type Venta = {
   id_venta: number; fecha_venta: string; estado: string; canal: string;
-  subtotal: number; descuento_global: number; total: number; nota_pedido: string | null;
+  subtotal: number; descuento_global: number; total: number; costo_envio: number; nota_pedido: string | null;
   clientes: { nombre: string; telefono: string | null } | null;
   medios_pago: { nombre: string } | null;
 };
@@ -36,7 +36,7 @@ export default async function Ticket({ params, searchParams }: { params: Promise
 
   // Las políticas de la base deciden qué se ve: el cliente solo sus pedidos, el personal todo.
   const [v, it, pg] = await Promise.all([
-    sb.from("ventas").select("id_venta,fecha_venta,estado,canal,subtotal,descuento_global,total,nota_pedido,clientes(nombre,telefono),medios_pago!id_medio_pedido(nombre)").eq("id_venta", n).maybeSingle(),
+    sb.from("ventas").select("id_venta,fecha_venta,estado,canal,subtotal,descuento_global,total,nota_pedido,costo_envio,clientes(nombre,telefono),medios_pago!id_medio_pedido(nombre)").eq("id_venta", n).maybeSingle(),
     sb.from("pedido_items").select("nombre,es_fraccion,tipo_fraccion,cantidad,precio_unitario,importe_total").eq("id_venta", n),
     sb.from("pagos").select("monto,medios_pago(nombre)").eq("id_venta", n),
   ]);
@@ -53,6 +53,8 @@ export default async function Ticket({ params, searchParams }: { params: Promise
     : "COMPROBANTE DE VENTA";
   const descuento = Number(venta.subtotal) - Number(venta.total);
   const pendiente = venta.estado === "PENDIENTE";
+  const costoEnvio = Number(venta.costo_envio ?? 0);
+  const aPagar = Number(venta.total) + costoEnvio;
 
   return (
     <div className="min-h-screen bg-hover p-4 print:bg-white print:p-0">
@@ -92,14 +94,16 @@ export default async function Ticket({ params, searchParams }: { params: Promise
         {envio ? (
           <>
             {venta.nota_pedido && (<><p className="font-bold">Dirección / aclaraciones</p><p className="whitespace-pre-wrap">{venta.nota_pedido}</p><Sep /></>)}
+            {costoEnvio > 0 && <Fila a="Costo de envío" b={money(costoEnvio)} />}
             {pendiente
-              ? <div className="flex items-baseline justify-between"><span className="font-bold">A COBRAR</span><span className="text-base font-bold">{money(venta.total)}</span></div>
+              ? <div className="flex items-baseline justify-between"><span className="font-bold">A COBRAR</span><span className="text-base font-bold">{money(aPagar)}</span></div>
               : <p className="text-center font-bold">PAGADO — nada que cobrar</p>}
           </>
         ) : (
           <>
             {descuento > 0.009 && (<><Fila a="Subtotal" b={money(venta.subtotal)} /><Fila a={`Descuento ${cant(venta.descuento_global)}%`} b={`- ${money(descuento)}`} /></>)}
-            <div className="flex items-baseline justify-between"><span className="font-bold">TOTAL</span><span className="text-base font-bold">{money(venta.total)}</span></div>
+            {costoEnvio > 0 && <Fila a="Costo de envío" b={money(costoEnvio)} />}
+            <div className="flex items-baseline justify-between"><span className="font-bold">TOTAL</span><span className="text-base font-bold">{money(aPagar)}</span></div>
             {venta.medios_pago?.nombre && <Fila a="Medio de pago" b={venta.medios_pago.nombre} />}
             {venta.canal !== "WEB" && pagos.map((p, k) => <Fila key={k} a={p.medios_pago?.nombre ?? "Pago"} b={money(p.monto)} />)}
             {venta.nota_pedido && <p className="mt-2 whitespace-pre-wrap">Nota: {venta.nota_pedido}</p>}

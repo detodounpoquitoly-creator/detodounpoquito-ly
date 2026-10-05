@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { supabaseServer } from "@/lib/supabase/server";
 import Acciones from "./acciones";
+import Envio from "./envio";
 const money = (n:number) => Number(n).toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
 const ESTADOS: Record<string,string> = { PENDIENTE:"Pendiente", PAGADA:"Pagado", ENTREGADA:"Entregado", ANULADA:"Anulado" };
 type Item = { id_venta:number; nombre:string; cantidad:number; importe_total:number };
-type Ped = { id_venta:number; fecha_venta:string; estado:string; total:number; nota_pedido:string|null; clientes:{ nombre:string; email:string|null; telefono:string|null }|null; medios_pago:{ nombre:string }|null };
+type Ped = { id_venta:number; fecha_venta:string; estado:string; total:number; costo_envio:number; nota_pedido:string|null; clientes:{ nombre:string; email:string|null; telefono:string|null }|null; medios_pago:{ nombre:string }|null };
 export default async function Pedidos() {
   const sb = await supabaseServer();
   const [v, it] = await Promise.all([
-    sb.from("ventas").select("id_venta,fecha_venta,estado,total,nota_pedido,clientes(nombre,email,telefono),medios_pago!id_medio_pedido(nombre)").eq("canal", "WEB").order("id_venta", { ascending: false }).limit(100),
+    sb.from("ventas").select("id_venta,fecha_venta,estado,total,costo_envio,nota_pedido,clientes(nombre,email,telefono),medios_pago!id_medio_pedido(nombre)").eq("canal", "WEB").order("id_venta", { ascending: false }).limit(100),
     sb.from("pedido_items").select("*"),
   ]);
   const items = (it.data ?? []) as Item[];
@@ -26,6 +27,7 @@ export default async function Pedidos() {
             <ul className="mt-2 space-y-1 text-sm">{items.filter((i) => i.id_venta === p.id_venta).map((i, k) => <li key={k} className="flex justify-between"><span>{Number(i.cantidad)} × {i.nombre}</span><span className="text-muted">{money(i.importe_total)}</span></li>)}</ul>
             {p.nota_pedido && <p className="mt-2 rounded-md bg-hover p-2 text-xs">{p.nota_pedido}</p>}
             <p className="mt-2 text-right font-bold">{money(p.total)}</p>
+            <Envio id={p.id_venta} actual={Number(p.costo_envio ?? 0)} />
             <Acciones id={p.id_venta} estado={p.estado} />
             <div className="mt-2 flex gap-4 text-sm">
               <Link href={`/ticket/${p.id_venta}`} target="_blank" className="underline hover:text-accent">Ticket</Link>
