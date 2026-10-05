@@ -1,9 +1,9 @@
 "use server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { usuarioActual } from "@/lib/supabase/server";
-import { SECCIONES } from "@/lib/secciones";
+import { SECCIONES, CAMPOS_PRODUCTO } from "@/lib/secciones";
 
-const VALIDAS: string[] = SECCIONES.map((s) => s.k);
+const VALIDAS: string[] = [...SECCIONES.map((s) => s.k), ...CAMPOS_PRODUCTO.map((c) => c.k)];
 
 // Da de alta a un vendedor: crea la cuenta si no existe, o promueve a una cuenta ya registrada.
 // Solo lo puede hacer un administrador (se vuelve a comprobar acá, en el servidor).
@@ -13,7 +13,7 @@ export async function altaVendedor(f: { nombre: string; email: string; password:
 
   const email = f.email.trim().toLowerCase();
   const nombre = f.nombre.trim();
-  const permisos = f.permisos.filter((p) => VALIDAS.includes(p));
+  const permisos = f.permisos.filter((p) => VALIDAS.includes(p) && (!p.startsWith("productos.") || f.permisos.includes("productos")));
   if (!nombre || !/^\S+@\S+\.\S+$/.test(email)) return { ok: false, msg: "Completá el nombre y un correo válido." };
 
   const adm = supabaseAdmin();
