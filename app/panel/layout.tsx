@@ -4,6 +4,7 @@ import { PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardLi
 import { usuarioActual } from "@/lib/supabase/server";
 import { SECCIONES } from "@/lib/secciones";
 import { puede } from "@/lib/permisos";
+import { waInvitar } from "@/lib/whatsapp";
 import ThemeToggle from "@/components/theme-toggle";
 
 const ICONOS: Record<string, LucideIcon> = {
@@ -28,6 +29,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
             <Link key={href} href={href} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold hover:bg-hover"><Icon size={18} />{label}</Link>
           ))}
         </nav>
+        <a href={waInvitar()} target="_blank" rel="noopener noreferrer" className="mb-2 rounded-lg border border-line px-3 py-2.5 text-sm font-semibold hover:bg-hover">Invitar por WhatsApp</a>
         <div className="flex items-center gap-2 border-t border-line pt-3">
           <Link href="/" className="flex flex-1 items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted hover:bg-hover"><Store size={16} />Tienda</Link>
           <ThemeToggle />

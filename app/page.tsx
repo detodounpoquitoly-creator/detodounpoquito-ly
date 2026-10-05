@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { usuarioActual } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
+import { waContacto } from "@/lib/whatsapp";
 import Tienda, { type Prod, type Medio } from "@/components/tienda";
 export default async function Home() {
   const { sb, user, rol } = await usuarioActual();
@@ -26,6 +27,10 @@ export default async function Home() {
         </div>
       </header>
       <Tienda productos={(p.data ?? []) as Prod[]} medios={(m.data ?? []) as Medio[]} logueado={!!user} />
+      <a href={waContacto()} target="_blank" rel="noopener noreferrer" aria-label="Escribinos por WhatsApp"
+        className="fixed bottom-5 right-5 z-40 rounded-full bg-[#25D366] px-5 py-3 text-sm font-semibold text-white shadow-lg hover:brightness-95">
+        WhatsApp
+      </a>
     </div>
   );
 }
