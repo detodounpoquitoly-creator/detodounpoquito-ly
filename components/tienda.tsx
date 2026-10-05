@@ -40,6 +40,13 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     if (error) return setMsg({ ok:false, t:error.message });
     const nombre = medios.find((m) => String(m.id_medio) === medio)?.nombre ?? "";
     setCart({}); setNota("");
+    if (nombre.toLowerCase().includes("mercado")) {
+      setMsg({ ok:true, t:`Pedido #${data} creado. Abriendo Mercado Pago…` });
+      const r = await fetch("/api/mp/preferencia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id_venta: data }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.url) { window.location.href = j.url; return; }
+      return setMsg({ ok:false, t:`Pedido #${data} creado, pero no pudimos abrir Mercado Pago. Pagalo desde "Mis pedidos".` });
+    }
     setMsg({ ok:true, t:`¡Pedido #${data} recibido! ${nombre.toLowerCase().includes("mercado") ? "Coordinamos el pago con Mercado Pago con vos." : `Pagás con ${nombre.toLowerCase()} al retirar o recibir.`} Podés seguirlo en "Mis pedidos".` });
   }
 
