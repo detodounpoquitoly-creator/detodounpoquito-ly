@@ -2,6 +2,13 @@
 -- productos.datos | productos.imagen | productos.stock | productos.publicar | productos.precios | productos.costos
 -- Ejecutar en el SQL Editor de Supabase (proyecto dtup-petshop) ANTES de desplegar el código.
 
+-- 0) La restricción de perfiles solo aceptaba secciones: se amplía con los sub-permisos de Productos.
+alter table public.perfiles drop constraint if exists perfiles_permisos_validos;
+alter table public.perfiles add constraint perfiles_permisos_validos check (permisos <@ array[
+  'stock','ventas','pedidos','productos','ofertas','ingreso','compras','proveedores','propuestas',
+  'productos.datos','productos.imagen','productos.stock','productos.publicar','productos.precios','productos.costos'
+]::text[]);
+
 -- 1) Vendedores que ya tenían Productos conservan lo que podían hacer.
 update public.perfiles
 set permisos = (select array_agg(distinct x) from unnest(permisos || array['productos.datos','productos.imagen','productos.stock','productos.publicar','productos.precios','productos.costos']) x)
