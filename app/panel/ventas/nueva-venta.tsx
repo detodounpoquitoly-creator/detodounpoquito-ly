@@ -16,6 +16,7 @@ export default function NuevaVenta({ productos, medios, clientes }: { productos:
   const [q, setQ] = useState(""); const [lineas, setLineas] = useState<Linea[]>([]);
   const [cliente, setCliente] = useState(""); const [medio, setMedio] = useState(medios[0]?.id_medio ? String(medios[0].id_medio) : "");
   const [msg, setMsg] = useState<{ok:boolean;t:string}|null>(null); const [enviando, setEnviando] = useState(false);
+  const [ultima, setUltima] = useState<number|null>(null);
 
   const resultados = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -36,7 +37,7 @@ export default function NuevaVenta({ productos, medios, clientes }: { productos:
     const { data, error } = await supabaseBrowser().rpc("crear_venta", { p_id_cliente: cliente ? Number(cliente) : null, p_items: items, p_pagos: pagos });
     setEnviando(false);
     if (error) return setMsg({ ok:false, t:error.message });
-    setMsg({ ok:true, t:`Venta #${data} registrada.` }); setLineas([]); router.refresh();
+    setMsg({ ok:true, t:`Venta #${data} registrada.` }); setUltima(Number(data)); setLineas([]); router.refresh();
   }
 
   const campo = "rounded-lg border border-line bg-panel px-3 py-2.5 text-sm outline-none focus:border-accent";
@@ -85,6 +86,7 @@ export default function NuevaVenta({ productos, medios, clientes }: { productos:
         </select>
         <div className="flex items-baseline justify-between border-t border-line pt-3"><span className="text-muted">Total</span><span className="text-2xl font-bold">{money(total)}</span></div>
         {msg && <p className={`text-sm ${msg.ok ? "text-fg" : "text-accent"}`}>{msg.t}</p>}
+        {msg?.ok && ultima && <a href={`/ticket/${ultima}`} target="_blank" rel="noreferrer" className="inline-block rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:bg-hover">Imprimir ticket #{ultima}</a>}
         <button onClick={confirmar} disabled={enviando || lineas.length === 0} className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent py-3 text-sm font-semibold text-accent-fg disabled:opacity-50"><Plus size={16} />{enviando ? "Registrando..." : "Confirmar venta"}</button>
         <p className="text-xs text-muted">El precio y el stock se validan en el servidor al confirmar.</p>
       </aside>

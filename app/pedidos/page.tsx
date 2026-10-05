@@ -33,6 +33,7 @@ export default async function MisPedidos({ searchParams }: { searchParams: Promi
             <ul className="mt-2 space-y-1 text-sm">{items.filter((i) => i.id_venta === p.id_venta).map((i, k) => <li key={k} className="flex justify-between"><span>{Number(i.cantidad)} × {i.nombre}</span><span className="text-muted">{money(i.importe_total)}</span></li>)}</ul>
             {p.nota_pedido && <p className="mt-2 text-xs text-muted">Nota: {p.nota_pedido}</p>}
             <p className="mt-2 text-right font-bold">{money(p.total)}</p>
+            <Link href={`/ticket/${p.id_venta}`} target="_blank" className="mt-1 inline-block text-sm underline hover:text-accent">Ver / imprimir ticket</Link>
             {p.estado === "PENDIENTE" && ((p as any).medios_pago?.nombre ?? "").toLowerCase().includes("mercado") && <BotonPagar id={p.id_venta} />}
           </article>
         ))}

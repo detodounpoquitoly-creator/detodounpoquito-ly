@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { supabaseServer } from "@/lib/supabase/server";
 import Acciones from "./acciones";
 const money = (n:number) => Number(n).toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
@@ -26,6 +27,10 @@ export default async function Pedidos() {
             {p.nota_pedido && <p className="mt-2 rounded-md bg-hover p-2 text-xs">{p.nota_pedido}</p>}
             <p className="mt-2 text-right font-bold">{money(p.total)}</p>
             <Acciones id={p.id_venta} estado={p.estado} />
+            <div className="mt-2 flex gap-4 text-sm">
+              <Link href={`/ticket/${p.id_venta}`} target="_blank" className="underline hover:text-accent">Ticket</Link>
+              <Link href={`/ticket/${p.id_venta}?tipo=envio`} target="_blank" className="underline hover:text-accent">Ticket de envío</Link>
+            </div>
           </article>
         ))}
       </div>
