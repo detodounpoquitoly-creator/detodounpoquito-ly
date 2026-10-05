@@ -24,6 +24,8 @@ export default function Login() {
     <main className="grid min-h-screen place-items-center px-4">
       <div className="absolute right-4 top-4"><ThemeToggle /></div>
       <form onSubmit={enviar} className="w-full max-w-sm space-y-3 rounded-2xl border border-line bg-panel p-6">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo.png" alt="De Todo Un Poquito" className="mx-auto h-24 w-auto dark:invert" />
         <h1 className="text-xl font-bold">{modo === "entrar" ? "Ingresar" : "Crear cuenta"}</h1>
         {modo === "registro" && <input className={input} placeholder="Nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} required />}
         <input className={input} type="email" placeholder="Correo" value={email} onChange={(e) => setEmail(e.target.value)} required />

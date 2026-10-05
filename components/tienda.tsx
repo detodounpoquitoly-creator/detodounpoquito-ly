@@ -20,7 +20,7 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={logo ? "/logo.png" : url!} alt={logo ? "De Todo Un Poquito" : alt} loading="lazy"
         onError={() => { if (!logo) setFalla(true); }}
-        className={logo ? "size-1/2 object-contain opacity-60" : "size-full object-cover"} />
+        className={logo ? "size-1/2 object-contain opacity-60 dark:invert" : "size-full object-cover"} />
     </div>
   );
 }

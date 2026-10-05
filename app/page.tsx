@@ -12,7 +12,11 @@ export default async function Home() {
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
       <header className="flex items-center justify-between py-5">
-        <h1 className="text-lg font-bold tracking-tight">De Todo Un <span className="text-accent">Poquito</span></h1>
+        <div className="flex items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="De Todo Un Poquito" className="h-12 w-auto dark:invert" />
+          <h1 className="text-lg font-bold tracking-tight">De Todo Un <span className="text-accent">Poquito</span></h1>
+        </div>
         <div className="flex items-center gap-2">
           <ThemeToggle />
           {staff && <Link href="/panel" className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg">Panel</Link>}
