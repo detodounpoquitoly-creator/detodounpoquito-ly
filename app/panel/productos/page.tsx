@@ -292,7 +292,7 @@ export default function ProductosPage() {
               <datalist id="cats"><option value="ALIMENTOS" /><option value="ARTÍCULOS" /><option value="QUÍMICOS" /></datalist>
               <label className="text-sm">Marca<input className={input} value={form.marca} onChange={(e) => set("marca", e.target.value)} /></label>
               <div className="space-y-2 sm:col-span-2">
-                <label className="text-sm"><input type="checkbox" checked={aux.conDesc} onChange={(e) => cambiaAux({ conDesc: e.target.checked, lista: form.costo_unitario })} /> El proveedor me hace descuento</label>
+                <label className="text-sm"><input type="checkbox" checked={aux.conDesc} onChange={(e) => cambiaAux({ conDesc: e.target.checked, lista: form.costo_unitario })} /> Aplicar descuento</label>
                 {aux.conDesc ? (
                   <div className="grid grid-cols-3 gap-3">
                     <label className="text-sm">Costo de lista<input type="number" step="any" className={input} value={aux.lista} onChange={(e) => cambiaAux({ lista: Number(e.target.value) })} /></label>
@@ -304,7 +304,7 @@ export default function ProductosPage() {
                 )}
               </div>
               <label className="text-sm">Precio público<input type="number" step="any" className={input} value={form.precio_publico} onChange={precioManual} /></label>
-              <label className="text-sm">Precio reventa ({aux.pct}% del público)<input readOnly={!aux.verReventa} type="number" step="any" className={input + (aux.verReventa ? "" : " opacity-70")} value={form.precio_reventa} onChange={num("precio_reventa")} /></label>
+              <label className="text-sm">Precio reventa<input readOnly={!aux.verReventa} type="number" step="any" className={input + (aux.verReventa ? "" : " opacity-70")} value={form.precio_reventa} onChange={num("precio_reventa")} /></label>
               <div className="flex flex-wrap gap-4 text-sm sm:col-span-2">
                 <label><input type="checkbox" checked={aux.verMargen} onChange={(e) => cambiaAux({ verMargen: e.target.checked })} /> Mostrar / editar margen</label>
                 <label><input type="checkbox" checked={aux.verReventa} onChange={(e) => cambiaAux({ verReventa: e.target.checked })} /> Editar precio de reventa</label>
