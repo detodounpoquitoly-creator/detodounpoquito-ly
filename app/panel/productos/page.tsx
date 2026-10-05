@@ -171,25 +171,41 @@ export default function ProductosPage() {
     const pres = f.es_fraccion ? rows.find((m) => norm(m.presentacion) === norm(f.tipo_fraccion)) : rows.find((m) => m.presentacion === "No");
     return pres ? pres.margen : null;
   };
+  // Regla: precio público = costo × (1 + margen/100), redondeado hacia arriba a la centena.
+  const calc = (costo: number, m: number) => Math.ceil((costo * (1 + m / 100)) / 100) * 100;
+  const AUX0 = { conDesc: false, lista: 0, desc: 0, pct: 93, verMargen: false, verReventa: false };
+  const [aux, setAux] = useState(AUX0);
+  const abierto = form !== null;
+  useEffect(() => { if (!abierto) setAux(AUX0); }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Recalcula todo en cadena: costo neto (con descuento del proveedor) → margen sugerido → público → reventa.
+  const recalc = (n: Form, a = aux): Form => {
+    if (a.conDesc) n.costo_unitario = Math.round(a.lista * (1 - a.desc / 100) * 100) / 100;
+    if (n.margen_publico <= 0) { const m = sugerido(n); if (m != null) n.margen_publico = m; }
+    if (n.costo_unitario > 0 && n.margen_publico > 0) n.precio_publico = calc(n.costo_unitario, n.margen_publico);
+    n.precio_reventa = n.precio_publico > 0 ? Math.round((n.precio_publico * a.pct) / 100) : 0;
+    return n;
+  };
+  const cambiaAux = (patch: Partial<typeof AUX0>) => {
+    const a = { ...aux, ...patch }; setAux(a);
+    setForm((f) => (f ? recalc({ ...f }, a) : f));
+  };
   const set = (k: keyof Form, v: any) => setForm((f) => {
     if (!f) return f;
     const n = { ...f, [k]: v };
-    if (!f.id_producto && (k === "categoria" || k === "es_fraccion" || k === "tipo_fraccion")) {
+    if (k === "categoria" || k === "es_fraccion" || k === "tipo_fraccion") {
       const m = sugerido(n);
-      if (m != null) { n.margen_publico = m; if (n.costo_unitario > 0) n.precio_publico = calc(n.costo_unitario, m); }
+      if (m != null) n.margen_publico = m;
+      return recalc(n);
     }
     return n;
   });
-  // Regla: precio público = costo × (1 + margen/100), redondeado hacia arriba a la centena.
-  const calc = (costo: number, m: number) => Math.ceil((costo * (1 + m / 100)) / 100) * 100;
   const numCalc = (k: "costo_unitario" | "margen_publico") => (e: any) => {
     const v = Number(e.target.value);
-    setForm((f) => {
-      if (!f) return f;
-      const n = { ...f, [k]: v };
-      if (n.costo_unitario > 0 && n.margen_publico > 0) n.precio_publico = calc(n.costo_unitario, n.margen_publico);
-      return n;
-    });
+    setForm((f) => (f ? recalc({ ...f, [k]: v }) : f));
+  };
+  const precioManual = (e: any) => {
+    const v = Number(e.target.value);
+    setForm((f) => (f ? { ...f, precio_publico: v, precio_reventa: v > 0 ? Math.round((v * aux.pct) / 100) : 0 } : f));
   };
   const num = (k: keyof Form) => (e: any) => set(k, Number(e.target.value));
 
@@ -275,10 +291,30 @@ export default function ProductosPage() {
               <label className="text-sm">Categoría*<input list="cats" className={input} value={form.categoria} onChange={(e) => set("categoria", e.target.value)} /></label>
               <datalist id="cats"><option value="ALIMENTOS" /><option value="ARTÍCULOS" /><option value="QUÍMICOS" /></datalist>
               <label className="text-sm">Marca<input className={input} value={form.marca} onChange={(e) => set("marca", e.target.value)} /></label>
-              <label className="text-sm">Costo<input type="number" step="any" className={input} value={form.costo_unitario} onChange={numCalc("costo_unitario")} /></label>
-              <label className="text-sm">Margen público %<input type="number" step="any" className={input} value={form.margen_publico} onChange={numCalc("margen_publico")} /></label>
-              <label className="text-sm">Precio público<input type="number" step="any" className={input} value={form.precio_publico} onChange={num("precio_publico")} /></label>
-              <label className="text-sm">Precio reventa<input type="number" step="any" className={input} value={form.precio_reventa} onChange={num("precio_reventa")} /></label>
+              <div className="space-y-2 sm:col-span-2">
+                <label className="text-sm"><input type="checkbox" checked={aux.conDesc} onChange={(e) => cambiaAux({ conDesc: e.target.checked, lista: form.costo_unitario })} /> El proveedor me hace descuento</label>
+                {aux.conDesc ? (
+                  <div className="grid grid-cols-3 gap-3">
+                    <label className="text-sm">Costo de lista<input type="number" step="any" className={input} value={aux.lista} onChange={(e) => cambiaAux({ lista: Number(e.target.value) })} /></label>
+                    <label className="text-sm">Descuento %<input type="number" step="any" className={input} value={aux.desc} onChange={(e) => cambiaAux({ desc: Number(e.target.value) })} /></label>
+                    <label className="text-sm">Costo con descuento<input readOnly className={input + " opacity-70"} value={form.costo_unitario} /></label>
+                  </div>
+                ) : (
+                  <label className="block text-sm">Costo<input type="number" step="any" className={input} value={form.costo_unitario} onChange={numCalc("costo_unitario")} /></label>
+                )}
+              </div>
+              <label className="text-sm">Precio público<input type="number" step="any" className={input} value={form.precio_publico} onChange={precioManual} /></label>
+              <label className="text-sm">Precio reventa ({aux.pct}% del público)<input readOnly={!aux.verReventa} type="number" step="any" className={input + (aux.verReventa ? "" : " opacity-70")} value={form.precio_reventa} onChange={num("precio_reventa")} /></label>
+              <div className="flex flex-wrap gap-4 text-sm sm:col-span-2">
+                <label><input type="checkbox" checked={aux.verMargen} onChange={(e) => cambiaAux({ verMargen: e.target.checked })} /> Mostrar / editar margen</label>
+                <label><input type="checkbox" checked={aux.verReventa} onChange={(e) => cambiaAux({ verReventa: e.target.checked })} /> Editar precio de reventa</label>
+              </div>
+              {aux.verMargen && (
+                <label className="text-sm sm:col-span-2">Margen público % (sugerido según categoría)<input type="number" step="any" className={input} value={form.margen_publico} onChange={numCalc("margen_publico")} /></label>
+              )}
+              {aux.verReventa && (
+                <label className="text-sm sm:col-span-2">Reventa como % del precio público<input type="number" step="any" className={input} value={aux.pct} onChange={(e) => cambiaAux({ pct: Number(e.target.value) })} /></label>
+              )}
               <label className="text-sm">Stock mínimo<input type="number" step="any" className={input} value={form.stock_minimo} onChange={num("stock_minimo")} /></label>
               {!form.id_producto && (
                 <label className="text-sm">Stock inicial<input type="number" step="any" className={input} value={form.stock_actual} onChange={num("stock_actual")} /></label>
