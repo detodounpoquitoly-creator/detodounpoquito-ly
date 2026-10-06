@@ -117,10 +117,14 @@ export default function ProductosPage() {
     const validos = publicar ? ids.filter((id) => (items.find((i) => i.id_producto === id)?.precio_publico ?? 0) > 0) : ids;
     const omitidos = ids.length - validos.length;
     if (!validos.length) return setMsg("Ninguno tiene precio cargado: no se pueden publicar.");
-    const r = await sb.from("productos")
-      .update({ ...(publicar ? { estado: "ACTIVO", visible_web: true } : { visible_web: false }), ...sello() })
-      .in("id_producto", validos);
-    if (r.error) return setMsg(r.error.message);
+    if (validos.length > 50 && !window.confirm(`¿${publicar ? "Publicar" : "Ocultar"} ${validos.length} productos en la tienda?`)) return;
+    // En tandas de 200: con muchos ids juntos el pedido a la base supera el largo permitido.
+    for (let i = 0; i < validos.length; i += 200) {
+      const r = await sb.from("productos")
+        .update({ ...(publicar ? { estado: "ACTIVO", visible_web: true } : { visible_web: false }), ...sello() })
+        .in("id_producto", validos.slice(i, i + 200));
+      if (r.error) return setMsg(`Se detuvo en ${i} de ${validos.length}: ${r.error.message}`);
+    }
     setSel(new Set());
     setMsg(`${publicar ? "Publicados" : "Ocultados"}: ${validos.length}.` + (omitidos ? ` Omitidos por no tener precio: ${omitidos}.` : ""));
     cargar();
@@ -128,7 +132,7 @@ export default function ProductosPage() {
   const alternarSel = (id: number) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const todosPag = visiblesPag.length > 0 && visiblesPag.every((p) => sel.has(p.id_producto!));
 
-  async function guardar() {
+  async function guardar(siguiente = false) {
     if (!form) return;
     if (!form.id_producto && !can("productos.datos")) return setMsg("No tenés permiso para crear productos.");
     if (!form.nombre || !form.codigo_interno || !form.categoria)
@@ -180,7 +184,9 @@ export default function ProductosPage() {
       const r2 = await sb.rpc("fijar_precios", { p_id_producto: id, p_publico: f.precio_publico, p_reventa: f.precio_reventa });
       if (r2.error) return setMsg(r2.error.message);
     }
-    setForm(null); setMsg("Guardado."); cargar();
+    // "Guardar y siguiente": pasa al producto que sigue en la lista filtrada, para corregir de corrido.
+    const prox = siguiente ? filtrados[filtrados.findIndex((x) => x.id_producto === id) + 1] : undefined;
+    setAux(AUX0); setForm(prox ?? null); setMsg(prox ? "Guardado. Siguiente producto." : "Guardado."); cargar();
   }
 
   async function alternarEstado(p: Form) {
@@ -256,6 +262,11 @@ export default function ProductosPage() {
             {x.t} ({cuenta[x.k] ?? 0})
           </button>
         ))}
+        {filtrados.length > POR_PAGINA && (
+          <button className={btn} onClick={() => setSel(new Set(filtrados.map((p) => p.id_producto!)))}>
+            Seleccionar los {filtrados.length} del filtro
+          </button>
+        )}
       </div>
       {sel.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-accent p-2 text-sm">
@@ -370,7 +381,8 @@ export default function ProductosPage() {
             </div>
             <div className="flex justify-end gap-2">
               <button className={btn} onClick={() => setForm(null)}>Cancelar</button>
-              <button className={btn + " !border-accent !bg-accent !text-accent-fg hover:!bg-accent"} onClick={guardar}>Guardar</button>
+              <button className={btn} onClick={() => guardar(true)}>Guardar y siguiente</button>
+              <button className={btn + " !border-accent !bg-accent !text-accent-fg hover:!bg-accent"} onClick={() => guardar()}>Guardar</button>
             </div>
           </div>
         </div>
