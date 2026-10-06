@@ -17,7 +17,7 @@ export default async function Stock() {
                 <td className="px-4 py-3 text-muted">{f.codigo_interno}</td>
                 <td className="px-4 py-3 font-medium">{f.nombre}{f.es_fraccion && <span className="ml-2 text-xs text-muted">fraccionado</span>}</td>
                 <td className="px-4 py-3 text-muted">{f.categoria}</td>
-                <td className={`px-4 py-3 font-semibold ${Number(f.stock_actual) <= Number(f.stock_minimo) ? "text-accent" : ""}`}>{Number(f.stock_actual)}</td>
+                <td className={`px-4 py-3 font-semibold ${Number(f.stock_actual) < 0 ? "text-red-500" : Number(f.stock_actual) <= Number(f.stock_minimo) ? "text-accent" : ""}`}>{Number(f.stock_actual)}{Number(f.stock_actual) < 0 && " ⚠ revisar"}</td>
                 <td className="px-4 py-3 text-muted">{Number(f.stock_minimo)}</td>
                 <td className="px-4 py-3">{f.precio_publico != null ? Number(f.precio_publico).toLocaleString("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:0}) : "—"}</td>
               </tr>

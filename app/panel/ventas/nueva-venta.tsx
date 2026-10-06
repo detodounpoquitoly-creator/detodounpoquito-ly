@@ -51,9 +51,9 @@ export default function NuevaVenta({ productos, medios, clientes }: { productos:
             <ul className="absolute z-10 mt-1 w-full overflow-hidden rounded-xl border border-line bg-panel shadow-lg">
               {resultados.map((p) => (
                 <li key={p.id_producto}>
-                  <button onClick={() => agregar(p)} disabled={Number(p.stock_actual) <= 0} className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm hover:bg-hover disabled:opacity-40">
+                  <button onClick={() => agregar(p)} className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm hover:bg-hover">
                     <span>{p.nombre}{p.marca ? ` · ${p.marca}` : ""}{p.es_fraccion && <em className="ml-2 text-xs not-italic text-muted">fraccionado</em>}</span>
-                    <span className="text-muted">{money(precioDe(p))} · stock {Number(p.stock_actual)}</span>
+                    <span className="text-muted">{money(precioDe(p))} · stock {Number(p.stock_actual)}{Number(p.stock_actual) <= 0 && " ⚠"}</span>
                   </button>
                 </li>
               ))}
@@ -88,7 +88,7 @@ export default function NuevaVenta({ productos, medios, clientes }: { productos:
         {msg && <p className={`text-sm ${msg.ok ? "text-fg" : "text-accent"}`}>{msg.t}</p>}
         {msg?.ok && ultima && <a href={`/ticket/${ultima}`} target="_blank" rel="noreferrer" className="inline-block rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:bg-hover">Imprimir ticket #{ultima}</a>}
         <button onClick={confirmar} disabled={enviando || lineas.length === 0} className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent py-3 text-sm font-semibold text-accent-fg disabled:opacity-50"><Plus size={16} />{enviando ? "Registrando..." : "Confirmar venta"}</button>
-        <p className="text-xs text-muted">El precio y el stock se validan en el servidor al confirmar.</p>
+        <p className="text-xs text-muted">El precio se valida en el servidor al confirmar. Se puede vender sin stock: queda en negativo como aviso de reposición.</p>
       </aside>
     </div>
   );

@@ -94,8 +94,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                   ? <><span className="text-lg font-bold text-accent">{money(Number(p.precio_oferta))}</span><span className="text-sm text-muted line-through">{money(Number(p.precio_publico ?? 0))}</span></>
                   : <span className="text-lg font-bold">{p.precio_publico != null ? money(Number(p.precio_publico)) : "Consultar"}</span>}
               </div>
-              <button onClick={() => agregar(p)} disabled={!p.disponible || p.precio_publico == null} className="mt-3 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
-                {p.disponible ? "Agregar" : "Sin stock"}
+              <button onClick={() => agregar(p)} disabled={p.precio_publico == null} className="mt-3 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
+                Agregar
               </button>
             </article>
           ))}

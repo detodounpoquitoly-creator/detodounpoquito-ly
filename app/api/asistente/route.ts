@@ -27,11 +27,12 @@ export async function POST(req: NextRequest) {
 
   // Resumen de pendientes (mismos datos del asistente, solo conteos).
   const cnt = (q: PromiseLike<{ count: number | null }>) => q.then((r) => r.count ?? 0);
-  const [pedidos, propuestas, inactivos, ofertasVencidas] = await Promise.all([
+  const [pedidos, propuestas, inactivos, ofertasVencidas, negativos] = await Promise.all([
     cnt(sb.from("ventas").select("*", { count: "exact", head: true }).eq("canal", "WEB").eq("estado", "PENDIENTE")),
     cnt(sb.from("propuestas_compra").select("*", { count: "exact", head: true }).eq("estado", "PENDIENTE")),
     cnt(sb.from("productos").select("*", { count: "exact", head: true }).eq("estado", "INACTIVO")),
     cnt(sb.from("ofertas").select("*", { count: "exact", head: true }).eq("activa", true).lt("hasta", new Date().toISOString())),
+    cnt(sb.from("productos").select("*", { count: "exact", head: true }).lt("stock_actual", 0)),
   ]);
   const { data: prods } = await sb.from("productos").select("stock_actual,stock_minimo").eq("estado", "ACTIVO").gt("stock_minimo", 0).limit(2000);
   const bajoStock = (prods ?? []).filter((p) => Number(p.stock_actual) <= Number(p.stock_minimo)).length;
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
     "Sos el asistente del administrador de 'DE TODO \"un poquito\"', un pet shop de venta por mayor y menor en Villa Gobernador Gálvez, Santa Fe, Argentina. " +
     "Respondé en español rioplatense, corto y directo, sin inventar datos. No ejecutás acciones: solo orientás. Si no sabés algo o falta información, decilo. " +
     `Pendientes de hoy: ${pedidos} pedidos web pendientes, ${bajoStock} productos en o bajo el stock mínimo, ${propuestas} propuestas de compra por revisar, ` +
-    `${ofertasVencidas} ofertas vencidas todavía activas, ${inactivos} productos inactivos por revisar.`;
+    `${ofertasVencidas} ofertas vencidas todavía activas, ${inactivos} productos inactivos por revisar, ${negativos} productos con stock negativo (se vende aunque el stock sea 0; el negativo es un aviso para ajustar o ingresar mercadería).`;
 
   let r: Response;
   try {

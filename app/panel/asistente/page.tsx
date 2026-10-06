@@ -12,7 +12,7 @@ export default async function Asistente() {
   const ok = (k: Parameters<typeof puede>[2]) => puede(rol, permisos, k);
   const none = Promise.resolve({ count: 0 });
   const cnt = (q: PromiseLike<{ count: number | null }>) => q.then((r) => r.count ?? 0);
-  const [pedidos, propuestas, inactivos, sinCosto, ofertasVencidas, bajoStock] = await Promise.all([
+  const [pedidos, propuestas, inactivos, sinCosto, ofertasVencidas, bajoStock, negativos] = await Promise.all([
     cnt(!ok("pedidos") ? none : sb.from("ventas").select("*", { count: "exact", head: true }).eq("canal", "WEB").eq("estado", "PENDIENTE")),
     cnt(!ok("propuestas") ? none : sb.from("propuestas_compra").select("*", { count: "exact", head: true }).eq("estado", "PENDIENTE")),
     cnt(!ok("productos") ? none : sb.from("productos").select("*", { count: "exact", head: true }).eq("estado", "INACTIVO")),
@@ -20,10 +20,12 @@ export default async function Asistente() {
     cnt(!ok("ofertas") ? none : sb.from("ofertas").select("*", { count: "exact", head: true }).eq("activa", true).lt("hasta", new Date().toISOString())),
     !ok("stock") ? Promise.resolve([] as { id_producto: number; nombre: string; stock_actual: number; stock_minimo: number }[]) : sb.from("productos").select("id_producto,nombre,stock_actual,stock_minimo").eq("estado", "ACTIVO").gt("stock_minimo", 0).limit(500)
       .then((r) => (r.data ?? []).filter((p) => Number(p.stock_actual) <= Number(p.stock_minimo))),
+    cnt(!ok("stock") ? none : sb.from("productos").select("*", { count: "exact", head: true }).lt("stock_actual", 0)),
   ]);
   const tareas = [
     { n: pedidos, t: "pedidos web pendientes de pago o gestión", href: "/panel/pedidos" },
     { n: bajoStock.length, t: "productos en o bajo el stock mínimo", href: "/panel/stock" },
+    { n: negativos, t: "productos con stock negativo (se vendió sin stock: revisar o ingresar mercadería)", href: "/panel/stock" },
     { n: propuestas, t: "propuestas de compra por revisar", href: "/panel/propuestas" },
     { n: sinCosto, t: "productos activos con precio de referencia (falta cargar costo real)", href: "/panel/productos" },
     { n: ofertasVencidas, t: "ofertas vencidas todavía activas", href: "/panel/ofertas" },
