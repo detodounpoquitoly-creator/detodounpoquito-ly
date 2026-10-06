@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { usuarioActual } from "@/lib/supabase/server";
 import { puede } from "@/lib/permisos";
+import Chat from "./chat";
 
 // Agente del administrador y del vendedor (solo ve sus secciones habilitadas): resume qué requiere atención hoy. Solo lectura, sin IA externa ni costo por uso.
 export const dynamic = "force-dynamic";
@@ -43,6 +44,7 @@ export default async function Asistente() {
           <ul className="space-y-1 text-sm">{bajoStock.slice(0, 15).map((p) => <li key={p.id_producto}>{p.nombre}: {Number(p.stock_actual)} (mín. {Number(p.stock_minimo)})</li>)}</ul>
         </div>
       )}
+      {admin && <Chat />}
     </div>
   );
 }
