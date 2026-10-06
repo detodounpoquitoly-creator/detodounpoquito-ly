@@ -23,6 +23,8 @@ type Form = {
   precio_publico: number;
   precio_reventa: number;
   margen_publico: number;
+  fecha_actualizacion?: string | null;
+  usuario_actualizacion?: string | null;
 };
 
 const vacio: Form = {
@@ -56,6 +58,9 @@ export default function ProductosPage() {
   const [msg, setMsg] = useState("");
   const [acc, setAcc] = useState<{ rol: string; permisos: string[] } | null>(null);
   const [margenes, setMargenes] = useState<{ categoria: string; presentacion: string; margen: number }[]>([]);
+  const [yo, setYo] = useState("");
+  // Sello de "última modificación": se agrega a cada cambio de producto hecho desde el panel.
+  const sello = () => ({ fecha_actualizacion: new Date().toISOString(), usuario_actualizacion: yo || null });
 
   // Administrador: todo. Vendedor: solo los casilleros tildados en Usuarios y permisos.
   const can = (k: string) => !!acc && (acc.rol === "administrador" || acc.permisos.includes(k));
@@ -86,6 +91,7 @@ export default function ProductosPage() {
     (async () => {
       const { data: { user } } = await sb.auth.getUser();
       const { data } = await sb.from("perfiles").select("rol,permisos").eq("id", user?.id ?? "").single();
+      setYo(user?.email ?? "");
       setAcc({ rol: data?.rol ?? "cliente", permisos: data?.permisos ?? [] });
     })();
   }, []);
@@ -112,7 +118,7 @@ export default function ProductosPage() {
     const omitidos = ids.length - validos.length;
     if (!validos.length) return setMsg("Ninguno tiene precio cargado: no se pueden publicar.");
     const r = await sb.from("productos")
-      .update(publicar ? { estado: "ACTIVO", visible_web: true } : { visible_web: false })
+      .update({ ...(publicar ? { estado: "ACTIVO", visible_web: true } : { visible_web: false }), ...sello() })
       .in("id_producto", validos);
     if (r.error) return setMsg(r.error.message);
     setSel(new Set());
@@ -129,7 +135,7 @@ export default function ProductosPage() {
       return setMsg("Faltan código, nombre o categoría.");
     const f = form;
     // Solo se envían los campos que este usuario tiene permitidos (la base también lo vuelve a comprobar).
-    const prod: any = { fecha_actualizacion: new Date().toISOString() };
+    const prod: any = sello();
     if (can("productos.datos")) Object.assign(prod, {
       codigo_interno: f.codigo_interno, nombre: f.nombre, categoria: f.categoria,
       marca: f.marca || null, descripcion: f.descripcion || null, tiene_iva: f.tiene_iva,
@@ -181,7 +187,7 @@ export default function ProductosPage() {
     if (!can("productos.publicar")) return setMsg("No tenés permiso para activar o desactivar.");
     // No se borra: el producto puede tener ventas/compras asociadas. Se desactiva.
     const estado = p.estado === "ACTIVO" ? "INACTIVO" : "ACTIVO";
-    const r = await sb.from("productos").update({ estado, visible_web: estado === "ACTIVO" ? p.visible_web : false })
+    const r = await sb.from("productos").update({ estado, visible_web: estado === "ACTIVO" ? p.visible_web : false, ...sello() })
       .eq("id_producto", p.id_producto!);
     if (r.error) return setMsg(r.error.message);
     cargar();
@@ -271,7 +277,7 @@ export default function ProductosPage() {
               <th className="p-2">Código</th><th className="p-2">Nombre</th>
               <th className="p-2">Categoría</th><th className="p-2 text-right">Stock</th>
               <th className="p-2 text-right">P. público</th><th className="p-2">Web</th>
-              <th className="p-2">Estado</th><th className="p-2"></th>
+              <th className="p-2">Estado</th><th className="p-2">Última modificación</th><th className="p-2"></th>
             </tr>
           </thead>
           <tbody>
@@ -288,6 +294,10 @@ export default function ProductosPage() {
                     onClick={() => publicar([p.id_producto!], !p.visible_web)}>{p.visible_web ? "Publicado" : "Oculto"}</button>
                 </td>
                 <td className="p-2">{p.estado}</td>
+                <td className="p-2 text-xs text-muted">
+                  {p.fecha_actualizacion ? new Date(p.fecha_actualizacion).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "—"}
+                  {p.usuario_actualizacion ? <><br />{p.usuario_actualizacion}</> : null}
+                </td>
                 <td className="flex gap-2 p-2">
                   <button className={btn} onClick={() => setForm(p)}>Editar</button>
                   {can("productos.publicar") && <button className={btn} onClick={() => alternarEstado(p)}>
