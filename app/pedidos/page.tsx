@@ -15,6 +15,10 @@ export default async function MisPedidos({ searchParams }: { searchParams: Promi
     sb.from("pedido_items").select("*"),
   ]);
   const items = (it.data ?? []) as Item[];
+  const lista = v.data ?? [];
+  const nPend = lista.filter((p) => p.estado === "PENDIENTE").length;
+  const nPag = lista.filter((p) => p.estado === "PAGADA").length;
+  const { count: nOfertas } = await sb.from("catalogo_web").select("*", { count: "exact", head: true }).not("precio_oferta", "is", null);
   return (
     <div className="mx-auto max-w-3xl px-4 pb-16">
       <header className="flex items-center justify-between py-5">
@@ -24,6 +28,14 @@ export default async function MisPedidos({ searchParams }: { searchParams: Promi
       {pago === "ok" && <p className="mb-3 rounded-lg border border-line bg-panel p-3 text-sm">¡Gracias! Estamos confirmando tu pago, en unos segundos se actualiza el estado del pedido.</p>}
       {pago === "pendiente" && <p className="mb-3 rounded-lg border border-line bg-panel p-3 text-sm">Tu pago quedó pendiente. Cuando se acredite, el pedido se marca como pagado.</p>}
       {pago === "error" && <p className="mb-3 rounded-lg border border-line bg-panel p-3 text-sm text-accent">El pago no se completó. Podés intentar de nuevo desde el pedido.</p>}
+      {(nPend > 0 || nPag > 0 || (nOfertas ?? 0) > 0) && (
+        <div className="mb-4 rounded-xl border border-line bg-panel p-4 text-sm space-y-1">
+          <p className="font-semibold">Tu resumen</p>
+          {nPend > 0 && <p>Tenés {nPend} {nPend === 1 ? "pedido pendiente de pago" : "pedidos pendientes de pago"}. Si no se paga en 24 h se anula solo.</p>}
+          {nPag > 0 && <p>{nPag} {nPag === 1 ? "pedido pagado, en preparación o entrega" : "pedidos pagados, en preparación o entrega"}.</p>}
+          {(nOfertas ?? 0) > 0 && <p>Hay {nOfertas} {nOfertas === 1 ? "producto en oferta" : "productos en oferta"} ahora. <Link href="/" className="underline hover:text-accent">Verlos</Link></p>}
+        </div>
+      )}
       <div className="space-y-3">
         {(v.data ?? []).length === 0 && <p className="text-muted">Todavía no hiciste pedidos.</p>}
         {(v.data ?? []).map((p) => (

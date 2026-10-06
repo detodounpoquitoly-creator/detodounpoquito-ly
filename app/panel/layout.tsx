@@ -18,7 +18,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   if (rol === "cliente") redirect("/");
   const items = [
     ...SECCIONES.filter((s) => puede(rol, permisos, s.k)).map((s) => ({ href: s.href, label: s.label, icon: ICONOS[s.k] })),
-    ...(rol === "administrador" ? [{ href: "/panel/asistente", label: "Asistente", icon: Sparkles }, { href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog }] : []),
+    { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
+    ...(rol === "administrador" ? [{ href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog }] : []),
   ];
   return (
     <div className="flex min-h-screen">
