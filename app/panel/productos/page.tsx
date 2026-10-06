@@ -23,6 +23,7 @@ type Form = {
   precio_publico: number;
   precio_reventa: number;
   margen_publico: number;
+  precio_referencia?: boolean;
   fecha_actualizacion?: string | null;
   usuario_actualizacion?: string | null;
 };
@@ -34,10 +35,11 @@ const vacio: Form = {
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
 
-type Filtro = "todos" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos";
+type Filtro = "todos" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos";
 const POR_PAGINA = 50;
 const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
   { k: "todos", t: "Todos", f: () => true },
+  { k: "referencia", t: "Precio de referencia", f: (i) => !!i.precio_referencia },
   { k: "ocultos", t: "Sin publicar", f: (i) => !i.visible_web },
   { k: "visibles", t: "Publicados", f: (i) => i.visible_web },
   { k: "sinprecio", t: "Sin precio", f: (i) => i.precio_publico <= 0 },
@@ -147,6 +149,8 @@ export default function ProductosPage() {
     });
     if (can("productos.imagen")) prod.imagen_url = f.imagen_url || null;
     if (can("productos.stock")) prod.stock_minimo = f.stock_minimo;
+    // Al cargar el costo real, el precio deja de ser "de referencia".
+    if (can("productos.costos") && f.costo_unitario > 0) prod.precio_referencia = false;
     if (can("productos.publicar")) { prod.estado = f.estado; prod.visible_web = f.visible_web; }
     let id = f.id_producto;
     if (id) {
@@ -299,7 +303,8 @@ export default function ProductosPage() {
                 <td className="p-2">{p.nombre}{p.es_fraccion ? ` (${p.tipo_fraccion || "fracción"})` : ""}</td>
                 <td className="p-2">{p.categoria}</td>
                 <td className={"p-2 text-right " + (p.stock_actual <= p.stock_minimo ? "text-accent" : "")}>{p.stock_actual}</td>
-                <td className="p-2 text-right">{p.precio_publico > 0 ? "$" + p.precio_publico.toLocaleString("es-AR") : <span className="text-accent">Sin precio</span>}</td>
+                <td className="p-2 text-right">{p.precio_publico > 0 ? "$" + p.precio_publico.toLocaleString("es-AR") : <span className="text-accent">Sin precio</span>}
+                  {p.precio_referencia && p.precio_publico > 0 && <span className="block text-xs text-muted">Ref. carga masiva</span>}</td>
                 <td className="p-2">
                   <button disabled={!can("productos.publicar")} className={`rounded-full border px-2 py-0.5 text-xs ${p.visible_web ? "border-accent bg-accent text-accent-fg" : "border-line text-muted"}`}
                     onClick={() => publicar([p.id_producto!], !p.visible_web)}>{p.visible_web ? "Publicado" : "Oculto"}</button>
@@ -352,7 +357,7 @@ export default function ProductosPage() {
                 )}
               </div>
               )}
-              <label className="text-sm">Precio público<input disabled={!can("productos.precios")} type="number" step="any" className={input} value={form.precio_publico} onChange={precioManual} /></label>
+              <label className="text-sm">Precio público{form.precio_referencia && <span className="ml-1 text-xs text-muted">(referencia de carga masiva: se quita al cargar el costo)</span>}<input disabled={!can("productos.precios")} type="number" step="any" className={input} value={form.precio_publico} onChange={precioManual} /></label>
               <label className="text-sm">Precio reventa<input readOnly={!aux.verReventa || !can("productos.precios")} type="number" step="any" className={input + (aux.verReventa ? "" : " opacity-70")} value={form.precio_reventa} onChange={num("precio_reventa")} /></label>
               <div className="flex flex-wrap gap-4 text-sm sm:col-span-2">
                 {can("productos.costos") && <label><input type="checkbox" checked={aux.verMargen} onChange={(e) => cambiaAux({ verMargen: e.target.checked })} /> Mostrar / editar margen</label>}
