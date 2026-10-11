@@ -27,6 +27,7 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
 
 export default function Tienda({ productos, medios, logueado }: { productos:Prod[]; medios:Medio[]; logueado:boolean }) {
   const [cat, setCat] = useState("Todas");
+  const [q, setQ] = useState("");
   const [cart, setCart] = useState<Record<number,string>>({});
   const [abierto, setAbierto] = useState(false);
   const [medio, setMedio] = useState(""); const [nota, setNota] = useState("");
@@ -37,7 +38,11 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   useEffect(() => { if (!medio && medios[0]) setMedio(String(medios[0].id_medio)); }, [medios, medio]);
 
   const cats = useMemo(() => ["Todas", ...Array.from(new Set(productos.map((p) => p.categoria))).sort()], [productos]);
-  const visibles = cat === "Todas" ? productos : productos.filter((p) => p.categoria === cat);
+  const termino = q.trim().toLowerCase();
+  const visibles = productos.filter((p) =>
+    (cat === "Todas" || p.categoria === cat) &&
+    (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino)))
+  );
   const lineas = productos.filter((p) => cart[p.id_producto] !== undefined);
   const total = lineas.reduce((a, p) => a + precioDe(p) * num(cart[p.id_producto]), 0);
   const cantidadTotal = lineas.length;
@@ -67,6 +72,19 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const campo = "w-full rounded-lg border border-line bg-panel px-3 py-2.5 text-sm outline-none focus:border-accent";
   return (
     <>
+      <div className="mb-3">
+        <label className="relative block">
+          <span className="sr-only">Buscar productos</span>
+          <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar por nombre, marca o categoría"
+            className="w-full rounded-full border border-line bg-panel py-2.5 pl-10 pr-4 text-sm outline-none focus:border-accent"
+          />
+        </label>
+      </div>
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex gap-2 overflow-x-auto pb-1">
           {cats.map((c) => (
