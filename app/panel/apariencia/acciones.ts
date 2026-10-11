@@ -15,6 +15,9 @@ export async function guardarApariencia(form: FormData) {
   const esLinkValido = (v: string) => v === "" || /^https:\/\//.test(v);
   if (!esLinkValido(instagram) || !esLinkValido(facebook)) volver("Los links tienen que empezar con https://", false);
 
+  const modo = form.get("modo") === "fondo" ? "fondo" : "banner";
+  await sb.from("configuracion").upsert({ clave: "imagen_portada_modo", valor: modo, actualizado_en: new Date().toISOString() });
+
   const archivo = form.get("imagen");
   if (archivo instanceof File && archivo.size > 0) {
     if (!["image/jpeg", "image/png", "image/webp"].includes(archivo.type)) volver("La imagen tiene que ser JPG, PNG o WebP.", false);

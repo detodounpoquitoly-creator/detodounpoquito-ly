@@ -21,6 +21,11 @@ export default async function Apariencia({ searchParams }: { searchParams: Promi
           <span className="block text-xs font-normal text-muted">JPG, PNG o WebP · horizontal · máx. 500 KB</span>
           <input type="file" name="imagen" accept="image/jpeg,image/png,image/webp" className="mt-2 block w-full text-sm" />
         </label>
+        <fieldset className="space-y-2 text-sm font-semibold">
+          <legend className="mb-1">Cómo se muestra la imagen</legend>
+          <label className="flex items-center gap-2 font-normal"><input type="radio" name="modo" value="banner" defaultChecked={v.imagen_portada_modo !== "fondo"} /> Banner arriba de la tienda</label>
+          <label className="flex items-center gap-2 font-normal"><input type="radio" name="modo" value="fondo" defaultChecked={v.imagen_portada_modo === "fondo"} /> Fondo fijo y translúcido (se queda detrás mientras se navega)</label>
+        </fieldset>
         {v.imagen_portada && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={v.imagen_portada} alt="Portada actual" className="max-h-56 rounded-lg border border-line" />

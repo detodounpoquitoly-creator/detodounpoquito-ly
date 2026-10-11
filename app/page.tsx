@@ -28,9 +28,16 @@ export default async function Home() {
             : <Link href="/login" className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg">Ingresar</Link>}
         </div>
       </header>
-      {conf.imagen_portada && (
+      {conf.imagen_portada && conf.imagen_portada_modo !== "fondo" && (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={conf.imagen_portada} alt="De Todo Un Poquito" className="mb-6 max-h-80 w-full rounded-2xl object-cover" />
+      )}
+      {conf.imagen_portada && conf.imagen_portada_modo === "fondo" && (
+        <div aria-hidden className="pointer-events-none fixed inset-0 -z-10">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={conf.imagen_portada} alt="" className="size-full object-cover" />
+          <div className="absolute inset-0 bg-white/85 dark:bg-neutral-950/85" />
+        </div>
       )}
       <Tienda productos={(p.data ?? []) as Prod[]} medios={(m.data ?? []) as Medio[]} logueado={!!user} />
       <a href={waContacto()} target="_blank" rel="noopener noreferrer" aria-label="Escribinos por WhatsApp"
