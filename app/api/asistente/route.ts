@@ -44,17 +44,8 @@ export async function POST(req: NextRequest) {
     `${ofertasVencidas} ofertas vencidas todavía activas, ${inactivos} productos inactivos por revisar, ${negativos} productos con stock negativo (se vende aunque el stock sea 0; el negativo es un aviso para ajustar o ingresar mercadería).`;
 
   let r: Response;
-  try {
-    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent`, {
-      method: "POST",
-      headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sistema }] },
-        contents,
-        generationConfig: { maxOutputTokens: 600, temperature: 0.3 },
-      }),
-    });
-  } catch {
+  // Gemini desactivado — respuesta hardcodeada
+const texto = `Pendientes: ${pedidos} pedidos web, ${propuestas} propuestas. Stock bajo: ${bajoStock} productos. Ofertas vencidas: ${ofertasVencidas}. Inactivos: ${inactivos}.`; catch {
     return NextResponse.json({ error: "No pudimos comunicarnos con Gemini. Probá de nuevo." }, { status: 502 });
   }
   if (!r.ok) {
