@@ -4,7 +4,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 
 const sb = supabaseBrowser();
 type Prod = { id_producto: number; nombre: string; precio_publico: number | null };
-type Of = { id_oferta: number; id_producto: number; precio_oferta: number; desde: string; hasta: string | null; activa: boolean };
+type Of = { id_oferta: number; id_producto: number; precio_oferta: number; desde: string; hasta: string | null; activa: boolean; banner: boolean };
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
@@ -16,6 +16,7 @@ export default function OfertasPage() {
   const [precio, setPrecio] = useState("");
   const [hasta, setHasta] = useState("");
   const [msg, setMsg] = useState("");
+  const [esBanner, setEsBanner] = useState(false);
 
   async function cargar() {
     const [p, o] = await Promise.all([
@@ -34,9 +35,20 @@ export default function OfertasPage() {
     const pr = Number(precio), p = prods.find((x) => x.id_producto === Number(idp));
     if (!p || !(pr > 0)) return setMsg("Elegí producto y precio de oferta.");
     if (p.precio_publico != null && pr >= p.precio_publico) return setMsg("La oferta tiene que ser menor al precio público.");
-    const r = await sb.from("ofertas").insert({ id_producto: p.id_producto, precio_oferta: pr, hasta: hasta ? new Date(hasta + "T23:59:59").toISOString() : null });
+    if (esBanner && bannersVigentes() >= 2) return setMsg("Ya hay 2 ofertas en banner. Quitá una antes de sumar otra.");
+    const r = await sb.from("ofertas").insert({ id_producto: p.id_producto, precio_oferta: pr, banner: esBanner, hasta: hasta ? new Date(hasta + "T23:59:59").toISOString() : null }).select("id_oferta").single();
     if (r.error) return setMsg(r.error.message);
-    setIdp(""); setPrecio(""); setHasta(""); setMsg("Oferta creada."); cargar();
+    const aviso = await fetch("/api/push/oferta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id_oferta: r.data.id_oferta }) });
+    const j = await aviso.json().catch(() => ({}));
+    setIdp(""); setPrecio(""); setHasta(""); setEsBanner(false);
+    setMsg(aviso.ok ? `Oferta creada y avisada a ${j.enviados ?? 0} de ${j.total ?? 0} clientes suscriptos.` : "Oferta creada, pero no se pudieron enviar los avisos.");
+    cargar();
+  }
+  const bannersVigentes = () => ofs.filter((o) => o.banner && vigente(o)).length;
+  async function alternarBanner(o: Of) {
+    if (!o.banner && bannersVigentes() >= 2) return setMsg("Ya hay 2 ofertas en banner. Quitá una antes de sumar otra.");
+    const r = await sb.from("ofertas").update({ banner: !o.banner }).eq("id_oferta", o.id_oferta);
+    if (r.error) return setMsg(r.error.message); cargar();
   }
   async function alternar(o: Of) {
     const r = await sb.from("ofertas").update({ activa: !o.activa }).eq("id_oferta", o.id_oferta);
@@ -60,6 +72,7 @@ export default function OfertasPage() {
         <label className="text-sm">Precio de oferta<input type="number" step="any" className={input} value={precio} onChange={(e) => setPrecio(e.target.value)} /></label>
         <label className="text-sm">Hasta (opcional)<input type="date" className={input} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
         <div className="flex items-center gap-3 sm:col-span-4">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={esBanner} onChange={(e) => setEsBanner(e.target.checked)} /> Mostrar como banner (máx. 2)</label>
           <button className={btn} onClick={crear}>Crear oferta</button>
           {msg && <span className="text-sm text-muted">{msg}</span>}
         </div>
@@ -76,6 +89,7 @@ export default function OfertasPage() {
                 <td className="p-2">{o.hasta ? new Date(o.hasta).toLocaleDateString("es-AR") : "Sin fecha"}</td>
                 <td className="p-2">{vigente(o) ? "Vigente" : o.activa ? "Fuera de fecha" : "Pausada"}</td>
                 <td className="flex gap-2 p-2">
+                  <button className={btn} onClick={() => alternarBanner(o)}>{o.banner ? "Quitar banner" : "Poner en banner"}</button>
                   <button className={btn} onClick={() => alternar(o)}>{o.activa ? "Pausar" : "Activar"}</button>
                   <button className={btn} onClick={() => borrar(o)}>Borrar</button>
                 </td>
