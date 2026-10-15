@@ -28,6 +28,8 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
 export default function Tienda({ productos, medios, logueado }: { productos:Prod[]; medios:Medio[]; logueado:boolean }) {
   const [cat, setCat] = useState("Todas");
   const [q, setQ] = useState("");
+    const [precioMin, setPrecioMin] = useState<number | null>(null);
+    const [precioMax, setPrecioMax] = useState<number | null>(null);
   const [cart, setCart] = useState<Record<number,string>>({});
   const [abierto, setAbierto] = useState(false);
   const [medio, setMedio] = useState(""); const [nota, setNota] = useState("");
@@ -39,10 +41,13 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
 
   const cats = useMemo(() => ["Todas", ...Array.from(new Set(productos.map((p) => p.categoria))).sort()], [productos]);
   const termino = q.trim().toLowerCase();
-  const visibles = productos.filter((p) =>
-    (cat === "Todas" || p.categoria === cat) &&
-    (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino)))
-  );
+const maxPrecio = Math.max(...productos.map(p => precioDe(p)));
+    const visibles = productos.filter((p) =>
+          (cat === "Todas" || p.categoria === cat) &&
+          (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
+          (precioMin === null || precioDe(p) >= precioMin) &&
+          (precioMax === null || precioDe(p) <= precioMax)
+        );
   const lineas = productos.filter((p) => cart[p.id_producto] !== undefined);
   const total = lineas.reduce((a, p) => a + precioDe(p) * num(cart[p.id_producto]), 0);
   const cantidadTotal = lineas.length;
@@ -84,6 +89,21 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
             className="w-full rounded-full border border-line bg-panel py-2.5 pl-10 pr-4 text-sm outline-none focus:border-accent"
           />
         </label>
+                  <div className="flex items-center gap-2 mt-3 text-sm mb-4">
+                              <span className="text-muted">Precio:</span>span>
+                              <input type="number" min="0" step="100" placeholder="Mín" 
+                                value={precioMin ?? ""} onChange={(e) => setPrecioMin(e.target.value ? Number(e.target.value) : null)}
+                                              className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
+                              <span className="text-muted">-</span>span>
+                              <input type="number" min="0" step="100" placeholder="Máx" 
+                                value={precioMax ?? ""} onChange={(e) => setPrecioMax(e.target.value ? Number(e.target.value) : null)}
+                                              className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
+                    {(precioMin || precioMax) && (
+                    <button onClick={() => { setPrecioMin(null); setPrecioMax(null); }} className="text-xs text-accent hover:underline">Limpiar</button>button>
+                              )}
+                  </div>div>      
+      </div>
+      
       </div>
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex gap-2 overflow-x-auto pb-1">
