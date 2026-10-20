@@ -4,7 +4,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 
 const sb = supabaseBrowser();
 type Prov = { id_proveedor: number; razon_social: string; cuit: string; cuentas_proveedor: { saldo_deuda: number }[] | null };
-type Fila = { fecha: string; concepto: string; debe: number; haber: number; id: string };
+type Fila = { fecha: string; concepto: string; debe: number; haber: number; saldo: number; id: string };
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
@@ -38,11 +38,13 @@ export default function ProveedoresPage() {
       sb.from("comprobantes_compra").select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante").eq("id_proveedor", p.id_proveedor),
       sb.from("movimientos_cuenta_proveedor").select("id_movimiento_cc,tipo,concepto,importe,fecha_operacion").eq("id_proveedor", p.id_proveedor),
     ]);
-    const f: Fila[] = [
+    const raw = [
       ...(c.data ?? []).map((x: any) => ({ id: "c" + x.id_comprobante, fecha: x.fecha_comprobante, concepto: `${x.tipo_comprobante} ${x.numero_comprobante}`, debe: Number(x.total_comprobante), haber: 0 })),
       ...(m.data ?? []).map((x: any) => ({ id: "m" + x.id_movimiento_cc, fecha: x.fecha_operacion, concepto: x.concepto, debe: x.tipo === "DEBITO" ? Number(x.importe) : 0, haber: x.tipo === "CREDITO" ? Number(x.importe) : 0 })),
-    ].sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0));
-    setFilas(f);
+    ].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
+    let acum = 0;
+    const conSaldo = raw.map((r) => { acum += r.debe - r.haber; return { ...r, saldo: acum }; });
+    setFilas(conSaldo.reverse());
   }
 
   async function registrar() {
@@ -92,15 +94,17 @@ export default function ProveedoresPage() {
           </div>
           {msg && <p className="text-sm text-muted">{msg}</p>}
           <table className="w-full text-sm">
-            <thead className="text-left text-muted"><tr><th className="p-2">Fecha</th><th className="p-2">Concepto</th><th className="p-2 text-right">Debe</th><th className="p-2 text-right">Haber</th></tr></thead>
+            <thead className="text-left text-muted"><tr><th className="p-2">Fecha</th><th className="p-2">Concepto</th><th className="p-2 text-right">Debe</th><th className="p-2 text-right">Haber</th><th className="p-2 text-right">Saldo</th></tr></thead>
             <tbody>
               {filas.map((f) => (
                 <tr key={f.id} className="border-t border-line">
                   <td className="p-2">{new Date(f.fecha + "T12:00").toLocaleDateString("es-AR")}</td><td className="p-2">{f.concepto}</td>
-                  <td className="p-2 text-right">{f.debe ? money(f.debe) : ""}</td><td className="p-2 text-right">{f.haber ? money(f.haber) : ""}</td>
+                  <td className="p-2 text-right">{f.debe ? money(f.debe) : ""}</td>
+                  <td className="p-2 text-right">{f.haber ? money(f.haber) : ""}</td>
+                  <td className={"p-2 text-right font-semibold " + (f.saldo > 0 ? "text-accent" : "text-muted")}>{money(f.saldo)}</td>
                 </tr>
               ))}
-              {!filas.length && <tr><td className="p-3 text-muted" colSpan={4}>Sin movimientos.</td></tr>}
+              {!filas.length && <tr><td className="p-3 text-muted" colSpan={5}>Sin movimientos.</td></tr>}
             </tbody>
           </table>
         </div>
