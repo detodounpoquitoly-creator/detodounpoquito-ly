@@ -216,15 +216,54 @@ function FilaItem({
   );
 }
 
+function FilaParaCrear({ item }: { item: ItemSinVincular }) {
+  function irACrear() {
+    const params = new URLSearchParams({ item: String(item.id_item) });
+    if (item.descripcion_original) params.set("nombre", item.descripcion_original);
+    window.location.href = `/panel/stock/nuevo?${params.toString()}`;
+  }
+
+  return (
+    <div className="rounded-lg border border-amber-500/30 bg-panel p-4 space-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="font-semibold text-sm">{item.descripcion_original}</p>
+          <p className="text-xs text-muted mt-0.5">
+            {item.razon_social}
+            {item.codigo_proveedor ? ` · Cód: ${item.codigo_proveedor}` : ""}
+            {" · "}{item.tipo_comprobante} {item.numero_comprobante}
+            {" · "}{new Date(item.fecha_comprobante + "T00:00:00").toLocaleDateString("es-AR")}
+          </p>
+        </div>
+        <div className="text-right shrink-0">
+          <p className="text-sm font-semibold">{money(item.importe_total)}</p>
+          <p className="text-xs text-muted">x{Number(item.cantidad)} · {money(item.precio_unitario)} c/u</p>
+        </div>
+      </div>
+      <button
+        className={`${btn} bg-amber-500 text-white border-amber-500 hover:bg-amber-600`}
+        onClick={irACrear}
+      >
+        Crear producto
+      </button>
+    </div>
+  );
+}
+
+type Tab = "pendientes" | "para-crear";
+
 export default function MapeoItems({
   items: itemsInit,
+  itemsParaCrear,
   productos,
 }: {
   items: ItemSinVincular[];
+  itemsParaCrear: ItemSinVincular[];
   productos: Producto[];
 }) {
   const [items, setItems] = useState(itemsInit);
   const [filtroProv, setFiltroProv] = useState("todos");
+  const [tab, setTab] = useState<Tab>("pendientes");
 
   const proveedores = useMemo(() => {
     const map = new Map<string, string>();
@@ -242,41 +281,69 @@ export default function MapeoItems({
   }
 
   const pendientes = items.length;
+  const tabCls = (t: Tab) =>
+    `px-4 py-2 text-sm font-semibold rounded-md transition-colors ${
+      tab === t
+        ? t === "para-crear"
+          ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+          : "bg-accent/10 text-accent"
+        : "text-muted hover:bg-hover"
+    }`;
 
   return (
     <div className="space-y-4">
-      {/* Header con filtro */}
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-sm text-muted">{pendientes} {pendientes === 1 ? "ítem pendiente" : "ítems pendientes"}</p>
-        <select
-          className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm outline-none focus:border-accent"
-          value={filtroProv}
-          onChange={(e) => setFiltroProv(e.target.value)}
-        >
-          <option value="todos">Todos los proveedores</option>
-          {proveedores.map(([id, nombre]) => (
-            <option key={id} value={id}>
-              {nombre} ({itemsInit.filter((i) => String(i.id_proveedor) === id).length})
-            </option>
-          ))}
-        </select>
+      {/* Pestañas */}
+      <div className="flex gap-1 rounded-lg border border-line bg-panel p-1 w-fit">
+        <button className={tabCls("pendientes")} onClick={() => setTab("pendientes")}>
+          Pendientes {pendientes > 0 && <span className="ml-1.5 text-xs opacity-70">({pendientes})</span>}
+        </button>
+        <button className={tabCls("para-crear")} onClick={() => setTab("para-crear")}>
+          Para crear {itemsParaCrear.length > 0 && <span className="ml-1.5 text-xs opacity-70">({itemsParaCrear.length})</span>}
+        </button>
       </div>
 
-      {/* Lista de ítems */}
-      {visibles.length === 0 ? (
-        <div className="rounded-lg border border-line p-8 text-center text-muted text-sm">
-          {pendientes === 0 ? "✅ Todos los ítems están vinculados" : "No hay ítems para este filtro"}
+      {/* Pestaña Pendientes */}
+      {tab === "pendientes" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-muted">{pendientes} {pendientes === 1 ? "ítem pendiente" : "ítems pendientes"}</p>
+            <select
+              className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm outline-none focus:border-accent"
+              value={filtroProv}
+              onChange={(e) => setFiltroProv(e.target.value)}
+            >
+              <option value="todos">Todos los proveedores</option>
+              {proveedores.map(([id, nombre]) => (
+                <option key={id} value={id}>
+                  {nombre} ({itemsInit.filter((i) => String(i.id_proveedor) === id).length})
+                </option>
+              ))}
+            </select>
+          </div>
+          {visibles.length === 0 ? (
+            <div className="rounded-lg border border-line p-8 text-center text-muted text-sm">
+              {pendientes === 0 ? "✅ Todos los ítems están vinculados" : "No hay ítems para este filtro"}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {visibles.map((item) => (
+                <FilaItem key={item.id_item} item={item} productos={productos} onDone={(id) => handleDone(id)} />
+              ))}
+            </div>
+          )}
         </div>
-      ) : (
+      )}
+
+      {/* Pestaña Para crear */}
+      {tab === "para-crear" && (
         <div className="space-y-3">
-          {visibles.map((item) => (
-            <FilaItem
-              key={item.id_item}
-              item={item}
-              productos={productos}
-              onDone={(id) => handleDone(id)}
-            />
-          ))}
+          {itemsParaCrear.length === 0 ? (
+            <div className="rounded-lg border border-line p-8 text-center text-muted text-sm">
+              ✅ No hay productos pendientes de crear
+            </div>
+          ) : (
+            itemsParaCrear.map((item) => <FilaParaCrear key={item.id_item} item={item} />)
+          )}
         </div>
       )}
     </div>
