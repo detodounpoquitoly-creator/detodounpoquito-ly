@@ -12,6 +12,25 @@ type Props = {
   marcaInicial?: string;
 };
 
+type ProductoCreado = {
+  id_producto: number;
+  nombre: string;
+  costo_unitario: number;
+  cantidad_fraccion: number | null;
+  tipo_fraccion: string | null;
+};
+
+type Fraccion = {
+  id: string; // temp key
+  nombre: string;
+  cantidad: string;
+  costo: string;
+  precioPublico: string;
+  precioReventa: string;
+  guardada: boolean;
+  id_producto?: number;
+};
+
 const label = "block text-xs font-medium text-muted mb-1";
 const inputCls = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const selectCls = inputCls;
@@ -27,50 +46,180 @@ function generarCodigo(): string {
     .join("");
 }
 
+// ─── Formulario de fracción individual ───────────────────────────────────────
+function FilaFraccion({
+  frac,
+  idProductoPadre,
+  onGuardar,
+  onEliminar,
+}: {
+  frac: Fraccion;
+  idProductoPadre: number;
+  onGuardar: (id: string, datos: Partial<Fraccion> & { id_producto?: number }) => void;
+  onEliminar: (id: string) => void;
+}) {
+  const [nombre, setNombre] = useState(frac.nombre);
+  const [cantidad, setCantidad] = useState(frac.cantidad);
+  const [costo, setCosto] = useState(frac.costo);
+  const [precioPublico, setPrecioPublico] = useState(frac.precioPublico);
+  const [precioReventa, setPrecioReventa] = useState(frac.precioReventa);
+  const [guardando, setGuardando] = useState(false);
+  const [err, setErr] = useState("");
+
+  if (frac.guardada) {
+    return (
+      <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm flex items-center justify-between">
+        <span className="font-medium text-green-800">✓ {nombre}</span>
+        <span className="text-xs text-green-600">{cantidad} · costo ${Number(costo).toLocaleString("es-AR")}</span>
+      </div>
+    );
+  }
+
+  async function guardar() {
+    if (!nombre.trim() || !cantidad || !costo) { setErr("Nombre, cantidad y costo son requeridos"); return; }
+    setGuardando(true); setErr("");
+    const res = await fetch("/api/stock/nuevo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fraccion: {
+          nombre: nombre.trim(),
+          cantidad: Number(cantidad),
+          costo: Number(costo),
+          precioPublico: Number(precioPublico) || 0,
+          precioReventa: Number(precioReventa) || 0,
+        },
+        id_fraccion_temp: frac.id,
+        id_producto_padre: idProductoPadre,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok) { setErr(json.error ?? "Error"); setGuardando(false); return; }
+    onGuardar(frac.id, { nombre, cantidad, costo, id_producto: json.id_producto });
+  }
+
+  return (
+    <div className="rounded-lg border border-line bg-panel p-4 space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">
+          <label className={label}>Nombre de la fracción</label>
+          <input className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} />
+        </div>
+        <div>
+          <label className={label}>Cantidad</label>
+          <input className={inputCls} type="number" min="0.01" step="0.01" value={cantidad}
+            onChange={(e) => setCantidad(e.target.value)} placeholder="ej: 1, 3, 5" />
+        </div>
+        <div>
+          <label className={label}>Costo unitario</label>
+          <input className={inputCls} type="number" min="0" step="0.01" value={costo}
+            onChange={(e) => setCosto(e.target.value)} />
+        </div>
+        <div>
+          <label className={label}>Precio público</label>
+          <input className={inputCls} type="number" min="0" step="0.01" value={precioPublico}
+            onChange={(e) => setPrecioPublico(e.target.value)} placeholder="0.00" />
+        </div>
+        <div>
+          <label className={label}>Precio reventa</label>
+          <input className={inputCls} type="number" min="0" step="0.01" value={precioReventa}
+            onChange={(e) => setPrecioReventa(e.target.value)} placeholder="0.00" />
+        </div>
+      </div>
+      {err && <p className="text-xs text-red-500">{err}</p>}
+      <div className="flex gap-2">
+        <button
+          className="rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:bg-accent/90 disabled:opacity-40"
+          onClick={guardar} disabled={guardando}
+        >{guardando ? "Guardando…" : "Guardar fracción"}</button>
+        <button className="rounded-md border border-line px-4 py-1.5 text-xs hover:bg-hover"
+          onClick={() => onEliminar(frac.id)}>Quitar</button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Formulario principal ─────────────────────────────────────────────────────
 export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial = "" }: Props) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
   const [error, setError] = useState("");
+  const [guardando, setGuardando] = useState(false);
 
-  // Producto
+  // Fase 1: datos del producto base
+  const [codigoPreview] = useState(generarCodigo);
   const [nombre, setNombre] = useState(nombreInicial);
   const [marca, setMarca] = useState(marcaInicial);
   const [categoria, setCategoria] = useState<string>(CATEGORIAS[0]);
-  const [esFraccion, setEsFraccion] = useState(false);
+  const [esFraccionado, setEsFraccionado] = useState(false);
   const [tipoFraccion, setTipoFraccion] = useState<string>(TIPO_FRACCION[0]);
+  const [cantidadPresentacion, setCantidadPresentacion] = useState("");
   const [stockMinimo, setStockMinimo] = useState("0");
+  const [stockInicial, setStockInicial] = useState("0");
   const [estado, setEstado] = useState<string>(ESTADOS[0]);
   const [visibleWeb, setVisibleWeb] = useState(false);
   const [tieneIva, setTieneIva] = useState(true);
   const [descripcion, setDescripcion] = useState("");
 
-  // Precios
+  // Precios base
   const [costo, setCosto] = useState("");
   const [precioPublico, setPrecioPublico] = useState("");
   const [precioReventa, setPrecioReventa] = useState("");
-
   const margenPublico = calcMargen(Number(costo), Number(precioPublico));
   const margenReventa = calcMargen(Number(costo), Number(precioReventa));
 
-  async function guardar() {
-    setError("");
-    if (!nombre.trim()) { setError("El nombre es requerido"); return; }
-    if (!costo || Number(costo) <= 0) { setError("El costo debe ser mayor a 0"); return; }
+  // Fase 2: fracciones (solo si esFraccionado)
+  const [productoCreado, setProductoCreado] = useState<ProductoCreado | null>(null);
+  const [fracciones, setFracciones] = useState<Fraccion[]>([]);
 
-    const codigoInterno = generarCodigo();
+  function agregarFraccion() {
+    if (!productoCreado) return;
+    const cantNum = Number(cantidadPresentacion) || 1;
+    const costoFrac = Number(costo) ? (Number(costo) / cantNum) : 0;
+    const id = Math.random().toString(36).slice(2);
+    const tipoLabel = tipoFraccion;
+    setFracciones((prev) => [
+      ...prev,
+      {
+        id,
+        nombre: `${productoCreado.nombre} — ${tipoLabel}`,
+        cantidad: "",
+        costo: costoFrac ? costoFrac.toFixed(2) : "",
+        precioPublico: "",
+        precioReventa: "",
+        guardada: false,
+      },
+    ]);
+  }
+
+  function onFraccionGuardada(id: string, datos: Partial<Fraccion> & { id_producto?: number }) {
+    setFracciones((prev) => prev.map((f) => f.id === id ? { ...f, ...datos, guardada: true } : f));
+  }
+
+  function onFraccionEliminar(id: string) {
+    setFracciones((prev) => prev.filter((f) => f.id !== id));
+  }
+
+  async function guardarProducto() {
+    setError(""); setGuardando(true);
+    if (!nombre.trim()) { setError("El nombre es requerido"); setGuardando(false); return; }
+    if (!costo || Number(costo) <= 0) { setError("El costo debe ser mayor a 0"); setGuardando(false); return; }
+    if (esFraccionado && !cantidadPresentacion) { setError("Indicá la cantidad de la presentación"); setGuardando(false); return; }
 
     const res = await fetch("/api/stock/nuevo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         producto: {
-          codigo_interno: codigoInterno,
+          codigo_interno: codigoPreview,
           nombre: nombre.trim(),
           marca: marca.trim() || null,
           categoria,
-          es_fraccion: esFraccion,
-          tipo_fraccion: esFraccion ? tipoFraccion : null,
+          es_fraccion: false,
+          tipo_fraccion: esFraccionado ? tipoFraccion : null,
+          cantidad_fraccion: esFraccionado ? Number(cantidadPresentacion) : null,
           stock_minimo: Number(stockMinimo) || 0,
+          stock_actual: Number(stockInicial) || 0,
           estado,
           visible_web: visibleWeb,
           tiene_iva: tieneIva,
@@ -88,20 +237,90 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
     });
 
     const json = await res.json();
+    setGuardando(false);
     if (!res.ok) { setError(json.error ?? "Error desconocido"); return; }
 
-    // Volver al mapeo si viene de un ítem, si no al stock
+    if (esFraccionado) {
+      setProductoCreado({
+        id_producto: json.id_producto,
+        nombre: nombre.trim(),
+        costo_unitario: Number(costo),
+        cantidad_fraccion: Number(cantidadPresentacion),
+        tipo_fraccion: tipoFraccion,
+      });
+    } else {
+      startTransition(() => {
+        router.push(idItem ? "/panel/mapeo" : "/panel/stock");
+        router.refresh();
+      });
+    }
+  }
+
+  function terminar() {
     startTransition(() => {
       router.push(idItem ? "/panel/mapeo" : "/panel/stock");
       router.refresh();
     });
   }
 
+  // ── FASE 2: agregar fracciones ──────────────────────────────────────────────
+  if (productoCreado) {
+    return (
+      <div className="max-w-2xl space-y-4">
+        <div className="rounded-xl border border-green-200 bg-green-50 p-4">
+          <p className="text-sm font-semibold text-green-800">✓ Producto creado: {productoCreado.nombre}</p>
+          <p className="text-xs text-green-600 mt-0.5">
+            Presentación: {productoCreado.cantidad_fraccion} {productoCreado.tipo_fraccion} · Costo: ${Number(productoCreado.costo_unitario).toLocaleString("es-AR")}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-line bg-panel p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold text-sm">Fracciones de venta</h2>
+            <button
+              className="rounded-md border border-accent text-accent px-3 py-1.5 text-xs font-semibold hover:bg-accent/10"
+              onClick={agregarFraccion}
+            >+ Agregar fracción</button>
+          </div>
+
+          {fracciones.length === 0 && (
+            <p className="text-sm text-muted">Todavía no hay fracciones. Presioná "+ Agregar fracción" para crear la primera.</p>
+          )}
+
+          <div className="space-y-3">
+            {fracciones.map((f) => (
+              <FilaFraccion
+                key={f.id}
+                frac={f}
+                idProductoPadre={productoCreado.id_producto}
+                onGuardar={onFraccionGuardada}
+                onEliminar={onFraccionEliminar}
+              />
+            ))}
+          </div>
+        </div>
+
+        <button
+          className="rounded-md bg-accent px-5 py-2 text-sm font-semibold text-white hover:bg-accent/90"
+          onClick={terminar}
+        >
+          {fracciones.filter((f) => f.guardada).length > 0
+            ? `Terminar (${fracciones.filter((f) => f.guardada).length} fracción/es guardada/s)`
+            : "Terminar sin fracciones"}
+        </button>
+      </div>
+    );
+  }
+
+  // ── FASE 1: datos del producto base ────────────────────────────────────────
   return (
     <div className="max-w-2xl space-y-6">
       {/* Datos básicos */}
       <section className="rounded-xl border border-line bg-panel p-5 space-y-4">
-        <h2 className="font-semibold text-sm">Datos del producto</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-sm">Datos del producto</h2>
+          <span className="text-xs text-muted font-mono bg-hover px-2 py-1 rounded">Código: {codigoPreview}</span>
+        </div>
 
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2">
@@ -118,9 +337,6 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
               {CATEGORIAS.map((c) => <option key={c}>{c}</option>)}
             </select>
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={label}>Estado</label>
             <select className={selectCls} value={estado} onChange={(e) => setEstado(e.target.value)}>
@@ -131,27 +347,41 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
             <label className={label}>Stock mínimo</label>
             <input className={inputCls} type="number" min="0" value={stockMinimo} onChange={(e) => setStockMinimo(e.target.value)} />
           </div>
+          <div>
+            <label className={label}>Stock inicial</label>
+            <input className={inputCls} type="number" min="0" value={stockInicial} onChange={(e) => setStockInicial(e.target.value)} />
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-4">
           <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" className="accent-accent" checked={esFraccion} onChange={(e) => setEsFraccion(e.target.checked)} />
-            Es producto fraccionado
-          </label>
-          {esFraccion && (
-            <select className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm outline-none focus:border-accent" value={tipoFraccion} onChange={(e) => setTipoFraccion(e.target.value)}>
-              {TIPO_FRACCION.map((t) => <option key={t}>{t}</option>)}
-            </select>
-          )}
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" className="accent-accent" checked={tieneIva} onChange={(e) => setTieneIva(e.target.checked)} />
-            Tiene IVA
-          </label>
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
             <input type="checkbox" className="accent-accent" checked={visibleWeb} onChange={(e) => setVisibleWeb(e.target.checked)} />
             Visible en la tienda
           </label>
+          <label className="flex items-center gap-2 text-sm cursor-pointer">
+            <input type="checkbox" className="accent-accent" checked={esFraccionado} onChange={(e) => setEsFraccionado(e.target.checked)} />
+            Se vende fraccionado
+          </label>
         </div>
+
+        {esFraccionado && (
+          <div className="grid grid-cols-2 gap-4 rounded-lg border border-accent/30 bg-accent/5 p-3">
+            <div>
+              <label className={label}>Cantidad de esta presentación *</label>
+              <input className={inputCls} type="number" min="0.01" step="0.01" value={cantidadPresentacion}
+                onChange={(e) => setCantidadPresentacion(e.target.value)} placeholder="ej: 15, 20, 22" />
+            </div>
+            <div>
+              <label className={label}>Unidad</label>
+              <select className={selectCls} value={tipoFraccion} onChange={(e) => setTipoFraccion(e.target.value)}>
+                {TIPO_FRACCION.map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </div>
+            <p className="col-span-2 text-xs text-muted">
+              Al guardar podrás agregar las fracciones de venta (1kg, 3kg, 5kg…)
+            </p>
+          </div>
+        )}
 
         <div>
           <label className={label}>Descripción</label>
@@ -163,11 +393,15 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
       <section className="rounded-xl border border-line bg-panel p-5 space-y-4">
         <h2 className="font-semibold text-sm">Precios</h2>
 
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-3 gap-4 items-end">
           <div>
             <label className={label}>Costo *</label>
             <input className={inputCls} type="number" min="0" step="0.01" value={costo} onChange={(e) => setCosto(e.target.value)} placeholder="0.00" />
           </div>
+          <label className="flex items-center gap-2 text-sm cursor-pointer pb-2">
+            <input type="checkbox" className="accent-accent" checked={tieneIva} onChange={(e) => setTieneIva(e.target.checked)} />
+            Tiene IVA
+          </label>
         </div>
 
         <div className="grid grid-cols-3 gap-4">
@@ -198,15 +432,15 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
       <div className="flex gap-3">
         <button
           className="rounded-md bg-accent px-5 py-2 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-40"
-          onClick={guardar}
-          disabled={pending}
+          onClick={guardarProducto}
+          disabled={guardando}
         >
-          {pending ? "Guardando…" : idItem ? "Guardar y vincular ítem" : "Guardar producto"}
+          {guardando ? "Guardando…" : esFraccionado ? "Guardar y agregar fracciones" : idItem ? "Guardar y vincular ítem" : "Guardar producto"}
         </button>
         <button
           className="rounded-md border border-line px-5 py-2 text-sm font-semibold hover:bg-hover"
           onClick={() => router.back()}
-          disabled={pending}
+          disabled={guardando}
         >
           Cancelar
         </button>
