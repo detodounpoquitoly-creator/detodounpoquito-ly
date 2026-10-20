@@ -41,8 +41,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
 
   const cats = useMemo(() => ["Todas", ...Array.from(new Set(productos.map((p) => p.categoria))).sort()], [productos]);
   const termino = q.trim().toLowerCase();
-const maxPrecio = Math.max(...productos.map(p => precioDe(p)));
-    const visibles = productos.filter((p) =>
+  const visibles = productos.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
