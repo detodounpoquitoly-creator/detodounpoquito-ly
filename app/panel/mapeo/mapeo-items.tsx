@@ -216,11 +216,33 @@ function FilaItem({
   );
 }
 
-function FilaParaCrear({ item }: { item: ItemSinVincular }) {
+function FilaParaCrear({
+  item,
+  onDescartar,
+}: {
+  item: ItemSinVincular;
+  onDescartar: (id: number) => void;
+}) {
+  const [descartando, setDescartando] = useState(false);
+
   function irACrear() {
     const params = new URLSearchParams({ item: String(item.id_item) });
     if (item.descripcion_original) params.set("nombre", item.descripcion_original);
     window.location.href = `/panel/stock/nuevo?${params.toString()}`;
+  }
+
+  async function descartar() {
+    setDescartando(true);
+    const r = await fetch("/api/mapeo/descartar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_item: item.id_item }),
+    });
+    if (r.ok) {
+      onDescartar(item.id_item);
+    } else {
+      setDescartando(false);
+    }
   }
 
   return (
@@ -240,12 +262,21 @@ function FilaParaCrear({ item }: { item: ItemSinVincular }) {
           <p className="text-xs text-muted">x{Number(item.cantidad)} · {money(item.precio_unitario)} c/u</p>
         </div>
       </div>
-      <button
-        className={`${btn} bg-amber-500 text-white border-amber-500 hover:bg-amber-600`}
-        onClick={irACrear}
-      >
-        Crear producto
-      </button>
+      <div className="flex gap-2">
+        <button
+          className={`${btn} bg-amber-500 text-white border-amber-500 hover:bg-amber-600`}
+          onClick={irACrear}
+        >
+          Crear producto
+        </button>
+        <button
+          className={`${btn} hover:bg-red-500/10 hover:border-red-400 hover:text-red-500`}
+          onClick={descartar}
+          disabled={descartando}
+        >
+          {descartando ? "Descartando…" : "Descartar"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -254,7 +285,7 @@ type Tab = "pendientes" | "para-crear";
 
 export default function MapeoItems({
   items: itemsInit,
-  itemsParaCrear,
+  itemsParaCrear: itemsParaCrearInit,
   productos,
 }: {
   items: ItemSinVincular[];
@@ -262,6 +293,7 @@ export default function MapeoItems({
   productos: Producto[];
 }) {
   const [items, setItems] = useState(itemsInit);
+  const [itemsParaCrear, setItemsParaCrear] = useState(itemsParaCrearInit);
   const [filtroProv, setFiltroProv] = useState("todos");
   const [tab, setTab] = useState<Tab>("pendientes");
 
@@ -278,6 +310,10 @@ export default function MapeoItems({
 
   function handleDone(id_item: number) {
     setItems((prev) => prev.filter((i) => i.id_item !== id_item));
+  }
+
+  function handleDescartar(id_item: number) {
+    setItemsParaCrear((prev) => prev.filter((i) => i.id_item !== id_item));
   }
 
   const pendientes = items.length;
@@ -342,7 +378,7 @@ export default function MapeoItems({
               ✅ No hay productos pendientes de crear
             </div>
           ) : (
-            itemsParaCrear.map((item) => <FilaParaCrear key={item.id_item} item={item} />)
+            itemsParaCrear.map((item) => <FilaParaCrear key={item.id_item} item={item} onDescartar={handleDescartar} />)
           )}
         </div>
       )}
