@@ -1,0 +1,292 @@
+"use client";
+import { useMemo, useState, useRef, useEffect } from "react";
+
+export type ItemSinVincular = {
+  id_item: number;
+  descripcion_original: string;
+  codigo_proveedor: string | null;
+  cantidad: string;
+  precio_unitario: string;
+  importe_total: string;
+  tipo_comprobante: string;
+  numero_comprobante: string;
+  fecha_comprobante: string;
+  razon_social: string;
+  id_proveedor: number;
+};
+
+export type Producto = {
+  id_producto: number;
+  codigo_interno: string;
+  nombre: string;
+  categoria: string | null;
+};
+
+type Estado = "pendiente" | "guardando" | "ok" | "error";
+
+const money = (n: string) =>
+  Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+
+const btn = "rounded-md border border-line px-3 py-1.5 text-xs font-semibold hover:bg-hover disabled:opacity-40";
+const inputCls = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
+
+function BuscadorProducto({
+  productos,
+  onSelect,
+}: {
+  productos: Producto[];
+  onSelect: (p: Producto | null) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [seleccionado, setSeleccionado] = useState<Producto | null>(null);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const resultados = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    if (!t || t.length < 2) return [];
+    return productos
+      .filter(
+        (p) =>
+          p.nombre.toLowerCase().includes(t) ||
+          p.codigo_interno.toLowerCase().includes(t) ||
+          (p.categoria ?? "").toLowerCase().includes(t)
+      )
+      .slice(0, 10);
+  }, [q, productos]);
+
+  useEffect(() => {
+    function handle(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handle);
+    return () => document.removeEventListener("mousedown", handle);
+  }, []);
+
+  function elegir(p: Producto) {
+    setSeleccionado(p);
+    setQ(p.nombre);
+    setOpen(false);
+    onSelect(p);
+  }
+
+  function limpiar() {
+    setSeleccionado(null);
+    setQ("");
+    onSelect(null);
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <div className="flex gap-2">
+        <input
+          className={inputCls}
+          placeholder="Buscar producto por nombre o código…"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setSeleccionado(null);
+            onSelect(null);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+        />
+        {seleccionado && (
+          <button className={btn} onClick={limpiar} type="button">
+            ✕
+          </button>
+        )}
+      </div>
+      {seleccionado && (
+        <p className="mt-1 text-xs text-muted">
+          ✓ {seleccionado.codigo_interno} · {seleccionado.categoria ?? "Sin categoría"}
+        </p>
+      )}
+      {open && resultados.length > 0 && (
+        <ul className="absolute z-20 mt-1 w-full rounded-md border border-line bg-panel shadow-lg">
+          {resultados.map((p) => (
+            <li key={p.id_producto}>
+              <button
+                type="button"
+                className="w-full px-3 py-2 text-left text-sm hover:bg-hover"
+                onMouseDown={() => elegir(p)}
+              >
+                <span className="font-semibold">{p.nombre}</span>
+                <span className="ml-2 text-xs text-muted">
+                  {p.codigo_interno} · {p.categoria ?? "—"}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function FilaItem({
+  item,
+  productos,
+  onDone,
+}: {
+  item: ItemSinVincular;
+  productos: Producto[];
+  onDone: (id_item: number, accion: "MANUAL" | "CREAR_NUEVO") => void;
+}) {
+  const [productoSel, setProductoSel] = useState<Producto | null>(null);
+  const [guardarAlias, setGuardarAlias] = useState(true);
+  const [estado, setEstado] = useState<Estado>("pendiente");
+  const [error, setError] = useState("");
+
+  async function vincular() {
+    if (!productoSel) return;
+    setEstado("guardando");
+    const r = await fetch("/api/mapeo/vincular", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_item: item.id_item, id_producto: productoSel.id_producto, guardar_alias: guardarAlias }),
+    });
+    const j = await r.json();
+    if (!r.ok) { setError(j.error ?? "Error"); setEstado("error"); return; }
+    setEstado("ok");
+    onDone(item.id_item, "MANUAL");
+  }
+
+  async function marcarCrearNuevo() {
+    setEstado("guardando");
+    const r = await fetch("/api/mapeo/vincular", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_item: item.id_item, id_producto: null, guardar_alias: false }),
+    });
+    const j = await r.json();
+    if (!r.ok) { setError(j.error ?? "Error"); setEstado("error"); return; }
+    setEstado("ok");
+    onDone(item.id_item, "CREAR_NUEVO");
+  }
+
+  if (estado === "ok") return null;
+
+  return (
+    <div className="rounded-lg border border-line bg-panel p-4 space-y-3">
+      {/* Cabecera del ítem */}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="font-semibold text-sm">{item.descripcion_original}</p>
+          <p className="text-xs text-muted mt-0.5">
+            {item.razon_social}
+            {item.codigo_proveedor ? ` · Cód: ${item.codigo_proveedor}` : ""}
+            {" · "}{item.tipo_comprobante} {item.numero_comprobante}
+            {" · "}{new Date(item.fecha_comprobante + "T00:00:00").toLocaleDateString("es-AR")}
+          </p>
+        </div>
+        <div className="text-right shrink-0">
+          <p className="text-sm font-semibold">{money(item.importe_total)}</p>
+          <p className="text-xs text-muted">x{Number(item.cantidad)} · {money(item.precio_unitario)} c/u</p>
+        </div>
+      </div>
+
+      {/* Buscador */}
+      <BuscadorProducto productos={productos} onSelect={setProductoSel} />
+
+      {/* Opción guardar alias */}
+      {productoSel && (
+        <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
+          <input
+            type="checkbox"
+            checked={guardarAlias}
+            onChange={(e) => setGuardarAlias(e.target.checked)}
+            className="accent-accent"
+          />
+          Recordar esta vinculación para futuros comprobantes de {item.razon_social}
+        </label>
+      )}
+
+      {/* Botones */}
+      <div className="flex gap-2 flex-wrap">
+        <button
+          className={`${btn} bg-accent text-white border-accent hover:bg-accent/90`}
+          disabled={!productoSel || estado === "guardando"}
+          onClick={vincular}
+        >
+          {estado === "guardando" ? "Guardando…" : "Vincular"}
+        </button>
+        <button
+          className={btn}
+          disabled={estado === "guardando"}
+          onClick={marcarCrearNuevo}
+        >
+          Crear producto nuevo
+        </button>
+      </div>
+      {estado === "error" && <p className="text-xs text-red-500">{error}</p>}
+    </div>
+  );
+}
+
+export default function MapeoItems({
+  items: itemsInit,
+  productos,
+}: {
+  items: ItemSinVincular[];
+  productos: Producto[];
+}) {
+  const [items, setItems] = useState(itemsInit);
+  const [filtroProv, setFiltroProv] = useState("todos");
+
+  const proveedores = useMemo(() => {
+    const map = new Map<string, string>();
+    itemsInit.forEach((i) => map.set(String(i.id_proveedor), i.razon_social));
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [itemsInit]);
+
+  const visibles = useMemo(
+    () => (filtroProv === "todos" ? items : items.filter((i) => String(i.id_proveedor) === filtroProv)),
+    [items, filtroProv]
+  );
+
+  function handleDone(id_item: number) {
+    setItems((prev) => prev.filter((i) => i.id_item !== id_item));
+  }
+
+  const pendientes = items.length;
+
+  return (
+    <div className="space-y-4">
+      {/* Header con filtro */}
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-muted">{pendientes} {pendientes === 1 ? "ítem pendiente" : "ítems pendientes"}</p>
+        <select
+          className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm outline-none focus:border-accent"
+          value={filtroProv}
+          onChange={(e) => setFiltroProv(e.target.value)}
+        >
+          <option value="todos">Todos los proveedores</option>
+          {proveedores.map(([id, nombre]) => (
+            <option key={id} value={id}>
+              {nombre} ({itemsInit.filter((i) => String(i.id_proveedor) === id).length})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Lista de ítems */}
+      {visibles.length === 0 ? (
+        <div className="rounded-lg border border-line p-8 text-center text-muted text-sm">
+          {pendientes === 0 ? "✅ Todos los ítems están vinculados" : "No hay ítems para este filtro"}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {visibles.map((item) => (
+            <FilaItem
+              key={item.id_item}
+              item={item}
+              productos={productos}
+              onDone={(id) => handleDone(id)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
