@@ -89,18 +89,18 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
           />
         </label>
                   <div className="flex items-center gap-2 mt-3 text-sm mb-4">
-                              <span className="text-muted">Precio:</span>span>
-                              <input type="number" min="0" step="100" placeholder="Mín" 
-                                value={precioMin ?? ""} onChange={(e) => setPrecioMin(e.target.value ? Number(e.target.value) : null)}
-                                              className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
-                              <span className="text-muted">-</span>span>
-                              <input type="number" min="0" step="100" placeholder="Máx" 
-                                value={precioMax ?? ""} onChange={(e) => setPrecioMax(e.target.value ? Number(e.target.value) : null)}
-                                              className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
+                    <span className="text-muted">Precio:</span>
+                    <input type="number" min="0" step="100" placeholder="Mín"
+                      value={precioMin ?? ""} onChange={(e) => setPrecioMin(e.target.value ? Number(e.target.value) : null)}
+                      className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
+                    <span className="text-muted">-</span>
+                    <input type="number" min="0" step="100" placeholder="Máx"
+                      value={precioMax ?? ""} onChange={(e) => setPrecioMax(e.target.value ? Number(e.target.value) : null)}
+                      className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
                     {(precioMin || precioMax) && (
-                    <button onClick={() => { setPrecioMin(null); setPrecioMax(null); }} className="text-xs text-accent hover:underline">Limpiar</button>button>
-                              )}
-                  </div>div>      
+                      <button onClick={() => { setPrecioMin(null); setPrecioMax(null); }} className="text-xs text-accent hover:underline">Limpiar</button>
+                    )}
+                  </div>      
       </div>
       
       </div>
