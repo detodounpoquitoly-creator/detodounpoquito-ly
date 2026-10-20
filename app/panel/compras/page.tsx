@@ -6,7 +6,7 @@ const sb = supabaseBrowser();
 type Prov = { id_proveedor: number; razon_social: string };
 type Prod = { id_producto: number; nombre: string; codigo_interno: string; es_fraccion: boolean };
 type Linea = { id_producto: string; cantidad: string; costo: string; desc: string };
-type Comp = { id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number; proveedores: { razon_social: string } | null };
+type Comp = { id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number; proveedores: { id_proveedor: number; razon_social: string } | null };
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
@@ -27,17 +27,30 @@ export default function ComprasPage() {
   const [nuevoProv, setNuevoProv] = useState<{ razon_social: string; cuit: string } | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [filtProv, setFiltProv] = useState("");
+  const [filtTipo, setFiltTipo] = useState("");
+  const [filtDesde, setFiltDesde] = useState("");
+  const [filtHasta, setFiltHasta] = useState("");
 
   async function cargar() {
     const [a, b, c] = await Promise.all([
       sb.from("proveedores").select("id_proveedor,razon_social").eq("estado", "ACTIVO").order("razon_social"),
       sb.from("productos").select("id_producto,nombre,codigo_interno,es_fraccion").eq("estado", "ACTIVO").order("nombre"),
-      sb.from("comprobantes_compra").select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,proveedores(razon_social)").order("id_comprobante", { ascending: false }).limit(20),
+      sb.from("comprobantes_compra").select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,proveedores(id_proveedor,razon_social)").order("id_comprobante", { ascending: false }),
     ]);
     const err = a.error || b.error || c.error; if (err) return setMsg(err.message);
     setProvs((a.data ?? []) as Prov[]); setProds((b.data ?? []) as Prod[]); setComps((c.data ?? []) as unknown as Comp[]);
   }
   useEffect(() => { cargar(); }, []);
+
+  const compsVisibles = useMemo(() => comps.filter((c) => {
+    if (filtProv && String(c.proveedores?.id_proveedor) !== filtProv) return false;
+    if (filtTipo && c.tipo_comprobante !== filtTipo) return false;
+    if (filtDesde && c.fecha_comprobante < filtDesde) return false;
+    if (filtHasta && c.fecha_comprobante > filtHasta) return false;
+    return true;
+  }), [comps, filtProv, filtTipo, filtDesde, filtHasta]);
+  const totalFiltrado = useMemo(() => compsVisibles.reduce((s, c) => s + Number(c.total_comprobante), 0), [compsVisibles]);
 
   const subtotal = useMemo(() => lineas.reduce((s, l) => s + (Number(l.cantidad) || 0) * (Number(l.costo) || 0) * (1 - (Number(l.desc) || 0) / 100), 0), [lineas]);
   const total = subtotal + (Number(iva) || 0) + (Number(perc) || 0);
@@ -118,21 +131,39 @@ export default function ComprasPage() {
         </div>
         <p className="text-xs text-muted">Al registrar: suma stock, actualiza el costo y recalcula el precio público (con su margen, redondeado a la centena) y suma el total a la deuda del proveedor.</p>
       </div>
-      <div className="overflow-x-auto rounded-md border border-line bg-panel">
-        <table className="w-full text-sm">
-          <thead className="text-left text-muted"><tr><th className="p-2">Fecha</th><th className="p-2">Proveedor</th><th className="p-2">Comprobante</th><th className="p-2 text-right">Total</th></tr></thead>
-          <tbody>
-            {comps.map((c) => (
-              <tr key={c.id_comprobante} className="border-t border-line">
-                <td className="p-2">{new Date(c.fecha_comprobante + "T12:00").toLocaleDateString("es-AR")}</td>
-                <td className="p-2">{c.proveedores?.razon_social ?? "—"}</td>
-                <td className="p-2">{c.tipo_comprobante} {c.numero_comprobante}</td>
-                <td className="p-2 text-right">{money(Number(c.total_comprobante))}</td>
-              </tr>
-            ))}
-            {!comps.length && <tr><td className="p-3 text-muted" colSpan={4}>Todavía no hay compras.</td></tr>}
-          </tbody>
-        </table>
+      <div className="space-y-2">
+        <div className="flex flex-wrap gap-2">
+          <select className={btn} value={filtProv} onChange={(e) => setFiltProv(e.target.value)}>
+            <option value="">Todos los proveedores</option>
+            {provs.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
+          </select>
+          <select className={btn} value={filtTipo} onChange={(e) => setFiltTipo(e.target.value)}>
+            <option value="">Todos los tipos</option>
+            {TIPOS.map((t) => <option key={t}>{t}</option>)}
+          </select>
+          <input type="date" className={btn} value={filtDesde} onChange={(e) => setFiltDesde(e.target.value)} title="Desde" />
+          <input type="date" className={btn} value={filtHasta} onChange={(e) => setFiltHasta(e.target.value)} title="Hasta" />
+          {(filtProv || filtTipo || filtDesde || filtHasta) && (
+            <button className={btn} onClick={() => { setFiltProv(""); setFiltTipo(""); setFiltDesde(""); setFiltHasta(""); }}>Limpiar filtros</button>
+          )}
+          <span className="ml-auto self-center text-sm text-muted">{compsVisibles.length} de {comps.length} · <span className="font-semibold">{money(totalFiltrado)}</span></span>
+        </div>
+        <div className="overflow-x-auto rounded-md border border-line bg-panel">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted"><tr><th className="p-2">Fecha</th><th className="p-2">Proveedor</th><th className="p-2">Comprobante</th><th className="p-2 text-right">Total</th></tr></thead>
+            <tbody>
+              {compsVisibles.map((c) => (
+                <tr key={c.id_comprobante} className="border-t border-line">
+                  <td className="p-2">{new Date(c.fecha_comprobante + "T12:00").toLocaleDateString("es-AR")}</td>
+                  <td className="p-2">{c.proveedores?.razon_social ?? "—"}</td>
+                  <td className="p-2">{c.tipo_comprobante} {c.numero_comprobante}</td>
+                  <td className="p-2 text-right">{money(Number(c.total_comprobante))}</td>
+                </tr>
+              ))}
+              {!compsVisibles.length && <tr><td className="p-3 text-muted" colSpan={4}>{comps.length ? "Sin resultados para este filtro." : "Todavía no hay compras."}</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
