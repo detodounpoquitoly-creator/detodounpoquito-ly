@@ -102,8 +102,6 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                     )}
                   </div>      
       </div>
-      
-      </div>
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex gap-2 overflow-x-auto pb-1">
           {cats.map((c) => (
