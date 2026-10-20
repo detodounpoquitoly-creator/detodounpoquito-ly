@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { supabaseServer } from "@/lib/supabase/server";
 type Fila = { id_producto:number; codigo_interno:string; nombre:string; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; stock_actual:number; stock_minimo:number; precio_publico:number|null };
 export default async function Stock() {
@@ -6,7 +7,10 @@ export default async function Stock() {
   const filas = (data ?? []) as Fila[];
   return (
     <div>
-      <h1 className="mb-4 text-xl font-bold">Stock</h1>
+      <div className="mb-4 flex items-center justify-between">
+        <h1 className="text-xl font-bold">Stock</h1>
+        <Link href="/panel/stock/nuevo" className="rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent/90">+ Nuevo producto</Link>
+      </div>
       <div className="overflow-x-auto rounded-xl border border-line bg-panel">
         <table className="w-full text-sm">
           <thead className="text-left text-muted"><tr>{["Código","Producto","Categoría","Stock","Mínimo","Precio"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>

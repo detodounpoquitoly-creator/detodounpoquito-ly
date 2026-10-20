@@ -152,17 +152,10 @@ function FilaItem({
     onDone(item.id_item, "MANUAL");
   }
 
-  async function marcarCrearNuevo() {
-    setEstado("guardando");
-    const r = await fetch("/api/mapeo/vincular", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id_item: item.id_item, id_producto: null, guardar_alias: false }),
-    });
-    const j = await r.json();
-    if (!r.ok) { setError(j.error ?? "Error"); setEstado("error"); return; }
-    setEstado("ok");
-    onDone(item.id_item, "CREAR_NUEVO");
+  function irACrearNuevo() {
+    const params = new URLSearchParams({ item: String(item.id_item) });
+    if (item.descripcion_original) params.set("nombre", item.descripcion_original);
+    window.location.href = `/panel/stock/nuevo?${params.toString()}`;
   }
 
   if (estado === "ok") return null;
@@ -213,8 +206,7 @@ function FilaItem({
         </button>
         <button
           className={btn}
-          disabled={estado === "guardando"}
-          onClick={marcarCrearNuevo}
+          onClick={irACrearNuevo}
         >
           Crear producto nuevo
         </button>
