@@ -240,7 +240,7 @@ export default function GestorPreciosPage() {
                           ${(cambio.precio_nuevo || 0).toFixed(2)}
                         </td>
                         <td className="px-3 py-2 text-center text-gray-900 font-medium">
-                          {pctCambio > 0 ? "+" : ""}{pctCambio}%
+                          {Number(pctCambio) > 0 ? "+" : ""}{pctCambio}%
                         </td>
                         <td className="px-3 py-2 text-gray-700">{cambio.tipo_cambio}</td>
                         <td className="px-3 py-2 text-gray-700">{cambio.usuario_responsable}</td>

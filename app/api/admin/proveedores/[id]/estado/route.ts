@@ -8,7 +8,7 @@ const supabase = createClient(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { data: { user } } = await supabase.auth.getUser();
@@ -26,7 +26,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
     }
 
-    const id = params.id;
+    const { id } = await params;
     const body = await request.json();
     const { estado } = body;
 
