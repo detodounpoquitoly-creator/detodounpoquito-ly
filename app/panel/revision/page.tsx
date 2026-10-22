@@ -24,9 +24,9 @@ export default async function RevisionPage() {
 
   // Comprobantes cargados (estado CARGADO) con sus ítems. Si la columna nota_revision
   // todavía no existe (migración pendiente), se reintenta sin ella.
-  const COMP = "id_comprobante, tipo_comprobante, numero_comprobante, fecha_comprobante, total_comprobante, proveedores(razon_social), items_compra(id_producto, estado_coincidencia)";
-  let res: any = await sb.from("comprobantes_compra").select(`${COMP}, nota_revision`).eq("estado", "CARGADO").order("fecha_comprobante");
-  if (res.error) res = await sb.from("comprobantes_compra").select(COMP).eq("estado", "CARGADO").order("fecha_comprobante");
+  const COMP = "id_comprobante, tipo_comprobante, numero_comprobante, fecha_comprobante, total_comprobante, id_proveedor, estado, proveedores(razon_social), items_compra(id_producto, estado_coincidencia)";
+  let res: any = await sb.from("comprobantes_compra").select(`${COMP}, nota_revision`).in("estado", ["CARGADO", "REVISAR"]).order("fecha_comprobante").order("numero_comprobante");
+  if (res.error) res = await sb.from("comprobantes_compra").select(COMP).in("estado", ["CARGADO", "REVISAR"]).order("fecha_comprobante").order("numero_comprobante");
 
   const cargados: CompCargado[] = (res.data ?? []).map((c: any) => {
     const prov = Array.isArray(c.proveedores) ? c.proveedores[0] : c.proveedores;
@@ -37,6 +37,8 @@ export default async function RevisionPage() {
       numero_comprobante: c.numero_comprobante,
       fecha_comprobante: c.fecha_comprobante,
       total_comprobante: c.total_comprobante,
+      id_proveedor: c.id_proveedor,
+      estado: c.estado,
       razon_social: prov?.razon_social ?? "—",
       nota_revision: c.nota_revision ?? null,
       items: items.length,
