@@ -1,112 +1,162 @@
-"use client";
-import { useEffect, useState } from "react";
-import { supabaseBrowser } from "@/lib/supabase/client";
+﻿"use client";
 
-const sb = supabaseBrowser();
-type Prov = { id_proveedor: number; razon_social: string; cuit: string; cuentas_proveedor: { saldo_deuda: number }[] | null };
-type Fila = { fecha: string; concepto: string; debe: number; haber: number; saldo: number; id: string };
-const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
-const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
-const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
-const MEDIOS = ["Transferencia", "Efectivo", "Cheque", "Mercado Pago", "Otro"];
+import { useState, useEffect } from "react";
+
+interface Proveedor {
+  id_proveedor: number;
+  razon_social: string;
+  cuit: string;
+  condicion_iva: string;
+  telefono: string;
+  email: string;
+  direccion: string;
+  estado: string;
+  fecha_creacion: string;
+}
+
+interface ProveedoresResponse {
+  total: number;
+  proveedores: Proveedor[];
+}
 
 export default function ProveedoresPage() {
-  const [provs, setProvs] = useState<Prov[]>([]);
-  const [sel, setSel] = useState<Prov | null>(null);
-  const [filas, setFilas] = useState<Fila[]>([]);
-  const [tipo, setTipo] = useState("PAGO");
-  const [importe, setImporte] = useState("");
-  const [medio, setMedio] = useState("Transferencia");
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
-  const [ref, setRef] = useState("");
-  const [obs, setObs] = useState("");
-  const [msg, setMsg] = useState("");
+  const [proveedores, setProveedores] = useState<Proveedor[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  
+  const [filtros, setFiltros] = useState({
+    nombre: "",
+    estado: "todos",
+  });
 
-  const saldo = (p: Prov) => Number(p.cuentas_proveedor?.[0]?.saldo_deuda ?? 0);
+  const cargarProveedores = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (filtros.nombre) params.append("nombre", filtros.nombre);
+      if (filtros.estado !== "todos") params.append("estado", filtros.estado);
+      params.append("limit", "100");
+      
+      const res = await fetch(`/api/admin/proveedores?${params.toString()}`);
+      if (!res.ok) throw new Error(`Error ${res.status}`);
+      const data: ProveedoresResponse = await res.json();
+      setProveedores(data.proveedores);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error desconocido");
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  async function cargar() {
-    const r = await sb.from("proveedores").select("id_proveedor,razon_social,cuit,cuentas_proveedor(saldo_deuda)").eq("estado", "ACTIVO").order("razon_social");
-    if (r.error) return setMsg(r.error.message);
-    const l = (r.data ?? []) as unknown as Prov[]; setProvs(l);
-    if (sel) setSel(l.find((p) => p.id_proveedor === sel.id_proveedor) ?? null);
-  }
-  useEffect(() => { cargar(); /* eslint-disable-next-line */ }, []);
-
-  async function abrir(p: Prov) {
-    setSel(p); setMsg("");
-    const [c, m] = await Promise.all([
-      sb.from("comprobantes_compra").select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante").eq("id_proveedor", p.id_proveedor),
-      sb.from("movimientos_cuenta_proveedor").select("id_movimiento_cc,tipo,concepto,importe,fecha_operacion").eq("id_proveedor", p.id_proveedor),
-    ]);
-    const raw = [
-      ...(c.data ?? []).map((x: any) => ({ id: "c" + x.id_comprobante, fecha: x.fecha_comprobante, concepto: `${x.tipo_comprobante} ${x.numero_comprobante}`, debe: Number(x.total_comprobante), haber: 0 })),
-      ...(m.data ?? []).map((x: any) => ({ id: "m" + x.id_movimiento_cc, fecha: x.fecha_operacion, concepto: x.concepto, debe: x.tipo === "DEBITO" ? Number(x.importe) : 0, haber: x.tipo === "CREDITO" ? Number(x.importe) : 0 })),
-    ].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
-    let acum = 0;
-    const conSaldo = raw.map((r) => { acum += r.debe - r.haber; return { ...r, saldo: acum }; });
-    setFilas(conSaldo.reverse());
-  }
-
-  async function registrar() {
-    if (!sel) return;
-    const { error } = await sb.rpc("registrar_movimiento_proveedor", {
-      p_id_proveedor: sel.id_proveedor, p_tipo: tipo, p_importe: Number(importe), p_medio: tipo === "PAGO" ? medio : null,
-      p_fecha: fecha, p_referencia: ref || null, p_obs: obs || null,
-    });
-    if (error) return setMsg(error.message);
-    setImporte(""); setRef(""); setObs(""); setMsg("Registrado.");
-    await cargar(); const p = provs.find((x) => x.id_proveedor === sel.id_proveedor); if (p) abrir(p);
-  }
+  useEffect(() => {
+    cargarProveedores();
+  }, []);
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Proveedores · cuenta corriente</h1>
-      <div className="overflow-x-auto rounded-md border border-line bg-panel">
-        <table className="w-full text-sm">
-          <thead className="text-left text-muted"><tr><th className="p-2">Proveedor</th><th className="p-2">CUIT</th><th className="p-2 text-right">Deuda</th><th className="p-2"></th></tr></thead>
-          <tbody>
-            {provs.map((p) => (
-              <tr key={p.id_proveedor} className={"border-t border-line " + (sel?.id_proveedor === p.id_proveedor ? "bg-hover" : "")}>
-                <td className="p-2">{p.razon_social}</td><td className="p-2">{p.cuit}</td>
-                <td className={"p-2 text-right " + (saldo(p) > 0 ? "text-accent font-semibold" : "")}>{money(saldo(p))}</td>
-                <td className="p-2"><button className={btn} onClick={() => abrir(p)}>Ver cuenta</button></td>
-              </tr>
-            ))}
-            {!provs.length && <tr><td className="p-3 text-muted" colSpan={4}>Sin proveedores. Se crean desde Compras.</td></tr>}
-          </tbody>
-        </table>
+    <div className="p-6 bg-white min-h-screen">
+      <h1 className="text-3xl font-bold mb-2 text-gray-900">Gestión de Proveedores</h1>
+      <p className="text-gray-600 mb-6">Listado de proveedores activos e inactivos</p>
+
+      <div className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Filtrar por nombre</label>
+            <input
+              type="text"
+              value={filtros.nombre}
+              onChange={(e) => setFiltros({ ...filtros, nombre: e.target.value })}
+              placeholder="Razón social..."
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Estado</label>
+            <select
+              value={filtros.estado}
+              onChange={(e) => setFiltros({ ...filtros, estado: e.target.value })}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="todos">Todos</option>
+              <option value="activo">Activo</option>
+              <option value="inactivo">Inactivo</option>
+            </select>
+          </div>
+        </div>
+        <button
+          onClick={cargarProveedores}
+          disabled={loading}
+          className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 font-medium"
+        >
+          {loading ? "⏳ Filtrando..." : "🔍 Filtrar"}
+        </button>
       </div>
 
-      {sel && (
-        <div className="space-y-3 rounded-md border border-line bg-panel p-3">
-          <h2 className="font-semibold">{sel.razon_social} — deuda {money(saldo(sel))}</h2>
-          <div className="grid gap-2 sm:grid-cols-6">
-            <select className={input} value={tipo} onChange={(e) => setTipo(e.target.value)}>
-              <option value="PAGO">Pago</option><option value="NOTA_CREDITO">Nota de crédito</option><option value="NOTA_DEBITO">Nota de débito</option>
-            </select>
-            <input type="number" step="any" className={input} placeholder="Importe" value={importe} onChange={(e) => setImporte(e.target.value)} />
-            {tipo === "PAGO" ? (
-              <select className={input} value={medio} onChange={(e) => setMedio(e.target.value)}>{MEDIOS.map((m) => <option key={m}>{m}</option>)}</select>
-            ) : <input className={input} placeholder="Concepto" value={obs} onChange={(e) => setObs(e.target.value)} />}
-            <input type="date" className={input} value={fecha} onChange={(e) => setFecha(e.target.value)} />
-            <input className={input} placeholder="Referencia (opcional)" value={ref} onChange={(e) => setRef(e.target.value)} />
-            <button className={btn + " bg-accent text-accent-fg"} onClick={registrar}>Registrar</button>
-          </div>
-          {msg && <p className="text-sm text-muted">{msg}</p>}
-          <table className="w-full text-sm">
-            <thead className="text-left text-muted"><tr><th className="p-2">Fecha</th><th className="p-2">Concepto</th><th className="p-2 text-right">Debe</th><th className="p-2 text-right">Haber</th><th className="p-2 text-right">Saldo</th></tr></thead>
+      {error && (
+        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
+          ❌ {error}
+        </div>
+      )}
+
+      {proveedores.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm border-collapse">
+            <thead className="bg-gray-100 border-b-2 border-gray-300">
+              <tr>
+                <th className="px-4 py-3 text-left text-gray-700 font-semibold">ID</th>
+                <th className="px-4 py-3 text-left text-gray-700 font-semibold">Razón Social</th>
+                <th className="px-4 py-3 text-left text-gray-700 font-semibold">CUIT</th>
+                <th className="px-4 py-3 text-left text-gray-700 font-semibold">Email</th>
+                <th className="px-4 py-3 text-left text-gray-700 font-semibold">Teléfono</th>
+                <th className="px-4 py-3 text-left text-gray-700 font-semibold">Condición IVA</th>
+                <th className="px-4 py-3 text-center text-gray-700 font-semibold">Estado</th>
+                <th className="px-4 py-3 text-left text-gray-700 font-semibold">Fecha Alta</th>
+              </tr>
+            </thead>
             <tbody>
-              {filas.map((f) => (
-                <tr key={f.id} className="border-t border-line">
-                  <td className="p-2">{new Date(f.fecha + "T12:00").toLocaleDateString("es-AR")}</td><td className="p-2">{f.concepto}</td>
-                  <td className="p-2 text-right">{f.debe ? money(f.debe) : ""}</td>
-                  <td className="p-2 text-right">{f.haber ? money(f.haber) : ""}</td>
-                  <td className={"p-2 text-right font-semibold " + (f.saldo > 0 ? "text-accent" : "text-muted")}>{money(f.saldo)}</td>
+              {proveedores.map((proveedor) => (
+                <tr
+                  key={proveedor.id_proveedor}
+                  className={`border-b border-gray-200 ${
+                    proveedor.estado === "activo" ? "hover:bg-gray-50" : "bg-gray-100"
+                  }`}
+                >
+                  <td className="px-4 py-3 text-gray-900 font-mono">{proveedor.id_proveedor}</td>
+                  <td className="px-4 py-3 text-gray-900 font-medium">{proveedor.razon_social}</td>
+                  <td className="px-4 py-3 text-gray-700">{proveedor.cuit}</td>
+                  <td className="px-4 py-3 text-gray-700">{proveedor.email || "-"}</td>
+                  <td className="px-4 py-3 text-gray-700">{proveedor.telefono || "-"}</td>
+                  <td className="px-4 py-3 text-gray-700 text-xs">{proveedor.condicion_iva}</td>
+                  <td className="px-4 py-3 text-center">
+                    <span
+                      className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${
+                        proveedor.estado === "activo"
+                          ? "bg-green-100 text-green-700"
+                          : "bg-red-100 text-red-700"
+                      }`}
+                    >
+                      {proveedor.estado === "activo" ? "✅ Activo" : "❌ Inactivo"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-gray-700">
+                    {new Date(proveedor.fecha_creacion).toLocaleDateString("es-AR")}
+                  </td>
                 </tr>
               ))}
-              {!filas.length && <tr><td className="p-3 text-muted" colSpan={5}>Sin movimientos.</td></tr>}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {!loading && proveedores.length === 0 && !error && (
+        <div className="text-center py-12 text-gray-500">
+          Sin resultados. Intenta ajustar los filtros.
+        </div>
+      )}
+
+      {proveedores.length > 0 && (
+        <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg text-blue-700 text-sm">
+          📊 Total: {proveedores.length} proveedores
         </div>
       )}
     </div>
