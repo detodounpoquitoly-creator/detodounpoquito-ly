@@ -220,6 +220,26 @@ Deno.serve(async (req) => {
     if (error) throw new Error("items_compra: " + error.message);
   }
 
+  // Capturar costos históricos para items con id_producto
+  const costosHistoricos = items
+    .filter((i: any) => i.id_producto && i.precio_unitario && i.precio_unitario > 0)
+    .map((i: any) => ({
+      id_producto: i.id_producto,
+      id_proveedor: idProv,
+      precio_unitario: i.precio_unitario,
+      fecha_documento: base.fecha_documento,
+      tipo_fuente: "comprobante",
+      numero_documento: base.numero_comprobante,
+      cantidad_unitaria: i.cantidad,
+    }));
+
+  if (costosHistoricos.length) {
+    const { error } = await db.from("historial_costos_producto").insert(costosHistoricos).on("CONFLICT", {
+      ignoreDuplicates: true,
+    });
+    if (error) console.warn("historial_costos_producto warning:", error.message);
+  }
+
   // Validar cuadre: suma items vs subtotal (tolerancia 3%)
   const suma = items.reduce((t: number, i: any) => t + (i.importe_total || 0), 0);
   const sub = num(x.subtotal) ?? 0;
@@ -234,6 +254,7 @@ Deno.serve(async (req) => {
     id_comprobante: comp.id_comprobante,
     id_proveedor: idProv,
     items: items.length,
+    costos_registrados: costosHistoricos.length,
     cuadra,
     sin_coincidencia: items.filter((i: any) => !i.id_producto).length,
     modelo: "claude-vision",

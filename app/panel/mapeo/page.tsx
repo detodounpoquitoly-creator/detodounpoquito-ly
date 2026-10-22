@@ -41,10 +41,9 @@ export default async function MapeoPage() {
   const acciones = (accionesDb ?? []).map((a: { nombre: string }) => a.nombre);
 
   const [{ data: items }, { data: itemsParaCrear }, { data: productos }] = await Promise.all([
-    // Items sin vincular (excluir CREAR_NUEVO y DESCARTADO)
+    // Items sin vincular que necesitan acción (SIN_COINCIDENCIA)
     sb.from("items_compra").select(ITEM_SELECT)
-      .is("id_producto", null)
-      .not("estado_coincidencia", "in", "(CREAR_NUEVO,DESCARTADO)")
+      .eq("estado_coincidencia", "SIN_COINCIDENCIA")
       .order("id_item"),
     // Items marcados para crear producto nuevo
     sb.from("items_compra").select(ITEM_SELECT)
