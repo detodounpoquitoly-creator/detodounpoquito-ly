@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
+import { usuarioActual } from '@/lib/supabase/server';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -11,20 +12,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
-    }
-
-    const { data: perfil } = await supabase
-      .from('perfiles')
-      .select('rol')
-      .eq('id', user.id)
-      .single();
-
-    if (perfil?.rol !== 'administrador') {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
-    }
+    const { user, rol } = await usuarioActual();
+    if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    if (rol !== 'administrador') return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
 
     const { id } = await params;
     const body = await request.json();
