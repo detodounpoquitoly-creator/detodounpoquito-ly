@@ -43,6 +43,7 @@ export async function POST(request: NextRequest) {
         tipo,
         concepto,
         importe,
+        es_credito: true,
         saldo_resultante: saldo_nuevo,
         usuario_responsable: user.email,
         fecha_operacion: new Date().toISOString().split('T')[0]

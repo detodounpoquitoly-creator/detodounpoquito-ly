@@ -14,6 +14,7 @@ interface Movimiento {
   fecha_operacion: string;
   tipo: string;
   importe: number;
+  es_credito: boolean;
   concepto: string;
   usuario_responsable: string;
 }
@@ -206,7 +207,8 @@ export default function CuentasProveedorPage() {
                   <tr>
                     <th className="px-3 py-2 text-left text-gray-700 font-semibold">Fecha</th>
                     <th className="px-3 py-2 text-left text-gray-700 font-semibold">Tipo</th>
-                    <th className="px-3 py-2 text-right text-gray-700 font-semibold">Importe</th>
+                    <th className="px-3 py-2 text-right text-gray-700 font-semibold">Débito</th>
+                    <th className="px-3 py-2 text-right text-gray-700 font-semibold">Crédito</th>
                     <th className="px-3 py-2 text-left text-gray-700 font-semibold">Concepto</th>
                     <th className="px-3 py-2 text-left text-gray-700 font-semibold">Usuario</th>
                   </tr>
@@ -218,8 +220,11 @@ export default function CuentasProveedorPage() {
                         {new Date(mov.fecha_operacion).toLocaleDateString("es-AR")}
                       </td>
                       <td className="px-3 py-2 text-gray-700">{mov.tipo}</td>
-                      <td className="px-3 py-2 text-right text-gray-900 font-medium">
-                        ${(mov.importe || 0).toFixed(2)}
+                      <td className="px-3 py-2 text-right font-medium">
+                        {mov.es_credito ? "-" : `$${(mov.importe || 0).toFixed(2)}`}
+                      </td>
+                      <td className="px-3 py-2 text-right font-medium">
+                        {mov.es_credito ? `$${(mov.importe || 0).toFixed(2)}` : "-"}
                       </td>
                       <td className="px-3 py-2 text-gray-700">{mov.concepto}</td>
                       <td className="px-3 py-2 text-gray-700">{mov.usuario_responsable}</td>
