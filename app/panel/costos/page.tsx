@@ -23,11 +23,52 @@ export default async function CostosPage() {
   if (rol !== "administrador") redirect("/panel");
 
   // Obtener últimos cambios de precio por producto/proveedor
-  const { data: cambios } = await sb.rpc("obtener_cambios_recientes_costos", {
-    dias_atras: 30,
-  }).limit(100);
+  const { data: cambios } = await sb.from("productos").select(`
+    id_producto,
+    nombre,
+    alias_producto_proveedor!inner (
+      id_proveedor,
+      proveedores!inner (id_proveedor, razon_social)
+    )
+  `).in("id_producto", [669, 668, 676, 677, 672, 679, 680, 649, 650]).limit(100);
 
-  const datosFormato = (cambios ?? []).map((c: any) => ({
+  // Cargar costos históricos para cada producto/proveedor
+  let cambios_con_costos: any[] = [];
+  if (cambios) {
+    for (const prod of cambios) {
+      const { data: costos } = await sb
+        .from("historial_costos_producto")
+        .select("precio_unitario, fecha_documento")
+        .eq("id_producto", prod.id_producto)
+        .eq("id_proveedor", prod.alias_producto_proveedor?.[0]?.id_proveedor)
+        .order("fecha_documento", { ascending: false })
+        .limit(2);
+
+      if (costos && costos.length > 0) {
+        const actual = costos[0];
+        const anterior = costos[1];
+        const diferencia = actual.precio_unitario - (anterior?.precio_unitario ?? actual.precio_unitario);
+        const pct = anterior?.precio_unitario
+          ? (diferencia / anterior.precio_unitario * 100)
+          : 0;
+
+        cambios_con_costos.push({
+          id_producto: prod.id_producto,
+          nombre_producto: prod.nombre,
+          id_proveedor: prod.alias_producto_proveedor?.[0]?.id_proveedor,
+          razon_social: prod.alias_producto_proveedor?.[0]?.proveedores?.razon_social,
+          precio_anterior: anterior?.precio_unitario ?? null,
+          precio_actual: actual.precio_unitario,
+          fecha_anterior: anterior?.fecha_documento ?? null,
+          fecha_actual: actual.fecha_documento,
+          diferencia,
+          pct_cambio: pct,
+        });
+      }
+    }
+  }
+
+  const datosFormato = cambios_con_costos.map((c: any) => ({
     ...c,
     tipo_cambio: c.precio_actual > (c.precio_anterior || c.precio_actual) ? "AUMENTO" : "DISMINUCION",
   })) as CambioReciente[];
