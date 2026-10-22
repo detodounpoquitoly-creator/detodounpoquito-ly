@@ -57,7 +57,7 @@ export async function GET(
       if (!esNC && !esFactura) continue; // remitos y otros no mueven la cuenta
 
       const numero = String(c.numero_comprobante ?? '');
-      const clave = `${esNC ? 'NC' : 'F'}-${numero.replace(/\D/g, '')}`;
+      const clave = `${esNC ? 'NC' : 'F'}-${numero.replace(/\D/g, '').replace(/^0+/, '')}`;
       if (vistos.has(clave)) continue;
       vistos.add(clave);
 
