@@ -127,12 +127,15 @@ function BuscadorProducto({
 function FilaItem({
   item,
   productos,
+  acciones,
   onDone,
 }: {
   item: ItemSinVincular;
   productos: Producto[];
+  acciones: string[];
   onDone: (id_item: number, accion: "MANUAL" | "CREAR_NUEVO") => void;
 }) {
+  const [accionTxt, setAccionTxt] = useState("");
   const [productoSel, setProductoSel] = useState<Producto | null>(null);
   const [guardarAlias, setGuardarAlias] = useState(true);
   const [estado, setEstado] = useState<Estado>("pendiente");
@@ -164,6 +167,20 @@ function FilaItem({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id_item: item.id_item }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setError(j.error ?? "Error"); setEstado("error"); return; }
+    setEstado("ok");
+    onDone(item.id_item, "MANUAL");
+  }
+
+  async function guardarAccion() {
+    if (!accionTxt.trim()) return;
+    setEstado("guardando");
+    const r = await fetch("/api/mapeo/accion", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_item: item.id_item, accion: accionTxt }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setError(j.error ?? "Error"); setEstado("error"); return; }
@@ -229,6 +246,24 @@ function FilaItem({
           onClick={descartar}
         >
           Descartar
+        </button>
+      </div>
+
+      {/* No es un producto: escribir o elegir la acción a realizar */}
+      <div className="flex gap-2 flex-wrap items-center">
+        <input
+          className={`${inputCls} flex-1 min-w-48`}
+          list={`acciones-${item.id_item}`}
+          placeholder="Otra acción (ej. nota de crédito)…"
+          value={accionTxt}
+          maxLength={120}
+          onChange={(e) => setAccionTxt(e.target.value)}
+        />
+        <datalist id={`acciones-${item.id_item}`}>
+          {acciones.map((a) => <option key={a} value={a} />)}
+        </datalist>
+        <button className={btn} disabled={!accionTxt.trim() || estado === "guardando"} onClick={guardarAccion}>
+          Guardar acción
         </button>
       </div>
       {estado === "error" && <p className="text-xs text-red-500">{error}</p>}
@@ -307,10 +342,12 @@ export default function MapeoItems({
   items: itemsInit,
   itemsParaCrear: itemsParaCrearInit,
   productos,
+  acciones,
 }: {
   items: ItemSinVincular[];
   itemsParaCrear: ItemSinVincular[];
   productos: Producto[];
+  acciones: string[];
 }) {
   const [items, setItems] = useState(itemsInit);
   const [itemsParaCrear, setItemsParaCrear] = useState(itemsParaCrearInit);
@@ -383,7 +420,7 @@ export default function MapeoItems({
           ) : (
             <div className="space-y-3">
               {visibles.map((item) => (
-                <FilaItem key={item.id_item} item={item} productos={productos} onDone={(id) => handleDone(id)} />
+                <FilaItem key={item.id_item} item={item} productos={productos} acciones={acciones} onDone={(id) => handleDone(id)} />
               ))}
             </div>
           )}

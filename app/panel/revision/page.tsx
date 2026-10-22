@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
 import RevisionCliente from "./revision-cliente";
+import ComprobantesCargados, { type CompCargado } from "./comprobantes-cargados";
 
 export const dynamic = "force-dynamic";
 
@@ -21,5 +22,32 @@ export default async function RevisionPage() {
     .eq("estado", "ACTIVO")
     .order("razon_social");
 
-  return <RevisionCliente archivos={archivos ?? []} proveedores={proveedores ?? []} />;
+  // Comprobantes cargados (estado CARGADO) con sus ítems. Si la columna nota_revision
+  // todavía no existe (migración pendiente), se reintenta sin ella.
+  const COMP = "id_comprobante, tipo_comprobante, numero_comprobante, fecha_comprobante, total_comprobante, proveedores(razon_social), items_compra(id_producto, estado_coincidencia)";
+  let res: any = await sb.from("comprobantes_compra").select(`${COMP}, nota_revision`).eq("estado", "CARGADO").order("fecha_comprobante");
+  if (res.error) res = await sb.from("comprobantes_compra").select(COMP).eq("estado", "CARGADO").order("fecha_comprobante");
+
+  const cargados: CompCargado[] = (res.data ?? []).map((c: any) => {
+    const prov = Array.isArray(c.proveedores) ? c.proveedores[0] : c.proveedores;
+    const items: any[] = c.items_compra ?? [];
+    return {
+      id_comprobante: c.id_comprobante,
+      tipo_comprobante: c.tipo_comprobante,
+      numero_comprobante: c.numero_comprobante,
+      fecha_comprobante: c.fecha_comprobante,
+      total_comprobante: c.total_comprobante,
+      razon_social: prov?.razon_social ?? "—",
+      nota_revision: c.nota_revision ?? null,
+      items: items.length,
+      sin_vincular: items.filter((i) => !i.id_producto && i.estado_coincidencia !== "DESCARTADO").length,
+    };
+  });
+
+  return (
+    <div className="space-y-8">
+      <ComprobantesCargados comprobantes={cargados} />
+      <RevisionCliente archivos={archivos ?? []} proveedores={proveedores ?? []} />
+    </div>
+  );
 }

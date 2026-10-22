@@ -36,6 +36,10 @@ export default async function MapeoPage() {
   if (!user) redirect("/login");
   if (rol !== "administrador") redirect("/panel");
 
+  // Si la migración aún no corrió, la lista queda vacía y el casillero igual permite escribir
+  const { data: accionesDb } = await sb.from("acciones_item").select("nombre").order("nombre");
+  const acciones = (accionesDb ?? []).map((a: { nombre: string }) => a.nombre);
+
   const [{ data: items }, { data: itemsParaCrear }, { data: productos }] = await Promise.all([
     // Items sin vincular (excluir CREAR_NUEVO y DESCARTADO)
     sb.from("items_compra").select(ITEM_SELECT)
@@ -79,6 +83,7 @@ export default async function MapeoPage() {
         items={itemsNorm}
         itemsParaCrear={itemsParaCrearNorm}
         productos={(productos ?? []) as Producto[]}
+        acciones={acciones}
       />
     </div>
   );
