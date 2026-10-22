@@ -158,6 +158,19 @@ function FilaItem({
     window.location.href = `/panel/stock/nuevo?${params.toString()}`;
   }
 
+  async function descartar() {
+    setEstado("guardando");
+    const r = await fetch("/api/mapeo/descartar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_item: item.id_item }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setError(j.error ?? "Error"); setEstado("error"); return; }
+    setEstado("ok");
+    onDone(item.id_item, "MANUAL");
+  }
+
   if (estado === "ok") return null;
 
   return (
@@ -209,6 +222,13 @@ function FilaItem({
           onClick={irACrearNuevo}
         >
           Crear producto nuevo
+        </button>
+        <button
+          className={btn}
+          disabled={estado === "guardando"}
+          onClick={descartar}
+        >
+          Descartar
         </button>
       </div>
       {estado === "error" && <p className="text-xs text-red-500">{error}</p>}

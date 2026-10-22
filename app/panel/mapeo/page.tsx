@@ -37,10 +37,10 @@ export default async function MapeoPage() {
   if (rol !== "administrador") redirect("/panel");
 
   const [{ data: items }, { data: itemsParaCrear }, { data: productos }] = await Promise.all([
-    // Items sin vincular (excluir CREAR_NUEVO ya marcados)
+    // Items sin vincular (excluir CREAR_NUEVO y DESCARTADO)
     sb.from("items_compra").select(ITEM_SELECT)
       .is("id_producto", null)
-      .neq("estado_coincidencia", "CREAR_NUEVO")
+      .not("estado_coincidencia", "in", "(CREAR_NUEVO,DESCARTADO)")
       .order("id_item"),
     // Items marcados para crear producto nuevo
     sb.from("items_compra").select(ITEM_SELECT)
