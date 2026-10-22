@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (estado && estado !== 'todos') {
-      query = query.eq('estado', estado);
+      query = query.ilike('estado', estado);
     }
 
     const { data, count, error } = await query
