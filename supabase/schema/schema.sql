@@ -127,6 +127,7 @@ CREATE TABLE public.comprobantes_compra (
   imputa_stock boolean DEFAULT true NOT NULL,
   cta_cte_aplicada_at timestamp with time zone,
   id_archivo_drive text,
+  conciliacion jsonb,
   CONSTRAINT comprobantes_compra_id_proveedor_tipo_comprobante_numero_co_key UNIQUE (id_proveedor, tipo_comprobante, numero_comprobante),
   CONSTRAINT comprobantes_compra_pkey PRIMARY KEY (id_comprobante),
   CONSTRAINT comprobantes_compra_id_proveedor_fkey FOREIGN KEY (id_proveedor) REFERENCES proveedores(id_proveedor)
@@ -608,10 +609,10 @@ CREATE INDEX idx_historial_fecha ON public.historial_costos_producto USING btree
 CREATE INDEX idx_historial_producto_proveedor ON public.historial_costos_producto USING btree (id_producto, id_proveedor, fecha_documento DESC);
 
 -- indice: items_compra
-CREATE INDEX idx_items_archivo_url ON public.items_compra USING btree (archivo_pdf_url) WHERE (archivo_pdf_url IS NOT NULL);
+CREATE INDEX idx_items_comprobante ON public.items_compra USING btree (id_comprobante);
 
 -- indice: items_compra
-CREATE INDEX idx_items_comprobante ON public.items_compra USING btree (id_comprobante);
+CREATE INDEX idx_items_archivo_url ON public.items_compra USING btree (archivo_pdf_url) WHERE (archivo_pdf_url IS NOT NULL);
 
 -- indice: items_venta
 CREATE INDEX idx_items_venta_prod ON public.items_venta USING btree (id_producto);
@@ -638,25 +639,25 @@ CREATE INDEX idx_pagos_venta ON public.pagos USING btree (id_venta);
 CREATE INDEX idx_pagos_prov ON public.pagos_proveedor USING btree (id_proveedor);
 
 -- indice: productos
-CREATE INDEX idx_productos_categoria ON public.productos USING btree (categoria);
+CREATE INDEX idx_productos_estado ON public.productos USING btree (estado);
 
 -- indice: productos
-CREATE INDEX idx_productos_estado ON public.productos USING btree (estado);
+CREATE INDEX idx_productos_categoria ON public.productos USING btree (categoria);
 
 -- indice: propuestas_compra
 CREATE INDEX propuestas_compra_id_producto_idx ON public.propuestas_compra USING btree (id_producto);
+
+-- indice: ventas
+CREATE INDEX idx_ventas_fecha ON public.ventas USING btree (fecha_venta DESC);
+
+-- indice: ventas
+CREATE INDEX idx_ventas_cliente ON public.ventas USING btree (id_cliente);
 
 -- indice: ventas
 CREATE UNIQUE INDEX ventas_mp_payment_id_uq ON public.ventas USING btree (mp_payment_id) WHERE (mp_payment_id IS NOT NULL);
 
 -- indice: ventas
 CREATE INDEX ventas_id_medio_pedido_idx ON public.ventas USING btree (id_medio_pedido);
-
--- indice: ventas
-CREATE INDEX idx_ventas_cliente ON public.ventas USING btree (id_cliente);
-
--- indice: ventas
-CREATE INDEX idx_ventas_fecha ON public.ventas USING btree (fecha_venta DESC);
 
 -- funcion: aplicar_costos_comprobantes
 CREATE OR REPLACE FUNCTION public.aplicar_costos_comprobantes(p_productos integer[])

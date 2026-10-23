@@ -321,6 +321,7 @@ export type Database = {
       comprobantes_compra: {
         Row: {
           aprobado_por: string | null
+          conciliacion: Json | null
           cta_cte_aplicada_at: string | null
           estado: string
           fecha_aprobacion: string | null
@@ -342,6 +343,7 @@ export type Database = {
         }
         Insert: {
           aprobado_por?: string | null
+          conciliacion?: Json | null
           cta_cte_aplicada_at?: string | null
           estado?: string
           fecha_aprobacion?: string | null
@@ -363,6 +365,7 @@ export type Database = {
         }
         Update: {
           aprobado_por?: string | null
+          conciliacion?: Json | null
           cta_cte_aplicada_at?: string | null
           estado?: string
           fecha_aprobacion?: string | null

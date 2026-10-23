@@ -8,7 +8,7 @@
 // - ingresar_mercaderia no es idempotente: suma cada vez que se llama.
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/supabase/schema/database.types";
+import type { Database, Json } from "@/supabase/schema/database.types";
 
 type Sb = SupabaseClient<Database>;
 
@@ -43,15 +43,48 @@ export type OpcionesProceso = {
   aprobar?: boolean;
 };
 
-export type Paso = { paso: string; ok: boolean; detalle: string };
+// aviso: no se completó pero no es un error (p. ej. desajuste de cuenta corriente conciliado); el flujo sigue.
+export type Paso = { paso: string; ok: boolean; detalle: string; aviso?: boolean };
 
 export type ResultadoProceso = {
-  estado: "invalido" | "sin_permiso" | "duplicado" | "error" | "en_revision" | "cargado" | "aplicado" | "aplicado_con_errores";
+  estado: "invalido" | "sin_permiso" | "duplicado" | "error" | "en_revision" | "cargado" | "aplicado" | "aplicado_con_desajuste" | "aplicado_con_errores";
   id_comprobante: number | null;
   pasos: Paso[];
 };
 
+type Simulacion = { comprobantes: number; ya_estaban: number; deuda_neta: number };
+
+// Se guarda en comprobantes_compra.conciliacion (migración 20261023_conciliacion_comprobantes) o, si la columna
+// todavía no existe, en auditoria.datos_nuevos.
+export type Conciliacion = {
+  detectado_en: string;
+  motivos: string[];
+  simulacion: Simulacion;
+  esperado: { comprobantes: 1; ya_estaban: 0; deuda_neta: number };
+  numeracion: {
+    tipo_comprobante: string;
+    punto_venta: string | null;
+    numero: string;
+    anterior: string | null; // número cargado inmediatamente anterior (mismo tipo y punto de venta)
+    siguiente: string | null;
+    huecos_adyacentes: number; // números sin cargar entre el anterior y este, y entre este y el siguiente
+    huecos_total: number; // números sin cargar en todo el rango cargado de ese punto de venta
+    muestra_huecos: string[];
+    advertencia: string;
+  };
+  // Comprobantes del proveedor que explican una diferencia: sin aprobar, o aprobados y sin imputar.
+  pendientes_proveedor: { id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; estado: string; motivo: string }[];
+  pendientes_otros_proveedores: number;
+};
+
 const PROVEEDOR_EXCLUIDO_CTA_CTE = 3; // aplicar_cta_cte lo excluye (c.id_proveedor <> 3)
+const MUESTRA_HUECOS = 20;
+
+const partesNumero = (n: string) => {
+  const m = normalizarNumero(n).match(/^(\d{4,5})-(\d{8})$/);
+  return m ? { pv: m[1], nro: Number(m[2]) } : null;
+};
+const formatearNumero = (pv: string, nro: number) => `${pv}-${String(nro).padStart(8, "0")}`;
 
 // Misma normalización que cargar_comprobante_json y la Edge Function: PPPP-NNNNNNNN.
 export const normalizarNumero = (n: string) => {
@@ -99,10 +132,80 @@ async function registrarArchivo(sb: Sb, d: ComprobanteLimpio, num: string, estad
   }, { onConflict: "id_archivo_drive" });
 }
 
+// Analiza la numeración del proveedor y sus comprobantes pendientes para explicar un desajuste de cuenta corriente.
+export async function auditarSecuencia(sb: Sb, idProv: number, tipo: string, num: string, idComp: number, sim: Simulacion, esperado: number): Promise<Conciliacion> {
+  const { data } = await sb.from("comprobantes_compra")
+    .select("id_comprobante, tipo_comprobante, numero_comprobante, estado, imputa_cta_cte, cta_cte_aplicada_at")
+    .eq("id_proveedor", idProv);
+  const comps = data ?? [];
+
+  // Numeración: mismo tipo y punto de venta (cada tipo de comprobante numera por separado).
+  const actual = partesNumero(num);
+  const nros = actual
+    ? [...new Set(comps.filter((c) => c.tipo_comprobante === tipo).map((c) => partesNumero(c.numero_comprobante))
+        .filter((p): p is { pv: string; nro: number } => !!p && p.pv === actual.pv).map((p) => p.nro).concat(actual.nro))].sort((a, b) => a - b)
+    : [];
+  let huecosTotal = 0;
+  const muestra: string[] = [];
+  for (let i = 1; i < nros.length; i++) {
+    const faltan = nros[i] - nros[i - 1] - 1;
+    huecosTotal += faltan;
+    for (let n = nros[i - 1] + 1; n < nros[i] && muestra.length < MUESTRA_HUECOS; n++) muestra.push(formatearNumero(actual!.pv, n));
+  }
+  const pos = actual ? nros.indexOf(actual.nro) : -1;
+  const anterior = pos > 0 ? nros[pos - 1] : null;
+  const siguiente = pos >= 0 && pos < nros.length - 1 ? nros[pos + 1] : null;
+  const adyacentes = actual ? (anterior !== null ? actual.nro - anterior - 1 : 0) + (siguiente !== null ? siguiente - actual.nro - 1 : 0) : 0;
+
+  const pendientes = comps.filter((c) => c.id_comprobante !== idComp).flatMap((c) => {
+    if (["CARGADO", "REVISAR", "PENDIENTE"].includes(c.estado)) return [{ ...c, motivo: `sin aprobar (${c.estado})` }];
+    if (c.estado === "APROBADO" && c.imputa_cta_cte && !c.cta_cte_aplicada_at) return [{ ...c, motivo: "aprobado sin imputar a cuenta corriente" }];
+    return [];
+  });
+  const pendientesAprobados = pendientes.filter((p) => p.estado === "APROBADO").length;
+
+  const motivos: string[] = [];
+  if (sim.comprobantes + sim.ya_estaban !== 1) motivos.push(`la simulación encontró ${sim.comprobantes + sim.ya_estaban} comprobantes pendientes de imputar (se esperaba solo este)`);
+  if (sim.ya_estaban > 0) motivos.push(`${sim.ya_estaban} ya tienen un movimiento con el mismo número de referencia`);
+  if (Math.abs(sim.deuda_neta - esperado) > 0.005) motivos.push(`deuda neta simulada ${sim.deuda_neta} vs ${esperado} de este comprobante`);
+  if (adyacentes > 0) motivos.push(`${adyacentes} números sin cargar junto a este comprobante`);
+
+  return {
+    detectado_en: new Date().toISOString(),
+    motivos,
+    simulacion: sim,
+    esperado: { comprobantes: 1, ya_estaban: 0, deuda_neta: esperado },
+    numeracion: {
+      tipo_comprobante: tipo, punto_venta: actual?.pv ?? null, numero: num,
+      anterior: anterior !== null ? formatearNumero(actual!.pv, anterior) : null,
+      siguiente: siguiente !== null ? formatearNumero(actual!.pv, siguiente) : null,
+      huecos_adyacentes: adyacentes, huecos_total: huecosTotal, muestra_huecos: muestra,
+      advertencia: "El proveedor numera por punto de venta para todos sus clientes: un hueco puede ser una factura a otro cliente y no un comprobante faltante. Confirmar contra el resumen de cuenta del proveedor.",
+    },
+    pendientes_proveedor: pendientes.map((p) => ({ id_comprobante: p.id_comprobante, tipo_comprobante: p.tipo_comprobante, numero_comprobante: p.numero_comprobante, estado: p.estado, motivo: p.motivo })),
+    // aplicar_cta_cte es global: lo que la simulación cuenta y no es de este proveedor.
+    pendientes_otros_proveedores: Math.max(0, sim.comprobantes + sim.ya_estaban - 1 - pendientesAprobados),
+  };
+}
+
+// Guarda la conciliación en la columna; si la migración aún no está aplicada (PGRST204 / 42703) usa auditoria.
+async function registrarConciliacion(sb: Sb, idComp: number, c: Conciliacion, usuario: string): Promise<{ ok: boolean; donde: string }> {
+  const up = await sb.from("comprobantes_compra").update({ conciliacion: c as unknown as Json }).eq("id_comprobante", idComp);
+  if (!up.error) return { ok: true, donde: "comprobantes_compra.conciliacion" };
+  if (up.error.code !== "PGRST204" && up.error.code !== "42703") return { ok: false, donde: up.error.message };
+  const au = await sb.from("auditoria").insert({
+    modulo: "PROVEEDORES", accion: "CONCILIACION_CTA_CTE", usuario_responsable: usuario.slice(0, 150),
+    descripcion: `Comprobante ${idComp} ${c.numeracion.numero}: ${c.motivos.join("; ")}`.slice(0, 1000),
+    datos_nuevos: c as unknown as Json,
+  });
+  return au.error ? { ok: false, donde: au.error.message } : { ok: true, donde: "auditoria (falta aplicar la migración 20261023_conciliacion_comprobantes)" };
+}
+
 export async function procesarComprobante(cliente: SupabaseClient, d: ComprobanteLimpio, op: OpcionesProceso = {}): Promise<ResultadoProceso> {
   const sb = cliente as unknown as Sb;
   const pasos: Paso[] = [];
   const paso = (p: string, ok: boolean, detalle: string) => { pasos.push({ paso: p, ok, detalle }); return ok; };
+  const aviso = (p: string, detalle: string) => { pasos.push({ paso: p, ok: false, detalle, aviso: true }); };
 
   // 1. Datos de entrada: nada se escribe si no son válidos.
   const errores = validarEntrada(d);
@@ -208,18 +311,32 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   if (flags.error) { paso("aprobar", false, flags.error.message); return { estado: "error", id_comprobante: idComp, pasos }; }
   paso("aprobar", true, `APROBADO (cta cte: ${flags.data.imputa_cta_cte ? "sí" : "no"}, stock: ${flags.data.imputa_stock ? "sí" : "no"}).`);
 
-  // 8. Cuenta corriente: solo si el único pendiente global es este comprobante (aplicar_cta_cte es global).
+  // 8. Cuenta corriente: se imputa solo si la simulación coincide exactamente con este comprobante
+  // (aplicar_cta_cte es global). Si no coincide no se frena: se audita la numeración, se registra la
+  // conciliación y el flujo sigue con stock y costos.
   if (!flags.data.imputa_cta_cte) paso("aplicar_cta_cte", true, "No imputa a cuenta corriente.");
   else if (d.id_proveedor === PROVEEDOR_EXCLUIDO_CTA_CTE) paso("aplicar_cta_cte", true, "aplicar_cta_cte excluye al proveedor 3.");
   else {
     const sim = await sb.rpc("aplicar_cta_cte", { p_simular: true });
-    const s = sim.data as { comprobantes?: number; ya_estaban?: number } | null;
-    const pendientes = (s?.comprobantes ?? 0) + (s?.ya_estaban ?? 0);
     if (sim.error) paso("aplicar_cta_cte", false, sim.error.message);
-    else if (pendientes !== 1) paso("aplicar_cta_cte", false, `Hay ${pendientes} comprobantes pendientes de imputar; aplicalos juntos desde /admin/ingreso/aplicar-cta-cte.`);
     else {
-      const real = await sb.rpc("aplicar_cta_cte", { p_simular: false });
-      paso("aplicar_cta_cte", !real.error, real.error?.message ?? `Imputado: ${JSON.stringify(real.data)}`);
+      const r = (sim.data ?? {}) as Partial<Simulacion>;
+      const s: Simulacion = { comprobantes: Number(r.comprobantes ?? 0), ya_estaban: Number(r.ya_estaban ?? 0), deuda_neta: Number(r.deuda_neta ?? 0) };
+      // aplicar_cta_cte resta las NOTA_CREDITO% y suma el resto.
+      const esperado = tipo.startsWith("NOTA_CREDITO") ? -d.total_comprobante : d.total_comprobante;
+      const coincide = s.comprobantes === 1 && s.ya_estaban === 0 && Math.abs(s.deuda_neta - esperado) <= 0.005;
+      if (coincide) {
+        const real = await sb.rpc("aplicar_cta_cte", { p_simular: false });
+        paso("aplicar_cta_cte", !real.error, real.error?.message ?? `Imputado: ${JSON.stringify(real.data)}`);
+      } else {
+        const conc = await auditarSecuencia(sb, d.id_proveedor, tipo, num, idComp, s, esperado);
+        const reg = await registrarConciliacion(sb, idComp, conc, usuario);
+        aviso("aplicar_cta_cte", `No se imputó: ${conc.motivos.join("; ")}. Revisalo y aplicalo desde /admin/ingreso/aplicar-cta-cte.`);
+        const resumen = `${conc.pendientes_proveedor.length} pendientes del proveedor, ${conc.pendientes_otros_proveedores} de otros proveedores; ` +
+          `${conc.numeracion.huecos_adyacentes} números sin cargar junto a este (${conc.numeracion.huecos_total} en todo el rango del punto de venta)`;
+        if (reg.ok) aviso("conciliacion", `${resumen}. Registrado en ${reg.donde}.`);
+        else paso("conciliacion", false, `${resumen}. No se pudo registrar: ${reg.donde}`);
+      }
     }
   }
 
@@ -250,7 +367,8 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     paso("aplicar_costos_comprobantes", !r.error, r.error?.message ?? `${r.data} costos actualizados de ${ids.length} productos.`);
   }
 
-  return { estado: pasos.every((p) => p.ok) ? "aplicado" : "aplicado_con_errores", id_comprobante: idComp, pasos };
+  const estado = pasos.some((p) => !p.ok && !p.aviso) ? "aplicado_con_errores" : pasos.some((p) => p.aviso) ? "aplicado_con_desajuste" : "aplicado";
+  return { estado, id_comprobante: idComp, pasos };
 }
 
 // Ejecuta el proceso después de enviar la respuesta (next/server `after`). Usar dentro de un Route Handler o
