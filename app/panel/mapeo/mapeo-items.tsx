@@ -160,6 +160,7 @@ function FilaItem({
   function irACrearNuevo() {
     const params = new URLSearchParams({ item: String(item.id_item) });
     if (item.descripcion_original) params.set("nombre", item.descripcion_original);
+    if (item.precio_unitario) params.set("costo", item.precio_unitario);
     window.location.href = `/panel/stock/nuevo?${params.toString()}`;
   }
 
@@ -292,6 +293,7 @@ function FilaParaCrear({
   function irACrear() {
     const params = new URLSearchParams({ item: String(item.id_item) });
     if (item.descripcion_original) params.set("nombre", item.descripcion_original);
+    if (item.precio_unitario) params.set("costo", item.precio_unitario);
     window.location.href = `/panel/stock/nuevo?${params.toString()}`;
   }
 

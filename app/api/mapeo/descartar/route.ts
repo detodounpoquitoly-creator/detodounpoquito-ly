@@ -1,25 +1,54 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { supabaseServer } from "@/lib/supabase/server";
+import { usuarioActual } from "@/lib/supabase/server";
 
 // POST /api/mapeo/descartar
 // body: { id_item: number }
-// Marca el ítem como DESCARTADO (ajuste, nota de crédito, bonificación — no es un producto)
+// Marca como DESCARTADO el ítem y todos los duplicados (misma descripcion_original + id_proveedor)
 export async function POST(req: NextRequest) {
-  const sb = await supabaseServer();
-  const { data: { user } } = await sb.auth.getUser();
+  const { user, rol, sb } = await usuarioActual();
   if (!user) return NextResponse.json({ error: "Sin sesión" }, { status: 401 });
-
-  const { data: perfil } = await sb.from("perfiles").select("rol").eq("id", user.id).single();
-  if (perfil?.rol !== "administrador") return NextResponse.json({ error: "Sin permisos" }, { status: 403 });
+  if (rol !== "administrador") return NextResponse.json({ error: "Sin permisos" }, { status: 403 });
 
   const { id_item } = await req.json().catch(() => ({})) as { id_item?: number };
   if (!id_item) return NextResponse.json({ error: "id_item requerido" }, { status: 400 });
 
-  const { error } = await sb
+  // Obtener descripcion_original e id_proveedor del ítem representante
+  const { data: ref, error: refErr } = await sb
+    .from("items_compra")
+    .select("descripcion_original, comprobantes_compra!inner(id_proveedor)")
+    .eq("id_item", id_item)
+    .single();
+
+  if (refErr || !ref) return NextResponse.json({ error: "Ítem no encontrado" }, { status: 404 });
+
+  const descripcion = ref.descripcion_original;
+  const comp = Array.isArray(ref.comprobantes_compra) ? ref.comprobantes_compra[0] : ref.comprobantes_compra;
+  const id_proveedor = (comp as any)?.id_proveedor;
+
+  if (!id_proveedor) {
+    // Fallback: descartar solo el ítem
+    const { error } = await sb.from("items_compra").update({ estado_coincidencia: "DESCARTADO" }).eq("id_item", id_item);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true, descartados: 1 });
+  }
+
+  // Descartar todos los ítems con misma descripción + proveedor que aún no estén vinculados
+  const { data: descartados, error } = await sb
     .from("items_compra")
     .update({ estado_coincidencia: "DESCARTADO" })
-    .eq("id_item", id_item);
+    .eq("descripcion_original", descripcion)
+    .is("id_producto", null)
+    .in(
+      "id_comprobante",
+      // subconsulta: comprobantes de ese proveedor
+      (await sb
+        .from("comprobantes_compra")
+        .select("id_comprobante")
+        .eq("id_proveedor", id_proveedor)
+        .then(({ data }) => (data ?? []).map((c: any) => c.id_comprobante)))
+    )
+    .select("id_item");
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, descartados: descartados?.length ?? 0 });
 }

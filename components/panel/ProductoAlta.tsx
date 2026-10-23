@@ -10,6 +10,7 @@ type Props = {
   idItem?: number;
   nombreInicial?: string;
   marcaInicial?: string;
+  costoInicial?: number;
 };
 
 type ProductoCreado = {
@@ -140,7 +141,7 @@ function FilaFraccion({
 }
 
 // ─── Formulario principal ─────────────────────────────────────────────────────
-export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial = "" }: Props) {
+export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial = "", costoInicial }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -161,8 +162,8 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
   const [tieneIva, setTieneIva] = useState(true);
   const [descripcion, setDescripcion] = useState("");
 
-  // Precios base
-  const [costo, setCosto] = useState("");
+  // Precios base — costoInicial viene del ítem del comprobante si se viene desde mapeo
+  const [costo, setCosto] = useState(costoInicial ? String(costoInicial) : "");
   const [precioPublico, setPrecioPublico] = useState("");
   const [precioReventa, setPrecioReventa] = useState("");
   const margenPublico = calcMargen(Number(costo), Number(precioPublico));

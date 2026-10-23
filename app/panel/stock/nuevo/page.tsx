@@ -7,14 +7,15 @@ export const dynamic = "force-dynamic";
 export default async function NuevoProductoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ item?: string; nombre?: string; marca?: string }>;
+  searchParams: Promise<{ item?: string; nombre?: string; marca?: string; costo?: string }>;
 }) {
   const { user, rol } = await usuarioActual();
   if (!user) redirect("/login");
   if (rol !== "administrador") redirect("/panel");
 
-  const { item, nombre, marca } = await searchParams;
+  const { item, nombre, marca, costo } = await searchParams;
   const idItem = item ? Number(item) : undefined;
+  const costoInicial = costo ? Number(costo) : undefined;
 
   return (
     <div>
@@ -30,6 +31,7 @@ export default async function NuevoProductoPage({
         idItem={idItem}
         nombreInicial={nombre ?? ""}
         marcaInicial={marca ?? ""}
+        costoInicial={costoInicial}
       />
     </div>
   );
