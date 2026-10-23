@@ -183,6 +183,13 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 
+function rolDelJwt(token: string): string | null {
+  try {
+    const p = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(p + "=".repeat((4 - (p.length % 4)) % 4))).role ?? null;
+  } catch { return null; }
+}
+
 const responder = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
@@ -193,7 +200,10 @@ const responder = (b: unknown, status = 200) =>
 async function autorizar(req: Request): Promise<Response | null> {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   if (!token) return responder({ error: "No autenticado" }, 401);
-  if (token === SERVICE_KEY) return null; // ejecuciones internas (panel de Supabase, tareas programadas)
+  // Ejecuciones internas (panel de Supabase, tareas programadas) con la clave de servicio. El texto de
+  // SUPABASE_SERVICE_ROLE_KEY del runtime no siempre coincide con la clave del proyecto, así que se mira el rol
+  // del JWT: con verify_jwt activado el gateway ya validó la firma (si se desactiva, esto deja de ser seguro).
+  if (token === SERVICE_KEY || rolDelJwt(token) === "service_role") return null;
   const usuario = createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false },
