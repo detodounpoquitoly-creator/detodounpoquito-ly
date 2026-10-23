@@ -80,7 +80,7 @@ export default function ValidacionCostosPage() {
           </tbody>
         </table>
       )}
-      {!loading && datos.length === 0 && !error && <div className="text-center py-12 text-gray-500">Hacé clic en "Validar todos"</div>}
+      {!loading && datos.length === 0 && !error && <div className="text-center py-12 text-gray-500">Hacé clic en &quot;Validar todos&quot;</div>}
     </div>
   );
 }
