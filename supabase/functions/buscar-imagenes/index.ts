@@ -179,10 +179,39 @@ async function buscarImagen(p: Producto): Promise<{ url: string | null; fuente: 
   return { url: null, fuente: log.join(" ") };
 }
 
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+// Mismo permiso que el campo "URL de imagen" de app/panel/productos (administrador, o vendedor con el permiso).
+const PERMISO = "productos.imagen";
+
+const responder = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+// verify_jwt solo exige un JWT válido, y la clave pública de la tienda lo es: sin este chequeo cualquier visitante
+// podía disparar la búsqueda y escribir imagen_url con la clave de servicio.
+async function autorizar(req: Request): Promise<Response | null> {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) return responder({ error: "No autenticado" }, 401);
+  if (token === SERVICE_KEY) return null; // ejecuciones internas (panel de Supabase, tareas programadas)
+  const usuario = createClient(SUPABASE_URL, ANON_KEY, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false },
+  });
+  const { data: { user } } = await usuario.auth.getUser(token);
+  if (!user) return responder({ error: "No autenticado" }, 401);
+  const { data: puede, error } = await usuario.rpc("tiene_permiso", { p: PERMISO });
+  if (error || !puede) return responder({ error: "No autorizado" }, 403);
+  return null;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return responder({ error: "Usar POST" }, 405);
+  const rechazo = await autorizar(req);
+  if (rechazo) return rechazo;
 
-  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const sb = createClient(SUPABASE_URL, SERVICE_KEY);
   const body = await req.json().catch(() => ({})) as { limit?: number; offset?: number };
   const limit = Math.min(body.limit ?? 10, 50);
   const offset = body.offset ?? 0;
