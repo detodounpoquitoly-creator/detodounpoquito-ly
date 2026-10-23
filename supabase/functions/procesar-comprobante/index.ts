@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const SECRET = Deno.env.get("INGESTA_SECRET") ?? "";
-const CLAUDE_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
+const OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY") ?? "";
 const USUARIO = "auto-drive";
 
 const SYSTEM_PROMPT = `Sos un extractor especializado en comprobantes de compra argentinos.
@@ -44,27 +44,29 @@ ESTRUCTURA JSON (EXACTAMENTE):
 }`;
 
 async function extraerConClaude(base64Data: string, mimeType: string): Promise<any> {
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
+  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-api-key": CLAUDE_KEY,
-      "anthropic-version": "2023-06-01",
+      "Authorization": `Bearer ${OPENROUTER_KEY}`,
+      "HTTP-Referer": "https://dtup-web.vercel.app",
+      "X-Title": "DTup Comprobantes",
     },
     body: JSON.stringify({
-      model: "claude-3-5-sonnet-20241022",
+      model: "anthropic/claude-3.5-sonnet",
       max_tokens: 2000,
-      system: SYSTEM_PROMPT,
       messages: [
+        {
+          role: "system",
+          content: SYSTEM_PROMPT,
+        },
         {
           role: "user",
           content: [
             {
-              type: "image",
-              source: {
-                type: "base64",
-                media_type: mimeType,
-                data: base64Data,
+              type: "image_url",
+              image_url: {
+                url: `data:${mimeType};base64,${base64Data}`,
               },
             },
             {
@@ -79,11 +81,11 @@ async function extraerConClaude(base64Data: string, mimeType: string): Promise<a
 
   if (!r.ok) {
     const txt = await r.text();
-    throw new Error(`Claude API ${r.status}: ${txt.slice(0, 200)}`);
+    throw new Error(`OpenRouter API ${r.status}: ${txt.slice(0, 200)}`);
   }
 
   const d = await r.json();
-  const content = d.content?.[0]?.text ?? "{}";
+  const content = d.choices?.[0]?.message?.content ?? "{}";
 
   // Parse JSON — Claude puede devolver markdown blocks
   const jsonMatch = content.match(/\{[\s\S]*\}/);
@@ -110,7 +112,7 @@ const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST" }, 405);
   if (!SECRET || req.headers.get("x-ingesta-secret") !== SECRET) return json({ error: "no autorizado" }, 401);
-  if (!CLAUDE_KEY) return json({ error: "ANTHROPIC_API_KEY no configurada en Supabase secrets" }, 500);
+  if (!OPENROUTER_KEY) return json({ error: "OPENROUTER_API_KEY no configurada en Supabase secrets" }, 500);
 
   const { fileId, nombre, mimeType, base64 } = await req.json();
   if (!fileId || !base64) return json({ error: "faltan fileId/base64" }, 400);
