@@ -182,14 +182,14 @@ async function buscarImagen(p: Producto): Promise<{ url: string | null; fuente: 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
-// Mismo permiso que el campo "URL de imagen" de app/panel/productos (administrador, o vendedor con el permiso).
-const PERMISO = "productos.imagen";
 
 const responder = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 // verify_jwt solo exige un JWT válido, y la clave pública de la tienda lo es: sin este chequeo cualquier visitante
 // podía disparar la búsqueda y escribir imagen_url con la clave de servicio.
+// Carga masiva: solo administrador (es_admin, como las políticas de la fase 3). Los vendedores con
+// productos.imagen siguen pudiendo cargar URLs a mano desde app/panel/productos.
 async function autorizar(req: Request): Promise<Response | null> {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   if (!token) return responder({ error: "No autenticado" }, 401);
@@ -200,8 +200,8 @@ async function autorizar(req: Request): Promise<Response | null> {
   });
   const { data: { user } } = await usuario.auth.getUser(token);
   if (!user) return responder({ error: "No autenticado" }, 401);
-  const { data: puede, error } = await usuario.rpc("tiene_permiso", { p: PERMISO });
-  if (error || !puede) return responder({ error: "No autorizado" }, 403);
+  const { data: esAdmin, error } = await usuario.rpc("es_admin");
+  if (error || !esAdmin) return responder({ error: "Solo administradores" }, 403);
   return null;
 }
 
