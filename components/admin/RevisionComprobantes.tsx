@@ -1,0 +1,156 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { supabaseBrowser } from '@/lib/supabase/client';
+
+type Item = { id_item: number; codigo: string | null; descripcion: string; cantidad: number; precio: number; dto: number; importe: number };
+type Comp = {
+  id_comprobante: number; estado: string; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string;
+  subtotal: number; total_iva: number; total_percepciones: number; total_comprobante: number; nota_revision: string | null;
+  imputa_cta_cte: boolean; imputa_stock: boolean; proveedor: string | null; proveedor_cuit: string | null;
+  id_archivo_drive: string | null; nombre_archivo: string | null; items: Item[];
+};
+
+const money = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n) || 0);
+const num = (n: number) => new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+
+const btn: React.CSSProperties = { border: '1px solid #1d4ed8', background: '#2563eb', color: '#fff', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
+const btn2: React.CSSProperties = { border: '1px solid #9ca3af', background: '#fff', color: '#111827', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
+
+export default function RevisionComprobantes() {
+  const supabase = useMemo(() => supabaseBrowser(), []);
+  const [comps, setComps] = useState<Comp[]>([]);
+  const [tab, setTab] = useState<'CARGADO' | 'REVISAR'>('CARGADO');
+  const [selId, setSelId] = useState<number | null>(null);
+  const [nota, setNota] = useState('');
+  const [ctaCte, setCtaCte] = useState(true);
+  const [stock, setStock] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  async function cargar(keepSel?: number | null) {
+    setLoading(true);
+    const { data, error } = await supabase.rpc('revision_comprobantes', { p_estados: ['CARGADO', 'REVISAR'] });
+    if (error) { setMsg('Error: ' + error.message); setLoading(false); return; }
+    const lista = (data || []) as Comp[];
+    setComps(lista);
+    setLoading(false);
+    if (keepSel !== undefined) setSelId(keepSel);
+  }
+
+  useEffect(() => { cargar(); }, []);
+
+  const visibles = comps.filter((c) => c.estado === tab);
+  const sel = comps.find((c) => c.id_comprobante === selId) || null;
+
+  useEffect(() => {
+    if (sel) { setNota(sel.nota_revision || ''); setCtaCte(!!sel.imputa_cta_cte); setStock(!!sel.imputa_stock); setMsg(''); }
+  }, [selId]);
+
+  useEffect(() => {
+    if (!visibles.find((c) => c.id_comprobante === selId)) setSelId(visibles[0]?.id_comprobante ?? null);
+  }, [tab, comps]);
+
+  const sumaItems = sel ? sel.items.reduce((a, i) => a + Number(i.importe || 0), 0) : 0;
+  const tolItems = sel ? Math.max(1, Math.abs(Number(sel.subtotal)) * 0.005) : 1;
+  const okItems = sel ? Math.abs(sumaItems - Number(sel.subtotal)) <= tolItems : false;
+  const sumaTot = sel ? Number(sel.subtotal) + Number(sel.total_iva) + Number(sel.total_percepciones) : 0;
+  const okTotal = sel ? Math.abs(sumaTot - Number(sel.total_comprobante)) <= 1 : false;
+
+  async function resolver(accion: 'APROBAR' | 'REVISAR') {
+    if (!sel) return;
+    setBusy(true); setMsg('');
+    const { error } = await supabase.rpc('resolver_comprobante', {
+      p_id: sel.id_comprobante, p_accion: accion, p_nota: nota, p_cta_cte: ctaCte, p_stock: stock,
+    });
+    setBusy(false);
+    if (error) { setMsg('Error: ' + error.message); return; }
+    setMsg(accion === 'APROBAR' ? 'Aprobado' : 'Guardado en revision');
+    await cargar();
+  }
+
+  const cont = comps.filter((c) => c.estado === 'CARGADO').length;
+  const rev = comps.filter((c) => c.estado === 'REVISAR').length;
+  const tabStyle = (t: string): React.CSSProperties => ({
+    border: '1px solid #d1d5db', padding: '8px 14px', cursor: 'pointer', borderRadius: 8, fontSize: 14,
+    background: tab === t ? '#111827' : '#fff', color: tab === t ? '#fff' : '#111827',
+  });
+  const check = (ok: boolean): React.CSSProperties => ({ color: ok ? '#15803d' : '#b91c1c', fontWeight: 700 });
+  const box: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontSize: 14, cursor: 'pointer' };
+
+  return (
+    <div style={{ padding: 16, maxWidth: 1400, margin: '0 auto' }}>
+      <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 12 }}>Revision de comprobantes</h1>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        <button style={tabStyle('CARGADO')} onClick={() => setTab('CARGADO')}>Pendientes ({cont})</button>
+        <button style={tabStyle('REVISAR')} onClick={() => setTab('REVISAR')}>En revision ({rev})</button>
+      </div>
+      {loading && <p>Cargando...</p>}
+      {!loading && visibles.length === 0 && <p>No hay comprobantes en esta lista.</p>}
+      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <div style={{ width: 320, maxHeight: '80vh', overflowY: 'auto', border: '1px solid #e5e7eb', borderRadius: 8 }}>
+          {visibles.map((c) => (
+            <div key={c.id_comprobante} onClick={() => setSelId(c.id_comprobante)}
+              style={{ padding: 10, borderBottom: '1px solid #e5e7eb', cursor: 'pointer', background: c.id_comprobante === selId ? '#dbeafe' : '#fff' }}>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>{c.proveedor || 'Sin proveedor'}</div>
+              <div style={{ fontSize: 12, color: '#4b5563' }}>{c.tipo_comprobante} {c.numero_comprobante}</div>
+              <div style={{ fontSize: 12, color: '#4b5563' }}>{c.fecha_comprobante} - {money(c.total_comprobante)}</div>
+            </div>
+          ))}
+        </div>
+
+        {sel && (
+          <div style={{ flex: 1, minWidth: 340 }}>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 380px' }}>
+                {sel.id_archivo_drive ? (
+                  <iframe src={'https://drive.google.com/file/d/' + sel.id_archivo_drive + '/preview'} style={{ width: '100%', height: 560, border: '1px solid #d1d5db', borderRadius: 8 }} />
+                ) : <p>Sin archivo asociado</p>}
+              </div>
+              <div style={{ flex: '1 1 420px' }}>
+                <h2 style={{ fontSize: 18, fontWeight: 700 }}>{sel.proveedor || 'Sin proveedor'} {sel.proveedor_cuit ? '(' + sel.proveedor_cuit + ')' : ''}</h2>
+                <p style={{ fontSize: 14, margin: '4px 0 10px' }}>{sel.tipo_comprobante} {sel.numero_comprobante} - {sel.fecha_comprobante}</p>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ background: '#f3f4f6', textAlign: 'left' }}>
+                      <th style={{ padding: 6 }}>Cod</th><th style={{ padding: 6 }}>Descripcion</th>
+                      <th style={{ padding: 6, textAlign: 'right' }}>Cant</th><th style={{ padding: 6, textAlign: 'right' }}>Precio</th>
+                      <th style={{ padding: 6, textAlign: 'right' }}>Dto%</th><th style={{ padding: 6, textAlign: 'right' }}>Importe</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sel.items.map((i) => (
+                      <tr key={i.id_item} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                        <td style={{ padding: 6 }}>{i.codigo || ''}</td><td style={{ padding: 6 }}>{i.descripcion}</td>
+                        <td style={{ padding: 6, textAlign: 'right' }}>{num(i.cantidad)}</td><td style={{ padding: 6, textAlign: 'right' }}>{num(i.precio)}</td>
+                        <td style={{ padding: 6, textAlign: 'right' }}>{num(i.dto)}</td><td style={{ padding: 6, textAlign: 'right' }}>{num(i.importe)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div style={{ marginTop: 10, fontSize: 14, lineHeight: 1.7 }}>
+                  <div>Suma de items: {money(sumaItems)} / Subtotal: {money(sel.subtotal)} <span style={check(okItems)}>{okItems ? 'CUADRA' : 'NO CUADRA'}</span></div>
+                  <div>Subtotal + IVA + percepciones: {money(sumaTot)} / Total: {money(sel.total_comprobante)} <span style={check(okTotal)}>{okTotal ? 'CUADRA' : 'NO CUADRA'}</span></div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+                  <label style={box}><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} /> Suma a cuenta corriente</label>
+                  <label style={box}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} /> Suma a stock</label>
+                </div>
+
+                <textarea value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Nota (opcional): pagos a mano, faltantes, devoluciones..."
+                  style={{ width: '100%', minHeight: 70, marginTop: 12, padding: 8, border: '1px solid #9ca3af', borderRadius: 8, fontSize: 14, background: '#fff' }} />
+                <div style={{ display: 'flex', gap: 10, marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button style={btn} disabled={busy} onClick={() => resolver('APROBAR')}>Aprobar</button>
+                  <button style={btn2} disabled={busy} onClick={() => resolver('REVISAR')}>Dejar en revision</button>
+                  {msg && <span style={{ fontSize: 14 }}>{msg}</span>}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

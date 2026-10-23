@@ -56,7 +56,7 @@ export default async function CostosPage() {
           id_producto: prod.id_producto,
           nombre_producto: prod.nombre,
           id_proveedor: prod.alias_producto_proveedor?.[0]?.id_proveedor,
-          razon_social: prod.alias_producto_proveedor?.[0]?.proveedores?.razon_social,
+          razon_social: (prod.alias_producto_proveedor?.[0]?.proveedores as any)?.razon_social,
           precio_anterior: anterior?.precio_unitario ?? null,
           precio_actual: actual.precio_unitario,
           fecha_anterior: anterior?.fecha_documento ?? null,
