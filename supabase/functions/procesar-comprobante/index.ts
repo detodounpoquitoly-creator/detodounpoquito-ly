@@ -152,12 +152,23 @@ Deno.serve(async (req) => {
 
   // Buscar proveedor por CUIT o razón social
   let idProv: number | null = null;
+
+  // 1. Búsqueda exacta por CUIT limpio
   if (cuit) {
     const { data } = await db.from("proveedores").select("id_proveedor, cuit").not("cuit", "is", null);
     idProv = data?.find((p) => String(p.cuit).replace(/\D/g, "") === cuit)?.id_proveedor ?? null;
   }
+
+  // 2. Búsqueda por razón social (case-insensitive, partial match)
   if (!idProv && x.proveedor?.razon_social) {
-    const { data } = await db.from("proveedores").select("id_proveedor").ilike("razon_social", x.proveedor.razon_social).limit(1);
+    const razonLower = x.proveedor.razon_social.toLowerCase().trim();
+    const { data } = await db.from("proveedores").select("id_proveedor, razon_social");
+    idProv = data?.find((p) => p.razon_social?.toLowerCase().includes(razonLower) || razonLower.includes(p.razon_social?.toLowerCase()))?.[0]?.id_proveedor ?? null;
+  }
+
+  // 3. Si aún no hay proveedor, intentar con LIKE en razon_social
+  if (!idProv && x.proveedor?.razon_social) {
+    const { data } = await db.from("proveedores").select("id_proveedor").ilike("razon_social", `%${x.proveedor.razon_social.split(" ")[0]}%`).limit(1);
     idProv = data?.[0]?.id_proveedor ?? null;
   }
 
