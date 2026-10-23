@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { gruposDuplicados } from "@/lib/duplicados";
 import { costoConDescuento, margenSugerido, precioPublico, precioReventa, PCT_REVENTA } from "@/lib/reglas-precios";
 
 const sb = supabaseBrowser();
@@ -16,6 +17,7 @@ type Form = {
   tiene_iva: boolean;
   es_fraccion: boolean;
   tipo_fraccion: string;
+  cantidad_fraccion?: number | null;
   stock_actual: number;
   stock_minimo: number;
   estado: string;
@@ -36,7 +38,7 @@ const vacio: Form = {
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
 
-type Filtro = "todos" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos";
+type Filtro = "todos" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
 const POR_PAGINA = 50;
 const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
   { k: "todos", t: "Todos", f: () => true },
@@ -46,6 +48,7 @@ const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
   { k: "sinprecio", t: "Sin precio", f: (i) => i.precio_publico <= 0 },
   { k: "sincosto", t: "Sin costo", f: (i) => i.costo_unitario <= 0 },
   { k: "inactivos", t: "Inactivos", f: (i) => i.estado !== "ACTIVO" },
+  { k: "duplicados", t: "Duplicados", f: () => false }, // se resuelve con la lista completa (gruposDuplicados)
 ];
 
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
@@ -104,12 +107,15 @@ export default function ProductosPage() {
     if (can("productos.costos")) sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []).map((m: any) => ({ ...m, margen: Number(m.margen) }))));
   }, [acc]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Productos con el mismo nombre, marca y presentación que otro (lib/duplicados.ts).
+  const duplicados = useMemo(() => gruposDuplicados(items), [items]);
+  const filtros = useMemo(() => FILTROS.map((x) => (x.k === "duplicados" ? { ...x, f: (i: Form) => duplicados.has(i.id_producto!) } : x)), [duplicados]);
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
-    const f = FILTROS.find((x) => x.k === filtro)!.f;
+    const f = filtros.find((x) => x.k === filtro)!.f;
     return items.filter((i) => f(i) && (!t || [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t)));
-  }, [items, q, filtro]);
-  const cuenta = useMemo(() => Object.fromEntries(FILTROS.map((x) => [x.k, items.filter(x.f).length])), [items]);
+  }, [items, q, filtro, filtros]);
+  const cuenta = useMemo(() => Object.fromEntries(filtros.map((x) => [x.k, items.filter(x.f).length])), [items, filtros]);
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const pag = Math.min(pagina, paginas - 1);
   const visiblesPag = filtrados.slice(pag * POR_PAGINA, (pag + 1) * POR_PAGINA);
@@ -194,6 +200,29 @@ export default function ProductosPage() {
     setAux(AUX0); setForm(prox ?? null); setMsg(prox ? "Guardado. Siguiente producto." : "Guardado."); cargar();
   }
 
+  // Borra físicamente un duplicado; conserva el gemelo con más stock (o el más antiguo). La API lo bloquea si tiene
+  // historial de stock u otras referencias, y pasa sus ítems de compra al que queda.
+  async function eliminarDuplicado(p: Form) {
+    const otros = (duplicados.get(p.id_producto!) ?? []).map((id) => items.find((x) => x.id_producto === id)!).filter(Boolean)
+      .sort((a, b) => b.stock_actual - a.stock_actual || a.id_producto! - b.id_producto!);
+    const k = otros[0];
+    if (!k) return;
+    const $ = (n: number) => (n > 0 ? "$" + n.toLocaleString("es-AR") : "sin precio");
+    if (!window.confirm(`¿Borrar definitivamente "${p.nombre}"?
+
+Se borra: código ${p.codigo_interno} · ${$(p.precio_publico)} · stock ${p.stock_actual}
+Se conserva: código ${k.codigo_interno} · ${$(k.precio_publico)} · stock ${k.stock_actual}
+
+Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
+    const r = await fetch("/api/admin/productos/eliminar-duplicado", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id_producto: p.id_producto, id_conservar: k.id_producto }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return setMsg(j.error ?? `Error ${r.status}`);
+    setMsg(`Duplicado borrado (${p.codigo_interno}). ${j.items_reasignados} ítems de compra pasados a ${k.codigo_interno}.`);
+    cargar();
+  }
+
   async function alternarEstado(p: Form) {
     if (!can("productos.publicar")) return setMsg("No tenés permiso para activar o desactivar.");
     // No se borra: el producto puede tener ventas/compras asociadas. Se desactiva.
@@ -254,7 +283,7 @@ export default function ProductosPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {FILTROS.filter((x) => x.k !== "sincosto" || can("productos.costos")).map((x) => (
+        {filtros.filter((x) => (x.k !== "sincosto" || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
           <button key={x.k} onClick={() => { setFiltro(x.k); setPagina(0); setSel(new Set()); }}
             className={`rounded-full border px-3 py-1 text-sm ${filtro === x.k ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
             {x.t} ({cuenta[x.k] ?? 0})
@@ -313,6 +342,10 @@ export default function ProductosPage() {
                   {can("productos.publicar") && <button className={btn} onClick={() => alternarEstado(p)}>
                     {p.estado === "ACTIVO" ? "Desactivar" : "Activar"}
                   </button>}
+                  {acc?.rol === "administrador" && duplicados.has(p.id_producto!) && (
+                    <button className={btn + " border-red-500/40 text-red-600 hover:bg-red-500/10"} onClick={() => eliminarDuplicado(p)}
+                      title={`Duplicado de ${duplicados.get(p.id_producto!)!.length} producto(s) más`}>Eliminar duplicado</button>
+                  )}
                 </td>
               </tr>
             ))}

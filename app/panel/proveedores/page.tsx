@@ -1,6 +1,11 @@
 ﻿"use client";
 
 import { useState, useEffect } from "react";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import { btn, btnPrimary, fechaCorta, inputCls } from "./ui";
+import ComprobanteManual from "./comprobante-manual";
+import CargarLista from "./cargar-lista";
+import HistorialComprobantes from "./historial-comprobantes";
 
 interface Proveedor {
   id_proveedor: number;
@@ -31,15 +36,8 @@ const esActivo = (estado: string | null | undefined) => (estado ?? "").toLowerCa
 const money = (n: number) =>
   n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 
-const fechaCorta = (f: string) => {
-  const [y, m, d] = (f || "").slice(0, 10).split("-");
-  return y && m && d ? `${d}/${m}/${y}` : "—";
-};
-
-const inputCls =
-  "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
-const btn = "rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-hover disabled:opacity-50";
-const btnPrimary = "rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50";
+// Listas cargadas con el importador: quedan en historial_costos_producto con tipo_fuente 'lista'.
+type ResumenListas = Record<number, { cantidad: number; ultima: string }>;
 
 export default function ProveedoresPage() {
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
@@ -62,6 +60,25 @@ export default function ProveedoresPage() {
   const [cuenta, setCuenta] = useState<CuentaResponse | null>(null);
   const [cuentaLoading, setCuentaLoading] = useState(false);
   const [cuentaError, setCuentaError] = useState<string | null>(null);
+
+  const [listas, setListas] = useState<ResumenListas>({});
+  const [comprobantePara, setComprobantePara] = useState<{ cuit: string; razon_social: string } | null>(null);
+  const [listaDe, setListaDe] = useState<Proveedor | null>(null);
+  const [historialDe, setHistorialDe] = useState<Proveedor | null>(null);
+
+  const cargarListas = async () => {
+    const { data } = await supabaseBrowser().from("historial_costos_producto")
+      .select("id_proveedor, numero_documento, fecha_documento").eq("tipo_fuente", "lista");
+    const r: Record<number, { docs: Set<string>; ultima: string }> = {};
+    for (const h of data ?? []) {
+      const x = (r[h.id_proveedor] ??= { docs: new Set(), ultima: "" });
+      x.docs.add(h.numero_documento ?? h.fecha_documento);
+      if (h.fecha_documento > x.ultima) x.ultima = h.fecha_documento;
+    }
+    setListas(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { cantidad: v.docs.size, ultima: v.ultima }])));
+  };
+
+  const recargar = () => { cargarProveedores(); cargarListas(); };
 
   const cargarProveedores = async () => {
     setLoading(true);
@@ -169,7 +186,7 @@ export default function ProveedoresPage() {
   };
 
   useEffect(() => {
-    cargarProveedores();
+    recargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -180,9 +197,14 @@ export default function ProveedoresPage() {
           <h1 className="text-xl font-bold">Proveedores</h1>
           <p className="text-sm text-muted mt-0.5">Cuenta corriente y datos de cada proveedor</p>
         </div>
-        <button onClick={() => { setCrearError(null); setShowCrear(true); }} className={btnPrimary}>
-          + Nuevo proveedor
-        </button>
+        <div className="flex gap-2">
+          <button onClick={() => setComprobantePara({ cuit: "", razon_social: "" })} className={btn}>
+            + Comprobante manual
+          </button>
+          <button onClick={() => { setCrearError(null); setShowCrear(true); }} className={btnPrimary}>
+            + Nuevo proveedor
+          </button>
+        </div>
       </div>
 
       {/* Filtros */}
@@ -219,22 +241,28 @@ export default function ProveedoresPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-line bg-hover">
-                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide">Proveedor</th>
                 <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden sm:table-cell">CUIT</th>
-                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden md:table-cell">Estado</th>
-                <th className="px-4 py-2.5 w-32"></th>
+                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide">Razón social</th>
+                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden md:table-cell">Listas web</th>
+                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden lg:table-cell">Estado</th>
+                <th className="px-4 py-2.5"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {proveedores.map((p) => (
                 <tr key={p.id_proveedor} className="hover:bg-hover">
+                  <td className="px-4 py-2.5 text-muted hidden sm:table-cell whitespace-nowrap">{p.cuit ?? "—"}</td>
                   <td className="px-4 py-2.5">
                     <span className={esActivo(p.estado) ? "font-medium" : "text-muted italic"}>
                       {p.razon_social}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 text-muted hidden sm:table-cell">{p.cuit ?? "—"}</td>
-                  <td className="px-4 py-2.5 hidden md:table-cell">
+                  <td className="px-4 py-2.5 hidden md:table-cell text-muted whitespace-nowrap">
+                    {listas[p.id_proveedor]
+                      ? `${listas[p.id_proveedor].cantidad} · última ${fechaCorta(listas[p.id_proveedor].ultima)}`
+                      : "—"}
+                  </td>
+                  <td className="px-4 py-2.5 hidden lg:table-cell">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                       esActivo(p.estado)
                         ? "bg-green-500/10 text-green-600 dark:text-green-400"
@@ -244,6 +272,8 @@ export default function ProveedoresPage() {
                     </span>
                   </td>
                   <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap">
+                    <button onClick={() => setHistorialDe(p)} className={btn + " text-xs"}>Comprobantes</button>
+                    <button onClick={() => setListaDe(p)} disabled={!esActivo(p.estado)} className={btn + " text-xs"}>Lista</button>
                     <button onClick={() => abrirCuenta(p)} className={btn + " text-xs"}>Cuenta</button>
                     <button onClick={() => abrirEditar(p)} className={btn + " text-xs"}>Editar</button>
                   </td>
@@ -328,6 +358,12 @@ export default function ProveedoresPage() {
           </div>
         </div>
       )}
+
+      {comprobantePara && (
+        <ComprobanteManual inicial={comprobantePara} onCerrar={() => setComprobantePara(null)} onListo={recargar} />
+      )}
+      {listaDe && <CargarLista proveedor={listaDe} onCerrar={() => setListaDe(null)} onListo={recargar} />}
+      {historialDe && <HistorialComprobantes proveedor={historialDe} onCerrar={() => setHistorialDe(null)} />}
 
       {/* Modal: Cuenta corriente */}
       {cuentaProv && (

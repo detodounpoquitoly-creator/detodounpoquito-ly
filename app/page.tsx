@@ -25,6 +25,7 @@ export default async function Home() {
     precio_oferta: Number(o.precio_oferta),
     nombre: prodPorId.get(o.id_producto as number)?.nombre ?? "Producto",
     precio_publico: prodPorId.get(o.id_producto as number)?.precio_publico ?? null,
+    imagen_url: prodPorId.get(o.id_producto as number)?.imagen_url ?? null,
   }));
   const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
   const staff = rol === "vendedor" || rol === "administrador";
@@ -46,17 +47,48 @@ export default async function Home() {
         </div>
       </header>
       {banners.length > 0 && (
-        <section className="mb-6 grid gap-3 sm:grid-cols-2" aria-label="Ofertas destacadas">
-          {banners.map((b) => (
-            <div key={b.id_producto} className="rounded-2xl bg-accent p-5 text-accent-fg">
-              <p className="text-xs font-semibold uppercase tracking-wide opacity-80">Oferta</p>
-              <p className="mt-1 text-lg font-bold">{b.nombre}</p>
-              <p className="mt-1">
-                {b.precio_publico != null && <s className="mr-2 opacity-70">{money(Number(b.precio_publico))}</s>}
-                <span className="text-2xl font-extrabold">{money(b.precio_oferta)}</span>
-              </p>
-            </div>
-          ))}
+        <section className="mb-8" aria-label="Ofertas destacadas">
+          <div className="mb-3 flex items-center gap-2">
+            <span className="relative flex size-2.5" aria-hidden>
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60 motion-reduce:animate-none" />
+              <span className="relative inline-flex size-2.5 rounded-full bg-accent" />
+            </span>
+            <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-accent">Ofertas destacadas</h2>
+          </div>
+          <div className={`grid gap-4 ${banners.length > 1 ? "sm:grid-cols-2" : ""}`}>
+            {banners.map((b) => {
+              const antes = b.precio_publico != null ? Number(b.precio_publico) : null;
+              const ahorro = antes && antes > b.precio_oferta ? antes - b.precio_oferta : 0;
+              const pct = antes && ahorro ? Math.round((ahorro / antes) * 100) : 0;
+              return (
+                <article key={b.id_producto}
+                  className="group relative isolate overflow-hidden rounded-3xl bg-linear-to-br from-accent via-accent to-rose-800 p-6 text-accent-fg shadow-lg shadow-accent/25 ring-1 ring-white/10 transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-accent/30 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+                  <div aria-hidden className="absolute -right-12 -top-12 -z-10 size-44 rounded-full bg-white/15 blur-2xl transition-transform duration-500 group-hover:scale-125 motion-reduce:transition-none" />
+                  <div aria-hidden className="absolute -bottom-16 -left-10 -z-10 size-40 rounded-full bg-black/10 blur-2xl" />
+                  <div className="flex items-start gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider backdrop-blur-sm">Oferta</span>
+                        {pct > 0 && <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-extrabold text-accent shadow-sm">-{pct}%</span>}
+                      </div>
+                      <h3 className="mt-3 line-clamp-2 text-xl font-bold leading-tight sm:text-2xl">{b.nombre}</h3>
+                      <div className="mt-4 flex flex-wrap items-end gap-x-3 gap-y-1">
+                        <span className="text-4xl font-black tracking-tight tabular-nums">{money(b.precio_oferta)}</span>
+                        {ahorro > 0 && <s className="pb-1 text-sm tabular-nums opacity-70">{money(antes!)}</s>}
+                      </div>
+                      {ahorro > 0 && <p className="mt-1 text-sm font-medium opacity-90">Ahorrás {money(ahorro)}</p>}
+                    </div>
+                    {b.imagen_url && (
+                      <div className="size-24 shrink-0 rotate-3 overflow-hidden rounded-2xl bg-white p-2 shadow-md transition-transform duration-300 group-hover:rotate-0 motion-reduce:transition-none sm:size-28">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={b.imagen_url} alt="" loading="lazy" className="size-full object-contain" />
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </section>
       )}
       {conf.imagen_portada && conf.imagen_portada_modo !== "fondo" && (
