@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { SUPABASE_KEY } from '@/lib/supabase/key';
 
 export default function MapeoItems() {
   const [items, setItems] = useState<any[]>([]);
@@ -11,7 +12,7 @@ export default function MapeoItems() {
     const fetchItems = async () => {
       try {
         const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        const supabaseKey = SUPABASE_KEY;
 
         if (!supabaseUrl || !supabaseKey) {
           throw new Error('Missing Supabase configuration');
