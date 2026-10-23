@@ -1,84 +1,12 @@
 // Prueba de integración simulada de lib/scripts/procesar-comprobante.ts con un cliente Supabase falso.
 // No se conecta a ninguna base. Valida el flujo y que cada RPC/tabla/columna usada exista en supabase/schema/schema.sql.
 // Correr con: npm test
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ComprobanteLimpio, Conciliacion } from "../lib/scripts/procesar-comprobante";
+import { REPO, clienteFalso, validarContraEsquema, columnas, caso, informar, type Llamada, type Responder } from "./apoyo.mts";
 
-// Raíz del repo relativa a este archivo (tests/), para que corra en cualquier máquina.
-const REPO = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
 const { procesarComprobante, normalizarNumero }: typeof import("../lib/scripts/procesar-comprobante") = await import(pathToFileURL(`${REPO}/lib/scripts/procesar-comprobante.ts`).href);
-
-// --- Esquema real: columnas por tabla/vista y parámetros por función ---
-const sql = readFileSync(`${REPO}/supabase/schema/schema.sql`, "utf8").replace(/\r\n/g, "\n");
-const columnas = new Map<string, Set<string>>();
-for (const m of sql.matchAll(/CREATE TABLE public\.(\w+) \(\n([\s\S]*?)\n\);/g)) {
-  columnas.set(m[1], new Set(m[2].split("\n").map((l) => l.trim()).filter((l) => !l.startsWith("CONSTRAINT")).map((l) => l.split(" ")[0])));
-}
-// Columnas que agregan migraciones del repo todavía no reflejadas en schema.sql (p. ej. conciliacion).
-const pendientesMigracion = new Set<string>();
-for (const f of readdirSync(`${REPO}/supabase/migrations`).filter((x) => x.endsWith(".sql"))) {
-  const m = readFileSync(`${REPO}/supabase/migrations/${f}`, "utf8");
-  for (const a of m.matchAll(/alter table public\.(\w+) add column if not exists (\w+)/gi)) {
-    if (!columnas.get(a[1])?.has(a[2])) { columnas.get(a[1])?.add(a[2]); pendientesMigracion.add(`${a[1]}.${a[2]} (${f})`); }
-  }
-}
-const params = new Map<string, Set<string>[]>();
-for (const m of sql.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(([^)]*)\)/g)) {
-  const p = new Set(m[2].split(",").map((s) => s.trim().split(" ")[0]).filter(Boolean));
-  params.set(m[1], [...(params.get(m[1]) ?? []), p]);
-}
-
-// --- Cliente falso: registra todo y responde según el escenario ---
-type Llamada = { tipo: "from" | "rpc"; nombre: string; op?: string; cols?: string; datos?: unknown; filtros: [string, string, unknown][]; args?: Record<string, unknown> };
-type Responder = (l: Llamada) => { data: unknown; error: null | { message: string; code?: string } };
-
-function clienteFalso(responder: Responder) {
-  const log: Llamada[] = [];
-  const builder = (l: Llamada) => {
-    const b: Record<string, unknown> = {
-      select(cols = "*") { if (!l.op) l.op = "select"; l.cols = cols; return b; },
-      insert(d: unknown) { l.op = "insert"; l.datos = d; return b; },
-      upsert(d: unknown) { l.op = "upsert"; l.datos = d; return b; },
-      update(d: unknown) { l.op = "update"; l.datos = d; return b; },
-      delete() { l.op = "delete"; return b; },
-      eq(c: string, v: unknown) { l.filtros.push(["eq", c, v]); return b; },
-      limit() { return b; }, maybeSingle() { return b; }, single() { return b; },
-      then(ok: (r: unknown) => unknown, ko: (e: unknown) => unknown) { log.push(l); return Promise.resolve(responder(l)).then(ok, ko); },
-    };
-    return b;
-  };
-  const sb = {
-    from: (t: string) => builder({ tipo: "from", nombre: t, filtros: [] }),
-    rpc: (n: string, args?: Record<string, unknown>) => { const l: Llamada = { tipo: "rpc", nombre: n, filtros: [], args }; log.push(l); return Promise.resolve(responder(l)); },
-  };
-  return { sb: sb as unknown as SupabaseClient, log };
-}
-
-// Comprueba contra el esquema cada llamada registrada.
-function validarContraEsquema(log: Llamada[]) {
-  for (const l of log) {
-    if (l.tipo === "rpc") {
-      const firmas = params.get(l.nombre);
-      assert.ok(firmas, `RPC inexistente en el esquema: ${l.nombre}`);
-      const usados = Object.keys(l.args ?? {});
-      const firma = firmas!.find((f) => usados.every((u) => f.has(u)));
-      assert.ok(firma, `${l.nombre}: parámetros ${usados} no coinciden con ninguna firma`);
-      if (l.nombre === "resolver_comprobante") assert.ok(usados.includes("p_cta_cte") && usados.includes("p_stock"), "resolver_comprobante sin p_cta_cte/p_stock es ambiguo entre sobrecargas");
-      continue;
-    }
-    const cols = columnas.get(l.nombre);
-    assert.ok(cols, `Tabla inexistente en el esquema: ${l.nombre}`);
-    const nombresCols = [
-      ...(l.cols && l.cols !== "*" ? l.cols.split(",").map((c) => c.trim()) : []),
-      ...l.filtros.map((f) => f[1]),
-      ...(l.datos ? (Array.isArray(l.datos) ? l.datos : [l.datos]).flatMap((r) => Object.keys(r as object)) : []),
-    ];
-    for (const c of nombresCols) assert.ok(cols!.has(c), `${l.nombre}.${c} no existe en el esquema`);
-  }
-}
 
 // --- Datos de prueba ---
 const base = {
@@ -131,10 +59,6 @@ function responderPara(e: Escenario): Responder {
 
 const rpcs = (log: Llamada[]) => log.filter((l) => l.tipo === "rpc").map((l) => l.nombre);
 const escrituras = (log: Llamada[]) => log.filter((l) => l.op && l.op !== "select");
-const resultados: [string, string][] = [];
-async function caso(nombre: string, fn: () => Promise<void>) {
-  try { await fn(); resultados.push(["OK", nombre]); } catch (e) { resultados.push(["FALLA", `${nombre}: ${(e as Error).message}`]); }
-}
 
 await caso("normalizarNumero rellena ceros", async () => {
   assert.equal(normalizarNumero("2-345"), "0002-00000345");
@@ -290,8 +214,4 @@ await caso("control: el validador rechaza columnas y parámetros inexistentes", 
   assert.throws(() => validarContraEsquema([{ tipo: "rpc", nombre: "resolver_comprobante", filtros: [], args: { p_id: 1, p_accion: "APROBAR" } }]));
 });
 
-if (pendientesMigracion.size) console.log(`AVISO columnas validadas contra migraciones no reflejadas en schema.sql: ${[...pendientesMigracion].join(", ")}\n`);
-for (const [s, n] of resultados) console.log(`${s.padEnd(5)} ${n}`);
-const fallas = resultados.filter((r) => r[0] !== "OK").length;
-console.log(`\n${resultados.length - fallas}/${resultados.length} casos OK`);
-process.exit(fallas ? 1 : 0);
+informar();

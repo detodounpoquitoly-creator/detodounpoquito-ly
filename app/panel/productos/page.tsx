@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { costoConDescuento, margenSugerido, precioPublico, precioReventa, PCT_REVENTA } from "@/lib/reglas-precios";
 
 const sb = supabaseBrowser();
 
@@ -203,26 +204,19 @@ export default function ProductosPage() {
     cargar();
   }
 
-  // Margen sugerido según categoría (y presentación si es fraccionado). Ignora tildes y mayúsculas.
-  const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
-  const sugerido = (f: Form) => {
-    const cat = norm(f.categoria).replace(/s$/, "");
-    const rows = margenes.filter((m) => norm(m.categoria).replace(/s$/, "") === cat);
-    const pres = f.es_fraccion ? rows.find((m) => norm(m.presentacion) === norm(f.tipo_fraccion)) : rows.find((m) => m.presentacion === "No");
-    return pres ? pres.margen : null;
-  };
-  // Regla: precio público = costo × (1 + margen/100), redondeado hacia arriba a la centena.
-  const calc = (costo: number, m: number) => Math.ceil((costo * (1 + m / 100)) / 100) * 100;
-  const AUX0 = { conDesc: false, lista: 0, desc: 0, pct: 93, verMargen: false, verReventa: false };
+  // Reglas de margen y precio compartidas con el importador de listas (lib/reglas-precios.ts).
+  const sugerido = (f: Form) => margenSugerido(margenes, f);
+  const calc = precioPublico;
+  const AUX0 = { conDesc: false, lista: 0, desc: 0, pct: PCT_REVENTA, verMargen: false, verReventa: false };
   const [aux, setAux] = useState(AUX0);
   const abierto = form !== null;
   useEffect(() => { if (!abierto) setAux(AUX0); }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
   // Recalcula todo en cadena: costo neto (con descuento del proveedor) → margen sugerido → público → reventa.
   const recalc = (n: Form, a = aux): Form => {
-    if (a.conDesc) n.costo_unitario = Math.round(a.lista * (1 - a.desc / 100) * 100) / 100;
+    if (a.conDesc) n.costo_unitario = costoConDescuento(a.lista, a.desc);
     if (n.margen_publico <= 0) { const m = sugerido(n); if (m != null) n.margen_publico = m; }
     if (n.costo_unitario > 0 && n.margen_publico > 0) n.precio_publico = calc(n.costo_unitario, n.margen_publico);
-    n.precio_reventa = n.precio_publico > 0 ? Math.round((n.precio_publico * a.pct) / 100) : 0;
+    n.precio_reventa = precioReventa(n.precio_publico, a.pct);
     return n;
   };
   const cambiaAux = (patch: Partial<typeof AUX0>) => {
@@ -245,7 +239,7 @@ export default function ProductosPage() {
   };
   const precioManual = (e: any) => {
     const v = Number(e.target.value);
-    setForm((f) => (f ? { ...f, precio_publico: v, precio_reventa: v > 0 ? Math.round((v * aux.pct) / 100) : 0 } : f));
+    setForm((f) => (f ? { ...f, precio_publico: v, precio_reventa: precioReventa(v, aux.pct) } : f));
   };
   const num = (k: keyof Form) => (e: any) => set(k, Number(e.target.value));
 

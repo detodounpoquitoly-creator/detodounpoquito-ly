@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ShoppingCart, X, Trash2 } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import SelectorMascota, { esDe, type Mascota } from "@/components/mascotas";
 
 export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null };
 export type Medio = { id_medio:number; nombre:string };
@@ -27,6 +28,7 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
 
 export default function Tienda({ productos, medios, logueado }: { productos:Prod[]; medios:Medio[]; logueado:boolean }) {
   const [cat, setCat] = useState("Todas");
+  const [mascota, setMascota] = useState<Mascota | null>(null);
   const [q, setQ] = useState("");
     const [precioMin, setPrecioMin] = useState<number | null>(null);
     const [precioMax, setPrecioMax] = useState<number | null>(null);
@@ -40,9 +42,14 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   useEffect(() => { if (!medio && medios[0]) setMedio(String(medios[0].id_medio)); }, [medios, medio]);
 
   const cats = useMemo(() => ["Todas", ...Array.from(new Set(productos.map((p) => p.categoria))).sort()], [productos]);
+  const conteos = useMemo(() => ({
+    gato: productos.filter((p) => esDe(p.nombre, "gato")).length,
+    perro: productos.filter((p) => esDe(p.nombre, "perro")).length,
+  }), [productos]);
   const termino = q.trim().toLowerCase();
   const visibles = productos.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
+          (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
           (precioMax === null || precioDe(p) <= precioMax)
@@ -100,8 +107,9 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                     {(precioMin || precioMax) && (
                       <button onClick={() => { setPrecioMin(null); setPrecioMax(null); }} className="text-xs text-accent hover:underline">Limpiar</button>
                     )}
-                  </div>      
+                  </div>
       </div>
+      <SelectorMascota valor={mascota} onChange={setMascota} conteos={conteos} />
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex gap-2 overflow-x-auto pb-1">
           {cats.map((c) => (
@@ -116,7 +124,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
 
       {msg?.ok && !abierto && <p className="mb-4 rounded-lg border border-line bg-panel p-3 text-sm">{msg.t}</p>}
 
-      {visibles.length === 0 ? <p className="mt-24 text-center text-muted">Todavía no hay productos publicados.</p> : (
+      {visibles.length === 0 ? <p className="mt-24 text-center text-muted">{productos.length === 0 ? "Todavía no hay productos publicados." : "No hay productos con esos filtros."}</p> : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
           {visibles.map((p) => (
             <article key={p.id_producto} className="flex flex-col rounded-xl border border-line bg-panel p-4">

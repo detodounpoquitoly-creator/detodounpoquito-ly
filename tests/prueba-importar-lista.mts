@@ -1,0 +1,176 @@
+// Prueba simulada de lib/scripts/importar-lista.ts con un cliente Supabase falso (no se conecta a ninguna base).
+// Valida las reglas de precios y que cada tabla/columna usada exista en supabase/schema/schema.sql.
+import { pathToFileURL } from "node:url";
+import assert from "node:assert/strict";
+import { REPO, clienteFalso, validarContraEsquema, caso, informar, type Llamada, type Responder } from "./apoyo.mts";
+
+const mod: typeof import("../lib/scripts/importar-lista") = await import(pathToFileURL(`${REPO}/lib/scripts/importar-lista.ts`).href);
+const reglas: typeof import("../lib/reglas-precios") = await import(pathToFileURL(`${REPO}/lib/reglas-precios.ts`).href);
+const { importarLista, parsearCsv, parsearNumero, resolverColumnas } = mod;
+
+// --- Datos (márgenes iguales a los cargados en margenes_categoria) ---
+const MARGENES = [
+  { categoria: "ALIMENTOS", presentacion: "No", margen: 35 },
+  { categoria: "ARTICULOS", presentacion: "No", margen: 55 },
+  { categoria: "QUIMICOS", presentacion: "250 cc", margen: 55 },
+  { categoria: "QUIMICOS", presentacion: "No", margen: 55 },
+];
+const ALIAS = [
+  { descripcion_original: "Cat Chow Gato 15kg", id_producto: 11 },
+  { descripcion_original: "Dog Pro Adulto 20kg", id_producto: 12 },
+  { descripcion_original: "Shampoo Perro 250cc", id_producto: 13 },
+  { descripcion_original: "Cosa rara", id_producto: 17 },
+];
+const CODIGOS = [
+  { codigo_proveedor: "A-100", id_producto: 14 },
+  { codigo_proveedor: "X-1", id_producto: 15 }, { codigo_proveedor: "X-1", id_producto: 16 },
+];
+const prod = (id: number, nombre: string, categoria: string, es_fraccion = false, tipo_fraccion: string | null = null) =>
+  ({ id_producto: id, nombre, categoria, es_fraccion, tipo_fraccion, estado: "ACTIVO" });
+const PRODUCTOS = [
+  prod(11, "Cat Chow Gato 15kg", "ALIMENTOS"), prod(12, "Dog Pro Adulto 20kg", "ALIMENTOS"),
+  prod(13, "Shampoo Perro 250cc", "QUÍMICOS", true, "250 cc"), prod(14, "Comedero", "ARTÍCULOS"), prod(17, "Cosa rara", "VARIOS"),
+];
+const precio = (id: number, costo: number, margen: number, pub: number) =>
+  ({ id_producto: id, costo_unitario: costo, margen_publico: margen, precio_publico: pub, margen_reventa: 0, precio_reventa: Math.round(pub * 0.93) });
+const PRECIOS = [precio(11, 1000, 40, 1400), precio(12, 2000, 0, 2700), precio(14, 500, 55, 800), precio(17, 100, 0, 0)]; // 13 sin fila
+
+const CSV = [
+  "Código;Descripción;Precio;Dto",
+  ";Cat Chow Gato 15kg;$ 1.100,00;0", // alias exacto, margen del producto, sube
+  ";DOG PRO  adulto 20kg;2.000,00;10", // alias normalizado, margen de categoría, baja
+  "S-1;Shampoo Perro 250cc;300;", // fraccionado "250 cc", sin fila en precios
+  "A-100;Comedero;1000;0", // por código de comprobante; +100% → sospechosa
+  "X-1;Ambiguo;10;0", // código en dos productos
+  ";Sin vinculo;50;0",
+  ';"Cat Chow Gato 15kg";999;0', // repetido
+  ";Vacio;;0",
+  ";Cosa rara;120;0", // categoría sin margen
+].join("\n");
+
+const MAPEO = { tipo_origen: "CSV", columna_codigo: "Código", columna_descripcion: "descripcion", columna_precio: "PRECIO", columna_descuento: "Dto", separador_csv: ";", fila_inicio: 1 };
+const entrada = { id_proveedor: 7, contenido: CSV, nombre_lista: "Lista octubre", fecha_lista: "2026-10-20", mapeo: MAPEO, usuario: "Prueba" };
+
+type Esc = { es_admin?: boolean; precios?: typeof PRECIOS; mapeoTabla?: Record<string, unknown> };
+const responder = (e: Esc = {}): Responder => (l) => {
+  if (l.tipo === "rpc") return { data: l.nombre === "es_admin" ? e.es_admin ?? true : null, error: null };
+  const ids = (l.filtros.find((f) => f[0] === "in")?.[2] ?? []) as number[];
+  switch (`${l.nombre}:${l.op}`) {
+    case "proveedores:select": return { data: { id_proveedor: 7 }, error: null };
+    case "configuraciones_mapeo:select": return { data: e.mapeoTabla ?? null, error: null };
+    case "alias_producto_proveedor:select": return { data: ALIAS, error: null };
+    case "items_compra:select": return { data: CODIGOS, error: null };
+    case "productos:select": return { data: PRODUCTOS.filter((p) => ids.includes(p.id_producto)), error: null };
+    case "precios:select": return { data: (e.precios ?? PRECIOS).filter((p) => ids.includes(p.id_producto)), error: null };
+    case "margenes_categoria:select": return { data: MARGENES, error: null };
+  }
+  return { data: null, error: null };
+};
+const escrituras = (log: Llamada[]) => log.filter((l) => l.op && l.op !== "select");
+const fila = (r: Awaited<ReturnType<typeof importarLista>>, n: number) => r.filas.find((f) => f.fila === n)!;
+
+await caso("reglas compartidas: redondeo a la centena, reventa 93%, margen y descuento", () => {
+  assert.equal(reglas.precioPublico(1100, 40), 1600);
+  assert.equal(reglas.precioPublico(1000, 40), 1400); // exacto no sube
+  assert.equal(reglas.precioReventa(1600), 1488);
+  assert.equal(reglas.costoConDescuento(2000, 10), 1800);
+  assert.equal(Math.round(reglas.margenDe(1600, 1100) * 100) / 100, 45.45);
+  assert.equal(reglas.margenSugerido(MARGENES, { categoria: "ARTÍCULOS", es_fraccion: false, tipo_fraccion: null }), 55);
+  assert.equal(reglas.margenSugerido(MARGENES, { categoria: "Químicos", es_fraccion: true, tipo_fraccion: "250 CC" }), 55);
+  assert.equal(reglas.margenSugerido(MARGENES, { categoria: "VARIOS", es_fraccion: false, tipo_fraccion: null }), null);
+});
+
+await caso("números y CSV: formato argentino, comillas y separador", () => {
+  assert.equal(parsearNumero("$ 1.234,56"), 1234.56);
+  assert.equal(parsearNumero("1,234.56"), 1234.56);
+  assert.equal(parsearNumero("1.500"), 1500);
+  assert.equal(parsearNumero("12.5"), 12.5);
+  assert.equal(parsearNumero(""), null);
+  assert.deepEqual(parsearCsv('a;"b;c";"d ""e"""\r\n1;2;3', ";"), [["a", "b;c", 'd "e"'], ["1", "2", "3"]]);
+});
+
+await caso("columnas por cabecera (sin tildes ni mayúsculas) o por letra/número", () => {
+  const f = parsearCsv(CSV, ";");
+  assert.deepEqual(resolverColumnas(f, MAPEO), { desde: 1, codigo: 0, descripcion: 1, precio: 2, descuento: 3 });
+  const sinCab = { ...MAPEO, columna_codigo: "A", columna_descripcion: "B", columna_precio: "3", columna_descuento: null, fila_inicio: 2 };
+  assert.deepEqual(resolverColumnas(f, sinCab), { desde: 1, codigo: 0, descripcion: 1, precio: 2, descuento: -1 });
+});
+
+await caso("simulación: aplica las reglas a cada fila y no escribe nada", async () => {
+  const { sb, log } = clienteFalso(responder());
+  const r = await importarLista(sb, entrada);
+  validarContraEsquema(log);
+  assert.equal(r.estado, "simulado");
+  assert.equal(escrituras(log).length, 0);
+  const a = fila(r, 2);
+  assert.deepEqual([a.id_producto, a.vinculo, a.costo_nuevo, a.margen, a.margen_origen, a.precio_publico_nuevo, a.precio_reventa_nuevo, a.tipo_cambio],
+    [11, "alias", 1100, 40, "actual", 1600, 1488, "AUMENTO_GENERAL"]);
+  const b = fila(r, 3);
+  assert.deepEqual([b.id_producto, b.costo_nuevo, b.margen, b.margen_origen, b.precio_publico_nuevo, b.tipo_cambio, b.variacion_costo_pct],
+    [12, 1800, 35, "categoria", 2500, "DESCUENTO", -10]);
+  const c = fila(r, 4);
+  assert.deepEqual([c.id_producto, c.costo_anterior, c.margen, c.precio_publico_nuevo, c.tipo_cambio], [13, 0, 55, 500, "AUMENTO_GENERAL"]);
+  assert.deepEqual([fila(r, 5).estado, fila(r, 5).vinculo, fila(r, 5).variacion_costo_pct], ["sospechosa", "codigo_comprobante", 100]);
+  assert.equal(fila(r, 6).estado, "sin_vincular"); assert.match(fila(r, 6).detalle, /2 productos distintos/);
+  assert.equal(fila(r, 7).estado, "sin_vincular");
+  assert.equal(fila(r, 8).estado, "invalida"); assert.match(fila(r, 8).detalle, /repetido.*fila 2/);
+  assert.equal(fila(r, 9).estado, "invalida");
+  assert.equal(fila(r, 10).estado, "sin_margen");
+  assert.deepEqual(r.resumen, { aplicar: 3, sospechosa: 1, sin_vincular: 2, invalida: 2, sin_margen: 1 });
+});
+
+await caso("aplicar: precios, historiales y tipo_cambio según el check de historial_precios", async () => {
+  const { sb, log } = clienteFalso(responder());
+  const r = await importarLista(sb, entrada, { aplicar: true });
+  validarContraEsquema(log);
+  assert.equal(r.estado, "aplicado", JSON.stringify(r.filas.filter((f) => f.estado === "error")));
+  const w = escrituras(log);
+  const de = (t: string, op: string) => w.filter((l) => l.nombre === t && l.op === op);
+  assert.deepEqual(de("precios", "update").map((l) => l.filtros[0][2]), [11, 12]);
+  const ins = de("precios", "insert")[0].datos as Record<string, number>;
+  assert.deepEqual([ins.id_producto, ins.costo_unitario, ins.precio_publico, ins.precio_reventa, ins.margen_publico], [13, 300, 500, 465, 66.67]);
+  const hp = de("historial_precios", "insert").map((l) => l.datos as Record<string, unknown>);
+  assert.deepEqual(hp.map((h) => [h.id_producto, h.tipo_cambio, h.precio_anterior, h.precio_nuevo]),
+    [[11, "AUMENTO_GENERAL", 1400, 1600], [12, "DESCUENTO", 2700, 2500], [13, "AUMENTO_GENERAL", null, 500]]);
+  assert.ok(hp.every((h) => ["COMPROBANTE", "MANUAL", "AUMENTO_GENERAL", "DESCUENTO"].includes(h.tipo_cambio as string)));
+  const hc = de("historial_costos", "insert").map((l) => l.datos as Record<string, unknown>);
+  assert.deepEqual(hc.map((h) => [h.id_producto, h.costo_anterior, h.costo_nuevo, h.origen_cambio]),
+    [[11, 1000, 1100, "LISTA Lista octubre"], [12, 2000, 1800, "LISTA Lista octubre"], [13, 0, 300, "LISTA Lista octubre"]]);
+  const hcp = de("historial_costos_producto", "upsert");
+  assert.deepEqual(hcp.map((l) => (l.datos as Record<string, unknown>).tipo_fuente), ["lista", "lista", "lista"]);
+  assert.equal(de("productos", "update").length, 3);
+  assert.ok(!w.some((l) => [14, 15, 16, 17].includes(Number(l.filtros[0]?.[2]))), "no toca sospechosas, sin vínculo ni sin margen");
+});
+
+await caso("segunda pasada con los costos ya cargados: todo sin cambio", async () => {
+  const yaCargados = [precio(11, 1100, 45.45, 1600), precio(12, 1800, 38.89, 2500), precio(13, 300, 66.67, 500), precio(14, 500, 55, 800), precio(17, 100, 0, 0)];
+  const { sb, log } = clienteFalso(responder({ precios: yaCargados }));
+  const r = await importarLista(sb, entrada, { aplicar: true });
+  assert.deepEqual([fila(r, 2).estado, fila(r, 3).estado, fila(r, 4).estado], ["sin_cambio", "sin_cambio", "sin_cambio"]);
+  assert.equal(escrituras(log).length, 0);
+});
+
+await caso("mapeo desde configuraciones_mapeo: debe ser del mismo proveedor y activo", async () => {
+  const { sb } = clienteFalso(responder({ mapeoTabla: { ...MAPEO, id_mapeo: 1, id_proveedor: 9, activo: true } }));
+  const r = await importarLista(sb, { ...entrada, mapeo: undefined, id_mapeo: 1 });
+  assert.equal(r.estado, "invalido"); assert.match(r.errores[0], /otro proveedor/);
+  const { sb: sb2, log } = clienteFalso(responder({ mapeoTabla: { ...MAPEO, id_mapeo: 1, id_proveedor: 7, activo: true } }));
+  const r2 = await importarLista(sb2, { ...entrada, mapeo: undefined, id_mapeo: 1 });
+  validarContraEsquema(log);
+  assert.equal(r2.estado, "simulado");
+});
+
+await caso("sin sesión de administrador: no lee ni escribe tablas", async () => {
+  const { sb, log } = clienteFalso(responder({ es_admin: false }));
+  const r = await importarLista(sb, entrada, { aplicar: true });
+  assert.equal(r.estado, "sin_permiso");
+  assert.ok(log.every((l) => l.tipo === "rpc"));
+});
+
+await caso("entrada inválida: no llama a Supabase", async () => {
+  const { sb, log } = clienteFalso(responder());
+  const r = await importarLista(sb, { ...entrada, fecha_lista: "20/10/2026", contenido: "" });
+  assert.equal(r.estado, "invalido"); assert.equal(log.length, 0);
+});
+
+informar();

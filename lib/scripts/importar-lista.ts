@@ -1,0 +1,313 @@
+// Importador de listas de precios de proveedor (CSV). No usa tablas ni columnas nuevas:
+// - Formato del archivo: configuraciones_mapeo (por id_mapeo, o el mismo objeto enviado en el pedido).
+// - Vínculo fila → producto: alias_producto_proveedor (descripción exacta, normalizada como en la Edge Function)
+//   y, si no hay alias, el código del proveedor ya vinculado en items_compra de sus comprobantes.
+// - Reglas: lib/reglas-precios.ts (margenes_categoria, redondeo a la centena, reventa 93%) y el umbral de 50%
+//   de diferencia "sospechosa" de CostosComprobantes. tipo_cambio según el check de historial_precios:
+//   AUMENTO_GENERAL si el precio sube, DESCUENTO si baja (COMPROBANTE y MANUAL quedan para sus orígenes).
+// - Escribe: precios, productos.precio_referencia, historial_costos, historial_precios y
+//   historial_costos_producto (tipo_fuente 'lista'; solo con alias, por su FK a alias_producto_proveedor).
+// Requiere el cliente con sesión de administrador (las políticas de precios/productos exigen es_admin).
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/supabase/schema/database.types";
+import { costoConDescuento, margenDe, margenSugerido, precioPublico, precioReventa, type MargenCategoria } from "@/lib/reglas-precios";
+
+type Sb = SupabaseClient<Database>;
+type MapeoRow = Database["public"]["Tables"]["configuraciones_mapeo"]["Row"];
+export type Mapeo = Pick<MapeoRow, "tipo_origen" | "columna_codigo" | "columna_descripcion" | "columna_precio" | "columna_descuento" | "separador_csv" | "fila_inicio">;
+
+export type EntradaLista = {
+  id_proveedor: number;
+  contenido: string; // texto del CSV
+  nombre_lista: string; // queda en documento_ref / numero_documento / origen_cambio
+  fecha_lista: string; // YYYY-MM-DD → historial_costos_producto.fecha_documento
+  id_mapeo?: number;
+  mapeo?: Mapeo;
+  usuario?: string;
+};
+
+export type EstadoFila = "aplicar" | "aplicado" | "sin_cambio" | "sin_vincular" | "sospechosa" | "sin_margen" | "invalida" | "error";
+
+export type FilaLista = {
+  fila: number;
+  codigo: string | null;
+  descripcion: string;
+  precio_lista: number | null;
+  descuento_pct: number;
+  id_producto: number | null;
+  producto: string | null;
+  vinculo: "alias" | "codigo_comprobante" | null;
+  costo_anterior: number | null;
+  costo_nuevo: number | null;
+  variacion_costo_pct: number | null;
+  margen: number | null;
+  margen_origen: "actual" | "categoria" | null;
+  precio_publico_anterior: number | null;
+  precio_publico_nuevo: number | null;
+  precio_reventa_nuevo: number | null;
+  tipo_cambio: "AUMENTO_GENERAL" | "DESCUENTO" | null;
+  estado: EstadoFila;
+  detalle: string;
+};
+
+export type ResultadoLista = {
+  estado: "invalido" | "sin_permiso" | "simulado" | "aplicado" | "aplicado_con_errores";
+  resumen: Partial<Record<EstadoFila, number>>;
+  filas: FilaLista[];
+  errores: string[];
+};
+
+export const UMBRAL_SOSPECHOSA = 50; // % de cambio de costo (mismo criterio que CostosComprobantes)
+const MAX_FILAS = 5000;
+const LOTE = 200;
+
+// --- Lectura del CSV ---------------------------------------------------------------------------------
+
+export function parsearCsv(texto: string, sep: string): string[][] {
+  const filas: string[][] = [];
+  let fila: string[] = [], campo = "", comillas = false;
+  const t = texto.replace(/^﻿/, "");
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (comillas) {
+      if (c === '"' && t[i + 1] === '"') { campo += '"'; i++; }
+      else if (c === '"') comillas = false;
+      else campo += c;
+    } else if (c === '"' && campo === "") comillas = true;
+    else if (c === sep) { fila.push(campo); campo = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && t[i + 1] === "\n") i++;
+      fila.push(campo); filas.push(fila); fila = []; campo = "";
+    } else campo += c;
+  }
+  if (campo !== "" || fila.length) { fila.push(campo); filas.push(fila); }
+  return filas;
+}
+
+// Números en formato argentino ("$ 1.234,56") o con punto decimal ("1234.56").
+export function parsearNumero(v: string | undefined): number | null {
+  let s = (v ?? "").replace(/[$\s%]/g, "").trim();
+  if (!s) return null;
+  const coma = s.lastIndexOf(","), punto = s.lastIndexOf(".");
+  if (coma >= 0 && punto >= 0) s = coma > punto ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  else if (coma >= 0) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+const letraAIndice = (l: string) => [...l.toUpperCase()].reduce((a, ch) => a * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+const normCab = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+
+// Las columnas de configuraciones_mapeo pueden ser el nombre de la cabecera, un número (1 = primera) o una letra (A).
+// Si descripción y precio se encuentran por nombre, fila_inicio es la fila de cabecera; si no, es la primera fila de datos.
+export function resolverColumnas(filas: string[][], m: Mapeo) {
+  const ini = Math.max(1, m.fila_inicio ?? 1);
+  const cab = (filas[ini - 1] ?? []).map(normCab);
+  const porNombre = (c: string | null) => (c ? cab.indexOf(normCab(c)) : -1);
+  const porPosicion = (c: string | null) =>
+    !c ? -1 : /^\d+$/.test(c.trim()) ? Number(c) - 1 : /^[a-z]{1,2}$/i.test(c.trim()) ? letraAIndice(c.trim()) : -1;
+  const conCabecera = porNombre(m.columna_descripcion) >= 0 && porNombre(m.columna_precio) >= 0;
+  const idx = (c: string | null) => (conCabecera ? porNombre(c) : porPosicion(c));
+  return {
+    desde: conCabecera ? ini : ini - 1, // índice 0-based de la primera fila de datos
+    codigo: idx(m.columna_codigo), descripcion: idx(m.columna_descripcion),
+    precio: idx(m.columna_precio), descuento: idx(m.columna_descuento),
+  };
+}
+
+// --- Importación -------------------------------------------------------------------------------------
+
+const normDesc = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim(); // igual que la Edge Function
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const num52 = (n: number | null) => (n === null || !Number.isFinite(n) || Math.abs(n) >= 1000 ? null : r2(n)); // numeric(5,2)
+
+async function enLotes<T>(ids: number[], f: (lote: number[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += LOTE) {
+    const { data, error } = await f(ids.slice(i, i + LOTE));
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+  }
+  return out;
+}
+
+export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op: { aplicar?: boolean } = {}): Promise<ResultadoLista> {
+  const sb = cliente as unknown as Sb;
+  const fin = (estado: ResultadoLista["estado"], filas: FilaLista[] = [], errores: string[] = []): ResultadoLista => {
+    const resumen: ResultadoLista["resumen"] = {};
+    for (const f of filas) resumen[f.estado] = (resumen[f.estado] ?? 0) + 1;
+    return { estado, resumen, filas, errores };
+  };
+
+  // 1. Entrada.
+  const errores: string[] = [];
+  if (!Number.isInteger(e.id_proveedor) || e.id_proveedor <= 0) errores.push("id_proveedor inválido");
+  if (!e.nombre_lista?.trim()) errores.push("falta nombre_lista");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.fecha_lista ?? "") || Number.isNaN(Date.parse(e.fecha_lista))) errores.push("fecha_lista debe ser YYYY-MM-DD");
+  if (!e.contenido?.trim()) errores.push("el archivo está vacío");
+  if (!e.id_mapeo && !e.mapeo) errores.push("falta id_mapeo o mapeo");
+  if (errores.length) return fin("invalido", [], errores);
+
+  const adm = await sb.rpc("es_admin");
+  if (adm.error || !adm.data) return fin("sin_permiso", [], [adm.error?.message ?? "Se requiere sesión de administrador."]);
+
+  const prov = await sb.from("proveedores").select("id_proveedor").eq("id_proveedor", e.id_proveedor).maybeSingle();
+  if (!prov.data) return fin("invalido", [], [`No existe el proveedor ${e.id_proveedor}`]);
+
+  let mapeo = e.mapeo ?? null;
+  if (e.id_mapeo) {
+    const m = await sb.from("configuraciones_mapeo").select("*").eq("id_mapeo", e.id_mapeo).maybeSingle();
+    if (!m.data) return fin("invalido", [], [`No existe configuraciones_mapeo ${e.id_mapeo}`]);
+    if (m.data.id_proveedor !== e.id_proveedor) return fin("invalido", [], ["El mapeo pertenece a otro proveedor"]);
+    if (!m.data.activo) return fin("invalido", [], ["El mapeo está inactivo"]);
+    mapeo = m.data;
+  }
+  if (!mapeo!.columna_descripcion || !mapeo!.columna_precio) return fin("invalido", [], ["El mapeo necesita columna_descripcion y columna_precio"]);
+  if (!/csv|txt|texto/i.test(mapeo!.tipo_origen || "CSV")) return fin("invalido", [], [`tipo_origen ${mapeo!.tipo_origen}: solo se importan archivos de texto CSV`]);
+
+  const sep = mapeo!.separador_csv || ",";
+  const filasCsv = parsearCsv(e.contenido, sep);
+  const col = resolverColumnas(filasCsv, mapeo!);
+  if (col.descripcion < 0 || col.precio < 0) return fin("invalido", [], ["No se encontraron las columnas de descripción y precio en el archivo"]);
+  const datos = filasCsv.slice(col.desde).map((f, i) => ({ n: col.desde + i + 1, f })).filter(({ f }) => f.some((c) => c.trim() !== ""));
+  if (datos.length > MAX_FILAS) return fin("invalido", [], [`La lista tiene ${datos.length} filas (máximo ${MAX_FILAS})`]);
+
+  // 2. Vínculos del proveedor: alias (descripción) y códigos ya vinculados en sus comprobantes.
+  const alias = await sb.from("alias_producto_proveedor").select("descripcion_original, id_producto").eq("id_proveedor", e.id_proveedor);
+  if (alias.error) return fin("invalido", [], [alias.error.message]);
+  const porAlias = new Map(alias.data.map((a) => [normDesc(a.descripcion_original), a.id_producto]));
+  const conAlias = new Set(alias.data.map((a) => a.id_producto));
+
+  const porCodigo = new Map<string, Set<number>>();
+  for (let desde = 0; ; desde += 1000) {
+    const r = await sb.from("items_compra").select("codigo_proveedor, id_producto, comprobantes_compra!inner(id_proveedor)")
+      .eq("comprobantes_compra.id_proveedor", e.id_proveedor).not("codigo_proveedor", "is", null).not("id_producto", "is", null)
+      .range(desde, desde + 999);
+    if (r.error) return fin("invalido", [], [r.error.message]);
+    for (const it of r.data) {
+      const k = it.codigo_proveedor!.trim().toLowerCase();
+      if (!porCodigo.has(k)) porCodigo.set(k, new Set());
+      porCodigo.get(k)!.add(it.id_producto!);
+    }
+    if (r.data.length < 1000) break;
+  }
+
+  // 3. Filas → producto.
+  const filas: FilaLista[] = datos.map(({ n, f }) => {
+    const codigo = col.codigo >= 0 ? (f[col.codigo] ?? "").trim() || null : null;
+    const descripcion = (f[col.descripcion] ?? "").trim();
+    const precio = parsearNumero(f[col.precio]);
+    const desc = col.descuento >= 0 ? parsearNumero(f[col.descuento]) ?? 0 : 0;
+    const base: FilaLista = {
+      fila: n, codigo, descripcion, precio_lista: precio, descuento_pct: desc, id_producto: null, producto: null, vinculo: null,
+      costo_anterior: null, costo_nuevo: null, variacion_costo_pct: null, margen: null, margen_origen: null,
+      precio_publico_anterior: null, precio_publico_nuevo: null, precio_reventa_nuevo: null, tipo_cambio: null,
+      estado: "invalida", detalle: "",
+    };
+    if (!descripcion) return { ...base, detalle: "Fila sin descripción" };
+    if (precio === null || precio <= 0) return { ...base, detalle: "Precio vacío o no numérico" };
+    if (desc < 0 || desc >= 100) return { ...base, detalle: "Descuento fuera de rango" };
+    const idAlias = porAlias.get(normDesc(descripcion));
+    if (idAlias) return { ...base, id_producto: idAlias, vinculo: "alias", estado: "aplicar" };
+    const cods = codigo ? porCodigo.get(codigo.toLowerCase()) : undefined;
+    if (cods?.size === 1) return { ...base, id_producto: [...cods][0], vinculo: "codigo_comprobante", estado: "aplicar" };
+    return { ...base, estado: "sin_vincular", detalle: cods && cods.size > 1 ? `El código ${codigo} está vinculado a ${cods.size} productos distintos` : "Sin alias ni código vinculado para este proveedor" };
+  });
+
+  const vistos = new Map<number, number>();
+  for (const f of filas) {
+    if (f.estado !== "aplicar") continue;
+    if (vistos.has(f.id_producto!)) { f.estado = "invalida"; f.detalle = `Producto repetido (ya aparece en la fila ${vistos.get(f.id_producto!)})`; }
+    else vistos.set(f.id_producto!, f.fila);
+  }
+
+  // 4. Productos y precios reales + márgenes por categoría.
+  const ids = [...vistos.keys()];
+  let productos: Database["public"]["Tables"]["productos"]["Row"][] = [];
+  let precios: Database["public"]["Tables"]["precios"]["Row"][] = [];
+  let margenes: MargenCategoria[] = [];
+  try {
+    [productos, precios] = await Promise.all([
+      enLotes(ids, (l) => sb.from("productos").select("*").in("id_producto", l)),
+      enLotes(ids, (l) => sb.from("precios").select("*").in("id_producto", l)),
+    ]);
+    const m = await sb.from("margenes_categoria").select("categoria, presentacion, margen");
+    if (m.error) throw new Error(m.error.message);
+    margenes = m.data;
+  } catch (err) {
+    return fin("invalido", filas, [String(err)]);
+  }
+  const prodPorId = new Map(productos.map((p) => [p.id_producto, p]));
+  const precioPorId = new Map(precios.map((p) => [p.id_producto, p]));
+
+  // 5. Reglas.
+  for (const f of filas) {
+    if (f.estado !== "aplicar") continue;
+    const p = prodPorId.get(f.id_producto!);
+    if (!p) { f.estado = "invalida"; f.detalle = "El producto vinculado no existe"; continue; }
+    const pr = precioPorId.get(p.id_producto);
+    f.producto = p.nombre;
+    f.costo_anterior = pr ? Number(pr.costo_unitario) : 0;
+    f.costo_nuevo = costoConDescuento(f.precio_lista!, f.descuento_pct);
+    f.precio_publico_anterior = pr ? Number(pr.precio_publico) : 0;
+    f.variacion_costo_pct = f.costo_anterior > 0 ? r2((f.costo_nuevo / f.costo_anterior - 1) * 100) : null;
+    if (f.costo_anterior > 0 && Math.abs(f.costo_nuevo - f.costo_anterior) < 0.005) { f.estado = "sin_cambio"; f.detalle = "El costo ya coincide"; continue; }
+    if (f.variacion_costo_pct !== null && Math.abs(f.variacion_costo_pct) > UMBRAL_SOSPECHOSA) {
+      f.estado = "sospechosa"; f.detalle = `El costo cambia ${f.variacion_costo_pct}% (más de ${UMBRAL_SOSPECHOSA}%): revisalo a mano en Productos`; continue;
+    }
+    const actual = pr ? Number(pr.margen_publico) : 0;
+    const sug = actual > 0 ? null : margenSugerido(margenes, p);
+    f.margen = actual > 0 ? actual : sug;
+    f.margen_origen = actual > 0 ? "actual" : sug !== null ? "categoria" : null;
+    if (f.margen === null || f.margen <= 0) { f.estado = "sin_margen"; f.detalle = `Sin margen en el producto ni en margenes_categoria para ${p.categoria}${p.es_fraccion ? ` / ${p.tipo_fraccion}` : ""}`; continue; }
+    f.precio_publico_nuevo = precioPublico(f.costo_nuevo, f.margen);
+    f.precio_reventa_nuevo = precioReventa(f.precio_publico_nuevo);
+    f.tipo_cambio = f.precio_publico_nuevo > f.precio_publico_anterior ? "AUMENTO_GENERAL" : f.precio_publico_nuevo < f.precio_publico_anterior ? "DESCUENTO" : null;
+    f.detalle = `Costo ${f.costo_anterior} → ${f.costo_nuevo}; público ${f.precio_publico_anterior} → ${f.precio_publico_nuevo} (margen ${f.margen}% ${f.margen_origen === "actual" ? "del producto" : "de la categoría"})`;
+  }
+
+  if (!op.aplicar) return fin("simulado", filas);
+
+  // 6. Escritura por producto (cada paso informa su error en la fila).
+  const usuario = (e.usuario?.trim() || "importador-listas").slice(0, 150);
+  const nombre = e.nombre_lista.trim();
+  const ahora = new Date().toISOString();
+  let fallas = 0;
+  for (const f of filas) {
+    if (f.estado !== "aplicar") continue;
+    const id = f.id_producto!, costo = f.costo_nuevo!, pub = f.precio_publico_nuevo!, rev = f.precio_reventa_nuevo!;
+    const pr = precioPorId.get(id);
+    const valores = {
+      costo_unitario: costo, margen_publico: r2(margenDe(pub, costo)), precio_publico: pub,
+      margen_reventa: r2(margenDe(rev, costo)), precio_reventa: rev, fecha_actualizacion: ahora,
+    };
+    const w = pr
+      ? await sb.from("precios").update(valores).eq("id_producto", id)
+      : await sb.from("precios").insert({ id_producto: id, ...valores });
+    if (w.error) { f.estado = "error"; f.detalle = "precios: " + w.error.message; fallas++; continue; }
+
+    const pasos = await Promise.all([
+      sb.from("productos").update({ precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario }).eq("id_producto", id),
+      sb.from("historial_costos").insert({ id_producto: id, costo_anterior: f.costo_anterior ?? 0, costo_nuevo: costo, origen_cambio: `LISTA ${nombre}`.slice(0, 50), usuario_responsable: usuario }),
+      f.tipo_cambio
+        ? sb.from("historial_precios").insert({
+            id_producto: id, precio_anterior: f.precio_publico_anterior || null, precio_nuevo: pub, tipo_cambio: f.tipo_cambio,
+            porcentaje_cambio: f.precio_publico_anterior ? num52((pub / f.precio_publico_anterior - 1) * 100) : null,
+            margen_anterior: num52(pr ? Number(pr.margen_publico) : null), margen_nuevo: num52(valores.margen_publico),
+            usuario_responsable: usuario.slice(0, 100), documento_ref: nombre.slice(0, 100), motivo: `Lista de precios del proveedor ${e.id_proveedor} (${e.fecha_lista})`,
+          })
+        : Promise.resolve({ error: null }),
+      conAlias.has(id)
+        ? sb.from("historial_costos_producto").upsert({
+            id_producto: id, id_proveedor: e.id_proveedor, precio_unitario: costo, fecha_documento: e.fecha_lista,
+            tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
+          }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true })
+        : Promise.resolve({ error: null }),
+    ]);
+    const errs = pasos.map((x, i) => x.error && `${["productos", "historial_costos", "historial_precios", "historial_costos_producto"][i]}: ${x.error.message}`).filter(Boolean);
+    if (errs.length) { f.estado = "error"; f.detalle = `Precio actualizado, pero falló: ${errs.join("; ")}`; fallas++; }
+    else { f.estado = "aplicado"; if (!conAlias.has(id)) f.detalle += " · sin historial por proveedor (el producto no tiene alias con este proveedor)"; }
+  }
+  return fin(fallas ? "aplicado_con_errores" : "aplicado", filas);
+}

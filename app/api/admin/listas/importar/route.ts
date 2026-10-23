@@ -1,0 +1,34 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { usuarioActual } from '@/lib/supabase/server';
+import { importarLista, type EntradaLista } from '@/lib/scripts/importar-lista';
+
+// POST { id_proveedor, contenido (texto CSV), nombre_lista, fecha_lista, id_mapeo? | mapeo?, aplicar? }
+// Por defecto simula y devuelve fila por fila lo que cambiaría; con aplicar=true escribe precios e historiales.
+export async function POST(request: NextRequest) {
+  const { sb, user, rol, nombre } = await usuarioActual();
+  if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  if (rol !== 'administrador') return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+
+  let body: Partial<EntradaLista> & { aplicar?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
+  }
+  if (typeof body.contenido !== 'string' || body.contenido.length > 5_000_000) {
+    return NextResponse.json({ error: 'Falta el contenido del CSV (máximo 5 MB)' }, { status: 400 });
+  }
+
+  const res = await importarLista(sb, {
+    id_proveedor: Number(body.id_proveedor),
+    contenido: body.contenido,
+    nombre_lista: String(body.nombre_lista ?? ''),
+    fecha_lista: String(body.fecha_lista ?? ''),
+    id_mapeo: body.id_mapeo ? Number(body.id_mapeo) : undefined,
+    mapeo: body.mapeo,
+    usuario: nombre || user.email || 'admin',
+  }, { aplicar: body.aplicar === true });
+
+  const status = { invalido: 400, sin_permiso: 403 }[res.estado as string] ?? 200;
+  return NextResponse.json(res, { status });
+}
