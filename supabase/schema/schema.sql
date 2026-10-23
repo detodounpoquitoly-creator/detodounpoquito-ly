@@ -222,6 +222,7 @@ CREATE TABLE public.historial_costos_producto (
   CONSTRAINT historial_costos_producto_pkey PRIMARY KEY (id_historial),
   CONSTRAINT historial_costos_producto_id_producto_id_proveedor_fkey FOREIGN KEY (id_producto, id_proveedor) REFERENCES alias_producto_proveedor(id_producto, id_proveedor)
 );
+ALTER TABLE public.historial_costos_producto ENABLE ROW LEVEL SECURITY;
 
 -- tabla: historial_precios
 CREATE TABLE public.historial_precios (
@@ -241,6 +242,7 @@ CREATE TABLE public.historial_precios (
   CONSTRAINT historial_precios_id_producto_fkey FOREIGN KEY (id_producto) REFERENCES productos(id_producto) ON DELETE CASCADE,
   CONSTRAINT historial_precios_tipo_cambio_check CHECK (((tipo_cambio)::text = ANY ((ARRAY['COMPROBANTE'::character varying, 'MANUAL'::character varying, 'AUMENTO_GENERAL'::character varying, 'DESCUENTO'::character varying])::text[])))
 );
+ALTER TABLE public.historial_precios ENABLE ROW LEVEL SECURITY;
 
 -- tabla: ingresos_sin_confirmar
 CREATE TABLE public.ingresos_sin_confirmar (
@@ -609,22 +611,22 @@ CREATE INDEX idx_historial_fecha ON public.historial_costos_producto USING btree
 CREATE INDEX idx_historial_producto_proveedor ON public.historial_costos_producto USING btree (id_producto, id_proveedor, fecha_documento DESC);
 
 -- indice: items_compra
-CREATE INDEX idx_items_comprobante ON public.items_compra USING btree (id_comprobante);
+CREATE INDEX idx_items_archivo_url ON public.items_compra USING btree (archivo_pdf_url) WHERE (archivo_pdf_url IS NOT NULL);
 
 -- indice: items_compra
-CREATE INDEX idx_items_archivo_url ON public.items_compra USING btree (archivo_pdf_url) WHERE (archivo_pdf_url IS NOT NULL);
+CREATE INDEX idx_items_comprobante ON public.items_compra USING btree (id_comprobante);
 
 -- indice: items_venta
 CREATE INDEX idx_items_venta_prod ON public.items_venta USING btree (id_producto);
-
--- indice: movimientos_cuenta_proveedor
-CREATE INDEX idx_movimientos_credito ON public.movimientos_cuenta_proveedor USING btree (id_proveedor, es_credito);
 
 -- indice: movimientos_cuenta_proveedor
 CREATE INDEX idx_mov_cc_fecha ON public.movimientos_cuenta_proveedor USING btree (fecha_operacion DESC);
 
 -- indice: movimientos_cuenta_proveedor
 CREATE INDEX idx_mov_cc_proveedor ON public.movimientos_cuenta_proveedor USING btree (id_proveedor);
+
+-- indice: movimientos_cuenta_proveedor
+CREATE INDEX idx_movimientos_credito ON public.movimientos_cuenta_proveedor USING btree (id_proveedor, es_credito);
 
 -- indice: movimientos_stock
 CREATE INDEX idx_movimientos_producto ON public.movimientos_stock USING btree (id_producto);
@@ -639,25 +641,25 @@ CREATE INDEX idx_pagos_venta ON public.pagos USING btree (id_venta);
 CREATE INDEX idx_pagos_prov ON public.pagos_proveedor USING btree (id_proveedor);
 
 -- indice: productos
-CREATE INDEX idx_productos_estado ON public.productos USING btree (estado);
+CREATE INDEX idx_productos_categoria ON public.productos USING btree (categoria);
 
 -- indice: productos
-CREATE INDEX idx_productos_categoria ON public.productos USING btree (categoria);
+CREATE INDEX idx_productos_estado ON public.productos USING btree (estado);
 
 -- indice: propuestas_compra
 CREATE INDEX propuestas_compra_id_producto_idx ON public.propuestas_compra USING btree (id_producto);
 
 -- indice: ventas
-CREATE INDEX idx_ventas_fecha ON public.ventas USING btree (fecha_venta DESC);
-
--- indice: ventas
 CREATE INDEX idx_ventas_cliente ON public.ventas USING btree (id_cliente);
 
 -- indice: ventas
-CREATE UNIQUE INDEX ventas_mp_payment_id_uq ON public.ventas USING btree (mp_payment_id) WHERE (mp_payment_id IS NOT NULL);
+CREATE INDEX idx_ventas_fecha ON public.ventas USING btree (fecha_venta DESC);
 
 -- indice: ventas
 CREATE INDEX ventas_id_medio_pedido_idx ON public.ventas USING btree (id_medio_pedido);
+
+-- indice: ventas
+CREATE UNIQUE INDEX ventas_mp_payment_id_uq ON public.ventas USING btree (mp_payment_id) WHERE (mp_payment_id IS NOT NULL);
 
 -- funcion: aplicar_costos_comprobantes
 CREATE OR REPLACE FUNCTION public.aplicar_costos_comprobantes(p_productos integer[])
@@ -1925,22 +1927,22 @@ CREATE POLICY acciones_item_auth ON public.acciones_item AS PERMISSIVE FOR ALL T
   WITH CHECK (true);
 
 -- politica: ajustes_stock
-CREATE POLICY web_staff_sel ON public.ajustes_stock AS PERMISSIVE FOR SELECT TO authenticated
-  USING (es_staff());
-
--- politica: ajustes_stock
 CREATE POLICY web_admin_all ON public.ajustes_stock AS PERMISSIVE FOR ALL TO authenticated
   USING (tiene_permiso('productos'::text))
   WITH CHECK (tiene_permiso('productos'::text));
 
--- politica: alertas_stock
-CREATE POLICY web_staff_sel ON public.alertas_stock AS PERMISSIVE FOR SELECT TO authenticated
+-- politica: ajustes_stock
+CREATE POLICY web_staff_sel ON public.ajustes_stock AS PERMISSIVE FOR SELECT TO authenticated
   USING (es_staff());
 
 -- politica: alertas_stock
 CREATE POLICY web_admin_all ON public.alertas_stock AS PERMISSIVE FOR ALL TO authenticated
   USING (tiene_permiso('productos'::text))
   WITH CHECK (tiene_permiso('productos'::text));
+
+-- politica: alertas_stock
+CREATE POLICY web_staff_sel ON public.alertas_stock AS PERMISSIVE FOR SELECT TO authenticated
+  USING (es_staff());
 
 -- politica: alias_producto_proveedor
 CREATE POLICY alias_admin ON public.alias_producto_proveedor AS PERMISSIVE FOR ALL TO authenticated
@@ -1981,10 +1983,6 @@ CREATE POLICY web_admin_all ON public.comprobantes_compra AS PERMISSIVE FOR ALL 
   WITH CHECK (tiene_permiso('compras'::text));
 
 -- politica: configuracion
-CREATE POLICY "configuracion lectura publica" ON public.configuracion AS PERMISSIVE FOR SELECT TO public
-  USING (true);
-
--- politica: configuracion
 CREATE POLICY "configuracion admin escribe" ON public.configuracion AS PERMISSIVE FOR ALL TO authenticated
   USING ((EXISTS ( SELECT 1
    FROM perfiles p
@@ -1992,6 +1990,10 @@ CREATE POLICY "configuracion admin escribe" ON public.configuracion AS PERMISSIV
   WITH CHECK ((EXISTS ( SELECT 1
    FROM perfiles p
   WHERE ((p.id = auth.uid()) AND (p.rol = 'administrador'::text)))));
+
+-- politica: configuracion
+CREATE POLICY "configuracion lectura publica" ON public.configuracion AS PERMISSIVE FOR SELECT TO public
+  USING (true);
 
 -- politica: configuraciones_mapeo
 CREATE POLICY web_admin_all ON public.configuraciones_mapeo AS PERMISSIVE FOR ALL TO authenticated
@@ -2008,15 +2010,25 @@ CREATE POLICY web_admin_all ON public.historial_costos AS PERMISSIVE FOR ALL TO 
   USING (tiene_permiso('productos.costos'::text))
   WITH CHECK (tiene_permiso('productos.costos'::text));
 
--- politica: items_compra
-CREATE POLICY web_admin_all ON public.items_compra AS PERMISSIVE FOR ALL TO authenticated
-  USING (tiene_permiso('compras'::text))
-  WITH CHECK (tiene_permiso('compras'::text));
+-- politica: historial_costos_producto
+CREATE POLICY web_admin_all ON public.historial_costos_producto AS PERMISSIVE FOR ALL TO authenticated
+  USING (tiene_permiso('productos.costos'::text))
+  WITH CHECK (tiene_permiso('productos.costos'::text));
+
+-- politica: historial_precios
+CREATE POLICY web_admin_all ON public.historial_precios AS PERMISSIVE FOR ALL TO authenticated
+  USING (tiene_permiso('productos.costos'::text))
+  WITH CHECK (tiene_permiso('productos.costos'::text));
 
 -- politica: items_compra
 CREATE POLICY items_compra_admin ON public.items_compra AS PERMISSIVE FOR ALL TO authenticated
   USING (es_admin())
   WITH CHECK (es_admin());
+
+-- politica: items_compra
+CREATE POLICY web_admin_all ON public.items_compra AS PERMISSIVE FOR ALL TO authenticated
+  USING (tiene_permiso('compras'::text))
+  WITH CHECK (tiene_permiso('compras'::text));
 
 -- politica: items_venta
 CREATE POLICY web_items_venta_ins ON public.items_venta AS PERMISSIVE FOR INSERT TO authenticated
@@ -2038,13 +2050,13 @@ CREATE POLICY web_staff_sel ON public.margenes_categoria AS PERMISSIVE FOR SELEC
   USING (es_staff());
 
 -- politica: medios_pago
-CREATE POLICY web_medios_sel ON public.medios_pago AS PERMISSIVE FOR SELECT TO authenticated
-  USING (true);
-
--- politica: medios_pago
 CREATE POLICY web_admin_all ON public.medios_pago AS PERMISSIVE FOR ALL TO authenticated
   USING (es_admin())
   WITH CHECK (es_admin());
+
+-- politica: medios_pago
+CREATE POLICY web_medios_sel ON public.medios_pago AS PERMISSIVE FOR SELECT TO authenticated
+  USING (true);
 
 -- politica: movimientos_cuenta_proveedor
 CREATE POLICY web_admin_all ON public.movimientos_cuenta_proveedor AS PERMISSIVE FOR ALL TO authenticated
@@ -2052,22 +2064,22 @@ CREATE POLICY web_admin_all ON public.movimientos_cuenta_proveedor AS PERMISSIVE
   WITH CHECK (tiene_permiso('proveedores'::text));
 
 -- politica: movimientos_stock
-CREATE POLICY web_staff_sel ON public.movimientos_stock AS PERMISSIVE FOR SELECT TO authenticated
-  USING (es_staff());
-
--- politica: movimientos_stock
 CREATE POLICY web_admin_all ON public.movimientos_stock AS PERMISSIVE FOR ALL TO authenticated
   USING ((tiene_permiso('productos'::text) OR tiene_permiso('ingreso'::text) OR tiene_permiso('compras'::text)))
   WITH CHECK ((tiene_permiso('productos'::text) OR tiene_permiso('ingreso'::text) OR tiene_permiso('compras'::text)));
 
--- politica: ofertas
-CREATE POLICY web_ofertas_sel ON public.ofertas AS PERMISSIVE FOR SELECT TO anon, authenticated
-  USING (((activa AND (desde <= now()) AND ((hasta IS NULL) OR (hasta > now()))) OR es_staff()));
+-- politica: movimientos_stock
+CREATE POLICY web_staff_sel ON public.movimientos_stock AS PERMISSIVE FOR SELECT TO authenticated
+  USING (es_staff());
 
 -- politica: ofertas
 CREATE POLICY web_admin_all ON public.ofertas AS PERMISSIVE FOR ALL TO authenticated
   USING (tiene_permiso('ofertas'::text))
   WITH CHECK (tiene_permiso('ofertas'::text));
+
+-- politica: ofertas
+CREATE POLICY web_ofertas_sel ON public.ofertas AS PERMISSIVE FOR SELECT TO anon, authenticated
+  USING (((activa AND (desde <= now()) AND ((hasta IS NULL) OR (hasta > now()))) OR es_staff()));
 
 -- politica: pagos
 CREATE POLICY web_pagos_ins ON public.pagos AS PERMISSIVE FOR INSERT TO authenticated
@@ -2083,13 +2095,13 @@ CREATE POLICY web_admin_all ON public.pagos_proveedor AS PERMISSIVE FOR ALL TO a
   WITH CHECK (tiene_permiso('proveedores'::text));
 
 -- politica: perfiles
+CREATE POLICY web_perfiles_sel ON public.perfiles AS PERMISSIVE FOR SELECT TO authenticated
+  USING (((id = auth.uid()) OR es_staff()));
+
+-- politica: perfiles
 CREATE POLICY web_perfiles_upd ON public.perfiles AS PERMISSIVE FOR UPDATE TO authenticated
   USING (((id = auth.uid()) OR es_admin()))
   WITH CHECK ((es_admin() OR (rol = rol_actual())));
-
--- politica: perfiles
-CREATE POLICY web_perfiles_sel ON public.perfiles AS PERMISSIVE FOR SELECT TO authenticated
-  USING (((id = auth.uid()) OR es_staff()));
 
 -- politica: precios
 CREATE POLICY precios_admin ON public.precios AS PERMISSIVE FOR ALL TO authenticated
@@ -2107,8 +2119,8 @@ CREATE POLICY productos_admin ON public.productos AS PERMISSIVE FOR ALL TO authe
   WITH CHECK (es_admin());
 
 -- politica: productos
-CREATE POLICY web_staff_sel ON public.productos AS PERMISSIVE FOR SELECT TO authenticated
-  USING (es_staff());
+CREATE POLICY productos_cliente ON public.productos AS PERMISSIVE FOR SELECT TO authenticated
+  USING ((((estado)::text = 'ACTIVO'::text) AND visible_web));
 
 -- politica: productos
 CREATE POLICY web_admin_all ON public.productos AS PERMISSIVE FOR ALL TO authenticated
@@ -2116,8 +2128,8 @@ CREATE POLICY web_admin_all ON public.productos AS PERMISSIVE FOR ALL TO authent
   WITH CHECK (tiene_permiso('productos'::text));
 
 -- politica: productos
-CREATE POLICY productos_cliente ON public.productos AS PERMISSIVE FOR SELECT TO authenticated
-  USING ((((estado)::text = 'ACTIVO'::text) AND visible_web));
+CREATE POLICY web_staff_sel ON public.productos AS PERMISSIVE FOR SELECT TO authenticated
+  USING (es_staff());
 
 -- politica: propuestas_compra
 CREATE POLICY web_admin_all ON public.propuestas_compra AS PERMISSIVE FOR ALL TO authenticated
@@ -2130,14 +2142,14 @@ CREATE POLICY propuestas_admin ON public.propuestas_mapeo AS PERMISSIVE FOR ALL 
   WITH CHECK (es_admin());
 
 -- politica: proveedores
-CREATE POLICY web_admin_all ON public.proveedores AS PERMISSIVE FOR ALL TO authenticated
-  USING (tiene_permiso('proveedores'::text))
-  WITH CHECK (tiene_permiso('proveedores'::text));
-
--- politica: proveedores
 CREATE POLICY proveedores_admin ON public.proveedores AS PERMISSIVE FOR ALL TO authenticated
   USING (es_admin())
   WITH CHECK (es_admin());
+
+-- politica: proveedores
+CREATE POLICY web_admin_all ON public.proveedores AS PERMISSIVE FOR ALL TO authenticated
+  USING (tiene_permiso('proveedores'::text))
+  WITH CHECK (tiene_permiso('proveedores'::text));
 
 -- politica: tmp_ocr
 CREATE POLICY tmp_ocr_admin ON public.tmp_ocr AS PERMISSIVE FOR ALL TO authenticated
@@ -2150,14 +2162,14 @@ CREATE POLICY web_admin_all ON public.usuarios_autorizados AS PERMISSIVE FOR ALL
   WITH CHECK (es_admin());
 
 -- politica: ventas
+CREATE POLICY web_ventas_ins ON public.ventas AS PERMISSIVE FOR INSERT TO authenticated
+  WITH CHECK (es_staff());
+
+-- politica: ventas
 CREATE POLICY web_ventas_sel ON public.ventas AS PERMISSIVE FOR SELECT TO authenticated
   USING ((es_staff() OR (EXISTS ( SELECT 1
    FROM clientes c
   WHERE ((c.id_cliente = ventas.id_cliente) AND (c.user_id = auth.uid()))))));
-
--- politica: ventas
-CREATE POLICY web_ventas_ins ON public.ventas AS PERMISSIVE FOR INSERT TO authenticated
-  WITH CHECK (es_staff());
 
 -- politica: ventas
 CREATE POLICY web_ventas_upd ON public.ventas AS PERMISSIVE FOR UPDATE TO authenticated
