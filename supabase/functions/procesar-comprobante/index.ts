@@ -53,7 +53,7 @@ async function extraerConClaude(base64Data: string, mimeType: string): Promise<a
       "X-Title": "DTup Comprobantes",
     },
     body: JSON.stringify({
-      model: "anthropic/claude-3.5-sonnet-20241022",
+      model: "anthropic/claude-haiku-4-5",
       max_tokens: 2000,
       messages: [
         {
