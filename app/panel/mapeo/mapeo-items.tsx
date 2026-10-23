@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState, useRef, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 
 export type ItemSinVincular = {
   id_item: number;
@@ -357,9 +358,10 @@ export default function MapeoItems({
   productos: Producto[];
   acciones: string[];
 }) {
+  const searchParams = useSearchParams();
   const [items, setItems] = useState(itemsInit);
   const [itemsParaCrear, setItemsParaCrear] = useState(itemsParaCrearInit);
-  const [filtroProv, setFiltroProv] = useState("todos");
+  const [filtroProv, setFiltroProv] = useState(searchParams.get("proveedor") ?? "todos");
   const [tab, setTab] = useState<Tab>("pendientes");
 
   const proveedores = useMemo(() => {

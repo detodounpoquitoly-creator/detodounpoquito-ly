@@ -28,17 +28,18 @@ interface CuentaResponse {
 
 const esActivo = (estado: string | null | undefined) => (estado ?? "").toLowerCase() === "activo";
 
-const moneda = (n: number) =>
-  new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(n);
+const money = (n: number) =>
+  n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 
-// "2026-10-15" -> "15/10/2026" (sin pasar por Date para evitar corrimientos de zona horaria)
 const fechaCorta = (f: string) => {
   const [y, m, d] = (f || "").slice(0, 10).split("-");
-  return y && m && d ? `${d}/${m}/${y}` : "-";
+  return y && m && d ? `${d}/${m}/${y}` : "—";
 };
 
 const inputCls =
-  "w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500";
+  "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
+const btn = "rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-hover disabled:opacity-50";
+const btnPrimary = "rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50";
 
 export default function ProveedoresPage() {
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
@@ -46,26 +47,17 @@ export default function ProveedoresPage() {
   const [error, setError] = useState<string | null>(null);
   const [filtros, setFiltros] = useState({ nombre: "", estado: "todos" });
 
-  // Nuevo proveedor
   const [showCrear, setShowCrear] = useState(false);
   const [crearForm, setCrearForm] = useState({ razon_social: "", cuit: "", email: "", telefono: "" });
   const [crearLoading, setCrearLoading] = useState(false);
   const [crearError, setCrearError] = useState<string | null>(null);
 
-  // Editar
   const [showEditar, setShowEditar] = useState(false);
   const [editarOriginal, setEditarOriginal] = useState<Proveedor | null>(null);
-  const [editarForm, setEditarForm] = useState({
-    razon_social: "",
-    cuit: "",
-    telefono: "",
-    email: "",
-    activo: true,
-  });
+  const [editarForm, setEditarForm] = useState({ razon_social: "", cuit: "", telefono: "", email: "", activo: true });
   const [editarLoading, setEditarLoading] = useState(false);
   const [editarError, setEditarError] = useState<string | null>(null);
 
-  // Cuenta
   const [cuentaProv, setCuentaProv] = useState<Proveedor | null>(null);
   const [cuenta, setCuenta] = useState<CuentaResponse | null>(null);
   const [cuentaLoading, setCuentaLoading] = useState(false);
@@ -119,13 +111,7 @@ export default function ProveedoresPage() {
 
   const abrirEditar = (p: Proveedor) => {
     setEditarOriginal(p);
-    setEditarForm({
-      razon_social: p.razon_social,
-      cuit: p.cuit || "",
-      telefono: p.telefono || "",
-      email: p.email || "",
-      activo: esActivo(p.estado),
-    });
+    setEditarForm({ razon_social: p.razon_social, cuit: p.cuit || "", telefono: p.telefono || "", email: p.email || "", activo: esActivo(p.estado) });
     setEditarError(null);
     setShowEditar(true);
   };
@@ -145,7 +131,6 @@ export default function ProveedoresPage() {
         telefono: editarForm.telefono,
         email: editarForm.email,
       };
-      // Solo se envía el estado si cambió, para no tocar el formato guardado
       if (editarForm.activo !== esActivo(editarOriginal.estado)) {
         body.estado = editarForm.activo ? "activo" : "inactivo";
       }
@@ -189,127 +174,104 @@ export default function ProveedoresPage() {
   }, []);
 
   return (
-    <div className="p-6 bg-white min-h-screen">
-      <h1 className="text-3xl font-bold mb-2 text-gray-900">Gestión de Proveedores</h1>
-      <p className="text-gray-600 mb-6">Cuenta corriente y datos de cada proveedor</p>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold">Proveedores</h1>
+          <p className="text-sm text-muted mt-0.5">Cuenta corriente y datos de cada proveedor</p>
+        </div>
+        <button onClick={() => { setCrearError(null); setShowCrear(true); }} className={btnPrimary}>
+          + Nuevo proveedor
+        </button>
+      </div>
 
-      <div className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Filtrar por nombre</label>
-            <input
-              type="text"
-              value={filtros.nombre}
-              onChange={(e) => setFiltros({ ...filtros, nombre: e.target.value })}
-              onKeyDown={(e) => e.key === "Enter" && cargarProveedores()}
-              placeholder="Razón social..."
-              className={inputCls}
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Estado</label>
-            <select
-              value={filtros.estado}
-              onChange={(e) => setFiltros({ ...filtros, estado: e.target.value })}
-              className={inputCls}
-            >
-              <option value="todos">Todos</option>
-              <option value="activo">Activo</option>
-              <option value="inactivo">Inactivo</option>
-            </select>
-          </div>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={cargarProveedores}
-            disabled={loading}
-            className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 font-medium"
-          >
-            {loading ? "⏳ Filtrando..." : "🔍 Filtrar"}
-          </button>
-          <button
-            onClick={() => {
-              setCrearError(null);
-              setShowCrear(true);
-            }}
-            className="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium"
-          >
-            ➕ Nuevo Proveedor
-          </button>
-        </div>
+      {/* Filtros */}
+      <div className="flex flex-wrap gap-2 items-center">
+        <input
+          type="text"
+          value={filtros.nombre}
+          onChange={(e) => setFiltros({ ...filtros, nombre: e.target.value })}
+          onKeyDown={(e) => e.key === "Enter" && cargarProveedores()}
+          placeholder="Filtrar por nombre…"
+          className={inputCls + " max-w-64"}
+        />
+        <select
+          value={filtros.estado}
+          onChange={(e) => setFiltros({ ...filtros, estado: e.target.value })}
+          className={inputCls + " max-w-40"}
+        >
+          <option value="todos">Todos</option>
+          <option value="activo">Activos</option>
+          <option value="inactivo">Inactivos</option>
+        </select>
+        <button onClick={cargarProveedores} disabled={loading} className={btn}>
+          {loading ? "Filtrando…" : "Filtrar"}
+        </button>
       </div>
 
       {error && (
-        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">❌ {error}</div>
+        <div className="rounded-md border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-600">{error}</div>
       )}
 
-      {proveedores.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm border-collapse">
-            <thead className="bg-gray-100 border-b-2 border-gray-300">
-              <tr>
-                <th className="px-4 py-3 text-left text-gray-700 font-semibold">Proveedor</th>
-                <th className="px-4 py-3 text-right text-gray-700 font-semibold w-48"> </th>
+      {/* Lista */}
+      {proveedores.length > 0 ? (
+        <div className="rounded-lg border border-line overflow-hidden">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-line bg-hover">
+                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide">Proveedor</th>
+                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden sm:table-cell">CUIT</th>
+                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden md:table-cell">Estado</th>
+                <th className="px-4 py-2.5 w-32"></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-line">
               {proveedores.map((p) => (
-                <tr key={p.id_proveedor} className="border-b border-gray-200 hover:bg-gray-50">
-                  <td
-                    className={`px-4 py-3 font-medium ${
-                      esActivo(p.estado) ? "text-gray-900" : "text-gray-400 italic"
-                    }`}
-                  >
-                    {p.razon_social}
+                <tr key={p.id_proveedor} className="hover:bg-hover">
+                  <td className="px-4 py-2.5">
+                    <span className={esActivo(p.estado) ? "font-medium" : "text-muted italic"}>
+                      {p.razon_social}
+                    </span>
                   </td>
-                  <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
-                    <button
-                      onClick={() => abrirCuenta(p)}
-                      className="px-3 py-1 bg-gray-200 text-gray-800 rounded hover:bg-gray-300 text-xs font-medium"
-                    >
-                      📋 Cuenta
-                    </button>
-                    <button
-                      onClick={() => abrirEditar(p)}
-                      className="px-3 py-1 bg-blue-200 text-blue-800 rounded hover:bg-blue-300 text-xs font-medium"
-                    >
-                      ✏️ Editar
-                    </button>
+                  <td className="px-4 py-2.5 text-muted hidden sm:table-cell">{p.cuit ?? "—"}</td>
+                  <td className="px-4 py-2.5 hidden md:table-cell">
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                      esActivo(p.estado)
+                        ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                        : "bg-line text-muted"
+                    }`}>
+                      {esActivo(p.estado) ? "Activo" : "Inactivo"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap">
+                    <button onClick={() => abrirCuenta(p)} className={btn + " text-xs"}>Cuenta</button>
+                    <button onClick={() => abrirEditar(p)} className={btn + " text-xs"}>Editar</button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      )}
+      ) : !loading && !error ? (
+        <div className="rounded-lg border border-line p-8 text-center text-muted text-sm">
+          Sin resultados
+        </div>
+      ) : null}
 
-      {!loading && proveedores.length === 0 && !error && (
-        <div className="text-center py-12 text-gray-500">Sin resultados. Probá ajustar los filtros.</div>
-      )}
-
-      {/* Nuevo proveedor */}
+      {/* Modal: Nuevo proveedor */}
       {showCrear && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
-            <h2 className="text-2xl font-bold mb-4 text-gray-900">Nuevo Proveedor</h2>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="rounded-lg border border-line bg-panel p-6 w-full max-w-md shadow-xl">
+            <h2 className="text-lg font-bold mb-4">Nuevo proveedor</h2>
             {crearError && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-red-700 text-sm">
-                {crearError}
-              </div>
+              <p className="mb-3 rounded-md border border-red-500/30 bg-red-500/5 p-2 text-sm text-red-600">{crearError}</p>
             )}
-            <div className="space-y-4">
-              {(
-                [
-                  ["razon_social", "Nombre", "text"],
-                  ["cuit", "CUIT", "text"],
-                  ["telefono", "Teléfono", "text"],
-                  ["email", "Email", "email"],
-                ] as const
-              ).map(([campo, label, tipo]) => (
+            <div className="space-y-3">
+              {([["razon_social", "Razón social"], ["cuit", "CUIT"], ["telefono", "Teléfono"], ["email", "Email"]] as const).map(([campo, label]) => (
                 <div key={campo}>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+                  <label className="block text-xs font-semibold text-muted mb-1 uppercase tracking-wide">{label}</label>
                   <input
-                    type={tipo}
+                    type={campo === "email" ? "email" : "text"}
                     value={crearForm[campo]}
                     onChange={(e) => setCrearForm({ ...crearForm, [campo]: e.target.value })}
                     className={inputCls}
@@ -317,59 +279,39 @@ export default function ProveedoresPage() {
                 </div>
               ))}
             </div>
-            <div className="flex gap-3 mt-6">
-              <button
-                onClick={() => setShowCrear(false)}
-                className="flex-1 px-4 py-2 bg-gray-300 text-gray-800 rounded hover:bg-gray-400"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={crearProveedor}
-                disabled={crearLoading}
-                className="flex-1 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
-              >
-                {crearLoading ? "⏳ Creando..." : "✅ Crear"}
+            <div className="flex gap-2 mt-5">
+              <button onClick={() => setShowCrear(false)} className={btn + " flex-1"}>Cancelar</button>
+              <button onClick={crearProveedor} disabled={crearLoading} className={btnPrimary + " flex-1"}>
+                {crearLoading ? "Creando…" : "Crear"}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Editar */}
+      {/* Modal: Editar */}
       {showEditar && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
-            <h2 className="text-2xl font-bold mb-4 text-gray-900">Editar Proveedor</h2>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="rounded-lg border border-line bg-panel p-6 w-full max-w-md shadow-xl">
+            <h2 className="text-lg font-bold mb-4">Editar proveedor</h2>
             {editarError && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-red-700 text-sm">
-                {editarError}
-              </div>
+              <p className="mb-3 rounded-md border border-red-500/30 bg-red-500/5 p-2 text-sm text-red-600">{editarError}</p>
             )}
-            <div className="space-y-4">
-              <label className="flex items-center justify-between p-3 rounded-lg border border-gray-200 bg-gray-50 cursor-pointer">
-                <span className="text-sm font-medium text-gray-800">
-                  {editarForm.activo ? "🟢 Proveedor activo" : "🔴 Proveedor inactivo"}
-                </span>
+            <div className="space-y-3">
+              <label className="flex items-center justify-between rounded-md border border-line bg-hover px-3 py-2 cursor-pointer">
+                <span className="text-sm font-medium">{editarForm.activo ? "Activo" : "Inactivo"}</span>
                 <input
                   type="checkbox"
                   checked={editarForm.activo}
                   onChange={(e) => setEditarForm({ ...editarForm, activo: e.target.checked })}
-                  className="size-5"
+                  className="accent-accent size-4"
                 />
               </label>
-              {(
-                [
-                  ["razon_social", "Nombre", "text"],
-                  ["cuit", "CUIT", "text"],
-                  ["telefono", "Teléfono", "text"],
-                  ["email", "Email", "email"],
-                ] as const
-              ).map(([campo, label, tipo]) => (
+              {([["razon_social", "Razón social"], ["cuit", "CUIT"], ["telefono", "Teléfono"], ["email", "Email"]] as const).map(([campo, label]) => (
                 <div key={campo}>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+                  <label className="block text-xs font-semibold text-muted mb-1 uppercase tracking-wide">{label}</label>
                   <input
-                    type={tipo}
+                    type={campo === "email" ? "email" : "text"}
                     value={editarForm[campo]}
                     onChange={(e) => setEditarForm({ ...editarForm, [campo]: e.target.value })}
                     className={inputCls}
@@ -377,87 +319,65 @@ export default function ProveedoresPage() {
                 </div>
               ))}
             </div>
-            <div className="flex gap-3 mt-6">
-              <button
-                onClick={() => setShowEditar(false)}
-                className="flex-1 px-4 py-2 bg-gray-300 text-gray-800 rounded hover:bg-gray-400"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={guardarEdicion}
-                disabled={editarLoading}
-                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-              >
-                {editarLoading ? "⏳ Guardando..." : "💾 Guardar"}
+            <div className="flex gap-2 mt-5">
+              <button onClick={() => setShowEditar(false)} className={btn + " flex-1"}>Cancelar</button>
+              <button onClick={guardarEdicion} disabled={editarLoading} className={btnPrimary + " flex-1"}>
+                {editarLoading ? "Guardando…" : "Guardar"}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Cuenta */}
+      {/* Modal: Cuenta corriente */}
       {cuentaProv && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-5xl max-h-[88vh] flex flex-col">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="rounded-lg border border-line bg-panel p-6 w-full max-w-5xl max-h-[88vh] flex flex-col shadow-xl">
             <div className="flex items-start justify-between gap-4 mb-4">
               <div>
-                <h2 className="text-2xl font-bold text-gray-900">Cuenta · {cuentaProv.razon_social}</h2>
+                <h2 className="text-lg font-bold">Cuenta · {cuentaProv.razon_social}</h2>
                 {cuenta && (
-                  <p className="text-sm text-gray-600 mt-1">
-                    {cuenta.total} comprobantes · Saldo actual:{" "}
-                    <span className={`font-bold ${cuenta.saldo_final > 0 ? "text-red-600" : "text-green-700"}`}>
-                      {moneda(cuenta.saldo_final)}
+                  <p className="text-sm text-muted mt-0.5">
+                    {cuenta.total} comprobantes · Saldo:{" "}
+                    <span className={`font-bold ${cuenta.saldo_final > 0 ? "text-red-600" : "text-green-600 dark:text-green-400"}`}>
+                      {money(cuenta.saldo_final)}
                     </span>
                   </p>
                 )}
               </div>
-              <button
-                onClick={() => setCuentaProv(null)}
-                className="px-4 py-2 bg-gray-300 text-gray-800 rounded hover:bg-gray-400 shrink-0"
-              >
-                Cerrar
-              </button>
+              <button onClick={() => setCuentaProv(null)} className={btn + " shrink-0"}>Cerrar</button>
             </div>
 
-            <div className="overflow-y-auto">
-              {cuentaLoading && <p className="text-gray-600">⏳ Cargando...</p>}
+            <div className="overflow-y-auto flex-1">
+              {cuentaLoading && <p className="text-sm text-muted">Cargando…</p>}
               {cuentaError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded text-red-700 text-sm">
-                  ❌ {cuentaError}
-                </div>
+                <p className="rounded-md border border-red-500/30 bg-red-500/5 p-2 text-sm text-red-600">{cuentaError}</p>
               )}
               {cuenta && cuenta.filas.length === 0 && (
-                <p className="text-gray-500">Este proveedor no tiene comprobantes.</p>
+                <p className="text-sm text-muted">Sin comprobantes para este proveedor.</p>
               )}
               {cuenta && cuenta.filas.length > 0 && (
-                <table className="w-full text-sm border-collapse">
-                  <thead className="bg-gray-100 sticky top-0">
-                    <tr>
-                      <th className="px-3 py-2 text-left text-gray-700 font-semibold">Fecha</th>
-                      <th className="px-3 py-2 text-left text-gray-700 font-semibold">Comprobante</th>
-                      <th className="px-3 py-2 text-right text-gray-700 font-semibold">Debe</th>
-                      <th className="px-3 py-2 text-right text-gray-700 font-semibold">Haber</th>
-                      <th className="px-3 py-2 text-right text-gray-700 font-semibold">Saldo</th>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-line">
+                      <th className="px-3 py-2 text-left text-xs font-semibold text-muted">Fecha</th>
+                      <th className="px-3 py-2 text-left text-xs font-semibold text-muted">Comprobante</th>
+                      <th className="px-3 py-2 text-right text-xs font-semibold text-muted">Debe</th>
+                      <th className="px-3 py-2 text-right text-xs font-semibold text-muted">Haber</th>
+                      <th className="px-3 py-2 text-right text-xs font-semibold text-muted">Saldo</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-line">
                     {[...cuenta.filas].reverse().map((f, i) => (
-                      <tr key={i} className="border-b border-gray-200">
-                        <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{fechaCorta(f.fecha)}</td>
-                        <td className="px-3 py-2 text-gray-900">{f.concepto}</td>
-                        <td className="px-3 py-2 text-right text-gray-900">
-                          {f.debe > 0 ? moneda(f.debe) : ""}
+                      <tr key={i} className="hover:bg-hover">
+                        <td className="px-3 py-2 whitespace-nowrap text-muted">{fechaCorta(f.fecha)}</td>
+                        <td className="px-3 py-2">{f.concepto}</td>
+                        <td className="px-3 py-2 text-right">{f.debe > 0 ? money(f.debe) : ""}</td>
+                        <td className="px-3 py-2 text-right text-green-600 dark:text-green-400">
+                          {f.haber > 0 ? money(f.haber) : ""}
                         </td>
-                        <td className="px-3 py-2 text-right text-green-700">
-                          {f.haber > 0 ? `-${moneda(f.haber)}` : ""}
-                        </td>
-                        <td
-                          className={`px-3 py-2 text-right font-semibold ${
-                            f.saldo > 0 ? "text-red-600" : "text-green-700"
-                          }`}
-                        >
-                          {moneda(f.saldo)}
+                        <td className={`px-3 py-2 text-right font-semibold ${f.saldo > 0 ? "text-red-600" : "text-green-600 dark:text-green-400"}`}>
+                          {money(f.saldo)}
                         </td>
                       </tr>
                     ))}
