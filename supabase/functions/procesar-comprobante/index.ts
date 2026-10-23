@@ -87,7 +87,6 @@ async function extraerConClaude(base64Data: string, mimeType: string): Promise<a
   const d = await r.json();
   const content = d.choices?.[0]?.message?.content ?? "{}";
 
-  // Parse JSON — Claude puede devolver markdown blocks
   const jsonMatch = content.match(/\{[\s\S]*\}/);
   const jsonStr = jsonMatch ? jsonMatch[0] : content;
 
@@ -124,7 +123,7 @@ Deno.serve(async (req) => {
   try {
     x = await extraerConClaude(base64, mimeType || "image/jpeg");
   } catch (e) {
-    console.error("Claude Vision error:", e);
+    console.error("OpenRouter Vision error:", e);
     return json({ estado: "error", error: String(e) }, 502);
   }
 
@@ -136,7 +135,6 @@ Deno.serve(async (req) => {
     fecha_documento: /^\d{4}-\d{2}-\d{2}$/.test(x.fecha ?? "") ? x.fecha : null,
   };
 
-  // Validar fecha: no futuro, no > 1 año atrás
   if (base.fecha_documento) {
     const dias = (Date.now() - Date.parse(base.fecha_documento)) / 864e5;
     if (dias < -2 || dias > 365) x.confianza = 0;
@@ -145,36 +143,24 @@ Deno.serve(async (req) => {
   const cuit = String(x.proveedor?.cuit ?? "").replace(/\D/g, "");
   const confianza = num(x.confianza) ?? 0;
 
-  // Si no es factura o confianza muy baja → revisar
   if (base.tipo_documento !== "factura" || !base.numero_comprobante || !base.fecha_documento ||
       !(x.proveedor?.razon_social || cuit) || confianza < 0.6) {
     await registrarArchivo({ ...base, estado: "revision" });
     return json({ estado: "revision", extraido: x, confianza });
   }
 
-  // Buscar proveedor por CUIT o razón social
   let idProv: number | null = null;
 
-  // 1. Búsqueda exacta por CUIT limpio
   if (cuit) {
     const { data } = await db.from("proveedores").select("id_proveedor, cuit").not("cuit", "is", null);
     idProv = data?.find((p) => String(p.cuit).replace(/\D/g, "") === cuit)?.id_proveedor ?? null;
   }
 
-  // 2. Búsqueda por razón social (case-insensitive, partial match)
   if (!idProv && x.proveedor?.razon_social) {
-    const razonLower = x.proveedor.razon_social.toLowerCase().trim();
-    const { data } = await db.from("proveedores").select("id_proveedor, razon_social");
-    idProv = data?.find((p) => p.razon_social?.toLowerCase().includes(razonLower) || razonLower.includes(p.razon_social?.toLowerCase()))?.[0]?.id_proveedor ?? null;
-  }
-
-  // 3. Si aún no hay proveedor, intentar con LIKE en razon_social
-  if (!idProv && x.proveedor?.razon_social) {
-    const { data } = await db.from("proveedores").select("id_proveedor").ilike("razon_social", `%${x.proveedor.razon_social.split(" ")[0]}%`).limit(1);
+    const { data } = await db.from("proveedores").select("id_proveedor").ilike("razon_social", x.proveedor.razon_social).limit(1);
     idProv = data?.[0]?.id_proveedor ?? null;
   }
 
-  // Crear proveedor si no existe
   if (!idProv) {
     const { data, error } = await db.from("proveedores").insert({
       razon_social: x.proveedor?.razon_social ?? `CUIT ${cuit}`,
@@ -187,7 +173,6 @@ Deno.serve(async (req) => {
 
   const tipo = String(x.tipo_comprobante ?? "OTRO").toUpperCase();
 
-  // Chequear duplicado
   const { data: dup } = await db.from("comprobantes_compra").select("id_comprobante")
     .eq("id_proveedor", idProv).eq("tipo_comprobante", tipo).eq("numero_comprobante", base.numero_comprobante).maybeSingle();
   if (dup) {
@@ -195,7 +180,6 @@ Deno.serve(async (req) => {
     return json({ estado: "duplicado", id_comprobante: dup.id_comprobante });
   }
 
-  // Crear comprobante
   const { data: comp, error: eComp } = await db.from("comprobantes_compra").insert({
     id_proveedor: idProv,
     tipo_comprobante: tipo,
@@ -210,7 +194,6 @@ Deno.serve(async (req) => {
   }).select("id_comprobante").single();
   if (eComp) throw new Error("comprobantes_compra: " + eComp.message);
 
-  // Mapear items con alias
   const { data: alias } = await db.from("alias_producto_proveedor").select("descripcion_original, id_producto").eq("id_proveedor", idProv);
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
   const items = (x.items ?? []).filter((i: any) => i?.descripcion).map((i: any) => {
@@ -233,27 +216,6 @@ Deno.serve(async (req) => {
     if (error) throw new Error("items_compra: " + error.message);
   }
 
-  // Capturar costos históricos para items con id_producto
-  const costosHistoricos = items
-    .filter((i: any) => i.id_producto && i.precio_unitario && i.precio_unitario > 0)
-    .map((i: any) => ({
-      id_producto: i.id_producto,
-      id_proveedor: idProv,
-      precio_unitario: i.precio_unitario,
-      fecha_documento: base.fecha_documento,
-      tipo_fuente: "comprobante",
-      numero_documento: base.numero_comprobante,
-      cantidad_unitaria: i.cantidad,
-    }));
-
-  if (costosHistoricos.length) {
-    const { error } = await db.from("historial_costos_producto").insert(costosHistoricos).on("CONFLICT", {
-      ignoreDuplicates: true,
-    });
-    if (error) console.warn("historial_costos_producto warning:", error.message);
-  }
-
-  // Validar cuadre: suma items vs subtotal (tolerancia 3%)
   const suma = items.reduce((t: number, i: any) => t + (i.importe_total || 0), 0);
   const sub = num(x.subtotal) ?? 0;
   const cuadra = sub > 0 && Math.abs(suma - sub) / sub <= 0.03;
@@ -267,9 +229,8 @@ Deno.serve(async (req) => {
     id_comprobante: comp.id_comprobante,
     id_proveedor: idProv,
     items: items.length,
-    costos_registrados: costosHistoricos.length,
     cuadra,
     sin_coincidencia: items.filter((i: any) => !i.id_producto).length,
-    modelo: "claude-vision",
+    modelo: "openrouter-haiku-4-5",
   });
 });
