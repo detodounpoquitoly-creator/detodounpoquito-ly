@@ -13,6 +13,7 @@ export type ItemSinVincular = {
   fecha_comprobante: string;
   razon_social: string;
   id_proveedor: number;
+  repeticiones?: number; // cuántos ítems comparte esta descripción+proveedor
 };
 
 export type Producto = {
@@ -195,7 +196,14 @@ function FilaItem({
       {/* Cabecera del ítem */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="font-semibold text-sm">{item.descripcion_original}</p>
+          <div className="flex items-center gap-2">
+            <p className="font-semibold text-sm">{item.descripcion_original}</p>
+            {(item.repeticiones ?? 1) > 1 && (
+              <span className="rounded-full bg-accent/10 text-accent px-2 py-0.5 text-xs font-semibold">
+                ×{item.repeticiones} comprobantes
+              </span>
+            )}
+          </div>
           <p className="text-xs text-muted mt-0.5">
             {item.razon_social}
             {item.codigo_proveedor ? ` · Cód: ${item.codigo_proveedor}` : ""}

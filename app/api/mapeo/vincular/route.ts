@@ -39,34 +39,43 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, accion: "CREAR_NUEVO" });
   }
 
-  // Vincular producto
+  // Obtener proveedor del comprobante (necesario para alias y propagación)
+  const { data: comp } = await sb
+    .from("comprobantes_compra")
+    .select("id_proveedor")
+    .eq("id_comprobante", item.id_comprobante)
+    .single();
+
+  // Vincular el ítem individual
   const { error: errUpdate } = await sb
     .from("items_compra")
     .update({ id_producto, estado_coincidencia: "MANUAL" })
     .eq("id_item", id_item);
   if (errUpdate) return NextResponse.json({ error: errUpdate.message }, { status: 500 });
 
-  // Guardar alias si se pidió
-  if (guardar_alias && item.descripcion_original) {
-    const { data: comp } = await sb
-      .from("comprobantes_compra")
-      .select("id_proveedor")
-      .eq("id_comprobante", item.id_comprobante)
-      .single();
+  let propagados = 0;
 
-    if (comp?.id_proveedor) {
-      // Upsert: si ya existe el mismo alias para el mismo proveedor, actualizar
-      await sb.from("alias_producto_proveedor").upsert(
-        {
-          id_proveedor: comp.id_proveedor,
-          descripcion_original: item.descripcion_original,
-          id_producto,
-          usuario_responsable: user.email,
-        },
-        { onConflict: "id_proveedor,descripcion_original" }
-      );
-    }
+  if (guardar_alias && item.descripcion_original && comp?.id_proveedor) {
+    // Upsert alias
+    await sb.from("alias_producto_proveedor").upsert(
+      {
+        id_proveedor: comp.id_proveedor,
+        descripcion_original: item.descripcion_original,
+        id_producto,
+        usuario_responsable: user.email,
+      },
+      { onConflict: "id_proveedor,descripcion_original" }
+    );
+
+    // Propagar a todos los ítems duplicados sin vincular del mismo proveedor+descripción
+    const { data: propagacion } = await sb.rpc("vincular_duplicados", {
+      p_id_proveedor: comp.id_proveedor,
+      p_descripcion: item.descripcion_original,
+      p_id_producto: id_producto,
+      p_excluir_item: id_item,
+    });
+    propagados = propagacion ?? 0;
   }
 
-  return NextResponse.json({ ok: true, accion: "MANUAL" });
+  return NextResponse.json({ ok: true, accion: "MANUAL", propagados });
 }

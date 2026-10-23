@@ -41,9 +41,10 @@ export default async function MapeoPage() {
   const acciones = (accionesDb ?? []).map((a: { nombre: string }) => a.nombre);
 
   const [{ data: items }, { data: itemsParaCrear }, { data: productos }] = await Promise.all([
-    // Items sin vincular que necesitan acción (SIN_COINCIDENCIA)
+    // Items sin vincular (excluir CREAR_NUEVO, IGNORAR y DESCARTADO)
     sb.from("items_compra").select(ITEM_SELECT)
-      .eq("estado_coincidencia", "SIN_COINCIDENCIA")
+      .is("id_producto", null)
+      .not("estado_coincidencia", "in", '("CREAR_NUEVO","IGNORAR","DESCARTADO")')
       .order("id_item"),
     // Items marcados para crear producto nuevo
     sb.from("items_compra").select(ITEM_SELECT)
@@ -55,7 +56,20 @@ export default async function MapeoPage() {
       .eq("estado", "ACTIVO").order("nombre"),
   ]);
 
-  const itemsNorm = (items ?? []).map(normItem);
+  // Deduplicar: un ítem representante por descripción+proveedor, con cuenta de repeticiones
+  const rawItems = (items ?? []).map(normItem);
+  const mapaDedup = new Map<string, typeof rawItems[0]>();
+  const conteoDedup = new Map<string, number>();
+  for (const item of rawItems) {
+    const clave = `${item.id_proveedor}__${item.descripcion_original}`;
+    conteoDedup.set(clave, (conteoDedup.get(clave) ?? 0) + 1);
+    if (!mapaDedup.has(clave)) mapaDedup.set(clave, item);
+  }
+  const itemsNorm = Array.from(mapaDedup.values()).map((item) => ({
+    ...item,
+    repeticiones: conteoDedup.get(`${item.id_proveedor}__${item.descripcion_original}`) ?? 1,
+  }));
+
   const itemsParaCrearNorm = (itemsParaCrear ?? []).map(normItem);
 
   return (
