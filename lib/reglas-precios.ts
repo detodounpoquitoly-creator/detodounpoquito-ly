@@ -65,3 +65,7 @@ export function precioARevisar(margenes: MargenCategoria[], p: ProductoPrecio) {
   const s = precioSugerido(margenes, p);
   return s != null && p.precio_publico < s * (1 - TOLERANCIA_SUGERIDO);
 }
+
+// Costo vs lista: los costos salen de comprobantes, listas y carga manual; cualquier diferencia con el último
+// precio de lista guardado (historial_costos_producto, tipo_fuente 'lista') se avisa para controlarla.
+export const difiereDeLista = (costo: number, lista: number | null | undefined) => lista != null && lista > 0 && costo > 0 && Math.abs(costo - lista) >= 0.5;

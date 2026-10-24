@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
-import { costoConDescuento, costoConImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, PCT_REVENTA } from "@/lib/reglas-precios";
+import { costoConDescuento, costoConImpuestos, difiereDeLista, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, PCT_REVENTA } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
 import { traerTodo } from "@/lib/supabase/todo";
 
@@ -46,11 +46,12 @@ const vacio: Form = {
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
 
-export type Filtro = "todos" | "revisar" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
+export type Filtro = "todos" | "revisar" | "lista" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
 const POR_PAGINA = 50;
 const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
   { k: "todos", t: "Todos", f: () => true },
-  { k: "revisar", t: "Precio a revisar", f: () => false }, // con los márgenes (precioARevisar en lib/reglas-precios.ts)
+  { k: "revisar", t: "Precio a revisar", f: () => false },
+  { k: "lista", t: "Costo ≠ lista", f: () => false }, // con el último precio de lista (historial_costos_producto) // con los márgenes (precioARevisar en lib/reglas-precios.ts)
   { k: "stockbajo", t: "Stock bajo", f: (i) => i.estado === "ACTIVO" && i.stock_actual <= i.stock_minimo },
   { k: "negativo", t: "Stock negativo", f: (i) => i.stock_actual < 0 },
   { k: "referencia", t: "Precio de referencia", f: (i) => !!i.precio_referencia },
@@ -79,6 +80,8 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const [msg, setMsg] = useState("");
   const [acc, setAcc] = useState<{ rol: string; permisos: string[] } | null>(null);
   const [margenes, setMargenes] = useState<{ categoria: string; presentacion: string; margen: number }[]>([]);
+  // Último precio de lista por producto (historial_costos_producto, tipo_fuente 'lista').
+  const [listas, setListas] = useState<Map<number, { precio: number; fecha: string }>>(new Map());
   const [yo, setYo] = useState("");
   // Sello de "última modificación": se agrega a cada cambio de producto hecho desde el panel.
   const sello = () => ({ fecha_actualizacion: new Date().toISOString(), usuario_actualizacion: yo || null });
@@ -122,6 +125,9 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   useEffect(() => {
     if (!acc) return;
     cargar();
+    if (can("productos.costos")) traerTodo<{ id_producto: number; precio_unitario: number; fecha_documento: string }>((a, b) => sb.from("historial_costos_producto")
+      .select("id_producto,precio_unitario,fecha_documento").eq("tipo_fuente", "lista").order("fecha_documento", { ascending: false }).order("id_historial", { ascending: false }).range(a, b))
+      .then((r) => { const m = new Map<number, { precio: number; fecha: string }>(); for (const x of r.data ?? []) if (!m.has(x.id_producto)) m.set(x.id_producto, { precio: Number(x.precio_unitario), fecha: x.fecha_documento }); setListas(m); });
     if (can("productos.costos")) sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []).map((m: any) => ({ ...m, margen: Number(m.margen) }))));
   }, [acc]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -130,7 +136,8 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   // Precio a revisar: por debajo del costo con impuestos o más de 5% abajo del sugerido (p. ej. tras subir el costo).
   const aRevisar = (i: Form) => precioARevisar(margenes, i);
   const filtros = useMemo(() => FILTROS.map((x) => (x.k === "duplicados" ? { ...x, f: (i: Form) => duplicados.has(i.id_producto!) }
-    : x.k === "revisar" ? { ...x, f: (i: Form) => precioARevisar(margenes, i) } : x)), [duplicados, margenes]);
+    : x.k === "revisar" ? { ...x, f: (i: Form) => precioARevisar(margenes, i) }
+    : x.k === "lista" ? { ...x, f: (i: Form) => difiereDeLista(i.costo_unitario, listas.get(i.id_producto!)?.precio) } : x)), [duplicados, margenes, listas]);
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = filtros.find((x) => x.k === filtro)!.f;
@@ -322,7 +329,7 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {filtros.filter((x) => (!["sincosto", "revisar"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
+        {filtros.filter((x) => (!["sincosto", "revisar", "lista"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
           <button key={x.k} onClick={() => { setFiltro(x.k); setPagina(0); setSel(new Set()); }}
             className={`rounded-full border px-3 py-1 text-sm ${filtro === x.k ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
             {x.t} ({cuenta[x.k] ?? 0})
@@ -365,7 +372,13 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
               <tr key={p.id_producto} className="border-t border-line">
                 <td className="p-2"><input type="checkbox" aria-label="Seleccionar" checked={sel.has(p.id_producto!)} onChange={() => alternarSel(p.id_producto!)} /></td>
                 <td className="p-2">{p.codigo_interno}</td>
-                <td className="p-2">{p.nombre}{p.es_fraccion ? ` (${p.tipo_fraccion || "fracción"})` : ""}</td>
+                <td className="p-2">{p.nombre}{p.es_fraccion ? ` (${p.tipo_fraccion || "fracción"})` : ""}
+                  {can("productos.costos") && difiereDeLista(p.costo_unitario, listas.get(p.id_producto!)?.precio) && (
+                    <span className="block text-xs text-amber-600">
+                      costo ${p.costo_unitario.toLocaleString("es-AR")} · lista ${listas.get(p.id_producto!)!.precio.toLocaleString("es-AR")} ({new Date(listas.get(p.id_producto!)!.fecha + "T00:00").toLocaleDateString("es-AR")})
+                    </span>
+                  )}
+                </td>
                 <td className="p-2">{p.categoria}</td>
                 <td className={"p-2 text-right " + (p.stock_actual < 0 ? "font-semibold text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : "")}>{p.stock_actual}{p.stock_actual < 0 && " ⚠ revisar"}</td>
                 <td className="p-2 text-right">{p.precio_publico > 0 ? "$" + p.precio_publico.toLocaleString("es-AR") : <span className="text-accent">Sin precio</span>}

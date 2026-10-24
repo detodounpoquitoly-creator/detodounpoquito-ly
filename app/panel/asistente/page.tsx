@@ -2,7 +2,17 @@ import Link from "next/link";
 import { usuarioActual } from "@/lib/supabase/server";
 import { puede } from "@/lib/permisos";
 import { traerTodo } from "@/lib/supabase/todo";
-import { precioARevisar, type MargenCategoria } from "@/lib/reglas-precios";
+import { difiereDeLista, precioARevisar, type MargenCategoria } from "@/lib/reglas-precios";
+
+// Productos cuyo costo actual difiere del último precio de lista guardado.
+async function contarCostoDistintoDeLista(sb: Awaited<ReturnType<typeof usuarioActual>>["sb"]) {
+  const [h, pr] = await Promise.all([
+    traerTodo((a, b) => sb.from("historial_costos_producto").select("id_historial,id_producto,precio_unitario,fecha_documento").eq("tipo_fuente", "lista").order("fecha_documento", { ascending: false }).order("id_historial", { ascending: false }).range(a, b)),
+    traerTodo((a, b) => sb.from("precios").select("id_producto,costo_unitario").order("id_producto").range(a, b)),
+  ]);
+  const lista = new Map<number, number>(); for (const x of h.data ?? []) if (!lista.has(x.id_producto)) lista.set(x.id_producto, Number(x.precio_unitario));
+  return (pr.data ?? []).filter((x) => difiereDeLista(Number(x.costo_unitario), lista.get(x.id_producto))).length;
+}
 
 // Productos con precio por debajo del costo con impuestos o del sugerido (lib/reglas-precios.ts).
 async function contarPrecioARevisar(sb: Awaited<ReturnType<typeof usuarioActual>>["sb"]) {
@@ -30,7 +40,7 @@ export default async function Asistente() {
   const none = Promise.resolve({ count: 0 });
   const cnt = (q: PromiseLike<{ count: number | null }>) => q.then((r) => r.count ?? 0);
   const verCostos = admin || permisos.includes("productos.costos");
-  const [pedidos, propuestas, inactivos, sinCosto, ofertasVencidas, bajoStock, negativos, aRevisar] = await Promise.all([
+  const [pedidos, propuestas, inactivos, sinCosto, ofertasVencidas, bajoStock, negativos, aRevisar, distintoLista] = await Promise.all([
     cnt(!ok("pedidos") ? none : sb.from("ventas").select("*", { count: "exact", head: true }).eq("canal", "WEB").eq("estado", "PENDIENTE")),
     cnt(!ok("propuestas") ? none : sb.from("propuestas_compra").select("*", { count: "exact", head: true }).eq("estado", "PENDIENTE")),
     cnt(!ok("productos") ? none : sb.from("productos").select("*", { count: "exact", head: true }).eq("estado", "INACTIVO")),
@@ -40,9 +50,11 @@ export default async function Asistente() {
       .then((r) => (r.data ?? []).filter((p) => Number(p.stock_actual) <= Number(p.stock_minimo))),
     cnt(!ok("stock") ? none : sb.from("productos").select("*", { count: "exact", head: true }).lt("stock_actual", 0)),
     verCostos ? contarPrecioARevisar(sb) : Promise.resolve(0),
+    verCostos ? contarCostoDistintoDeLista(sb) : Promise.resolve(0),
   ]);
   const tareas = [
     { n: aRevisar, t: "productos con el precio por debajo del costo o del sugerido (subió el costo): revisar precio", href: "/panel/productos?filtro=revisar" },
+    { n: distintoLista, t: "productos con costo distinto al de la última lista del proveedor: controlar", href: "/panel/productos?filtro=lista" },
     { n: pedidos, t: "pedidos web pendientes de pago o gestión", href: "/panel/pedidos" },
     { n: bajoStock.length, t: "productos en o bajo el stock mínimo", href: "/panel/productos?filtro=stockbajo" },
     { n: negativos, t: "productos con stock negativo (se vendió sin stock: revisar o ingresar mercadería)", href: "/panel/productos?filtro=negativo" },
