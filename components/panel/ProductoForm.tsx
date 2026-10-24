@@ -2,15 +2,17 @@
 // Alta de productos única del panel: la usan la página de alta (/panel/productos/nuevo, también desde el mapeo de
 // comprobantes) y la vista de productos y stock (/panel/productos, en un modal).
 // Progressive disclosure según la vista:
-// - "stock": lo esencial a la vista (nombre, categoría, stock inicial, costo, precio); impuestos, reventa,
-//   descuento y publicación quedan plegados en "Más opciones".
-// - "gestion": todo desplegado, código editable e imagen; cada bloque respeta los permisos del usuario.
-// Precios con lib/reglas-precios.ts (fórmula de la planilla Prod). Guarda por /api/stock/nuevo.
+// - "stock": lo esencial a la vista (nombre, categoría, stock inicial, costos y precios); publicación, stock mínimo
+//   y descripción quedan plegados en "Más opciones".
+// - "gestion": todo desplegado y código editable; cada bloque respeta los permisos del usuario.
+// Costos y precios: se completa el costo neto (sin IVA) o el costo con impuestos y el otro se calcula solo; IVA,
+// percepción, retención y descuento recalculan el costo con impuestos, y cada cambio recalcula precio público y
+// reventa con el margen de la categoría (lib/reglas-precios.ts, fórmula de la planilla Prod). Guarda por /api/stock/nuevo.
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import {
-  costoConDescuento, costoConImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa,
+  costoConDescuento, costoConImpuestos, costoSinImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa,
   precioPublico as calcPublico, precioReventa as calcReventa, type MargenCategoria,
 } from "@/lib/reglas-precios";
 
@@ -45,6 +47,23 @@ const btnSecundario = "rounded-md border border-line px-5 py-2 text-sm font-semi
 
 const generarCodigo = () => Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join("");
 const margenTexto = (precio: number, costo: number, b: Base) => (costo > 0 && precio > 0 ? margenDe(precio, costoConImpuestos(costo, b)).toFixed(1) + "%" : "—");
+
+// Campos de costos y precios del formulario (texto, como los inputs).
+type Costos = {
+  categoria: string; costoNeto: string; costoImp: string; descuento: string;
+  tieneIva: boolean; percepcion: string; retencion: string; precioPublico: string; precioReventa: string;
+};
+const impuestosDe = (x: Costos): Base => ({ tiene_iva: x.tieneIva, percepcion_pct: Number(x.percepcion) || 0, retencion_pct: Number(x.retencion) || 0 });
+// Costo que se guarda: el neto con el descuento del proveedor aplicado.
+const costoEfectivo = (x: Costos) => costoConDescuento(Number(x.costoNeto) || 0, Number(x.descuento) || 0);
+// Precio público y reventa con el margen de la categoría sobre el costo con impuestos (sin categoría o costo, no toca).
+function conPrecios<T extends Costos>(x: T, margenes: MargenCategoria[]): T {
+  const c = costoEfectivo(x);
+  const m = x.categoria ? margenSugerido(margenes, { categoria: x.categoria, es_fraccion: false, tipo_fraccion: null }) : null;
+  if (!(c > 0) || m == null) return x;
+  const pub = calcPublico(costoConImpuestos(c, impuestosDe(x)), m);
+  return { ...x, precioPublico: String(pub), precioReventa: String(calcReventa(pub, pctReventa(x.categoria))) };
+}
 
 // Bloque plegable: abierto de entrada en gestión, cerrado en stock.
 function Plegable({ titulo, abierto, children }: { titulo: string; abierto: boolean; children: ReactNode }) {
@@ -137,18 +156,23 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
     codigo: generarCodigo(), nombre: nombreInicial, marca: marcaInicial, categoria: "", descripcion: "", imagen: "",
     fraccionado: false, tipoFraccion: TIPO_FRACCION[1] as string, presentacion: "",
     stockInicial: "0", stockMinimo: "0", estado: "ACTIVO", visibleWeb: false,
-    costo: costoInicial ? String(costoInicial) : "", lista: "", descuento: "",
+    costoNeto: costoInicial ? String(costoInicial) : "",
+    costoImp: costoInicial ? String(costoConImpuestos(costoInicial, { tiene_iva: true })) : "", descuento: "0",
     tieneIva: true, percepcion: "0", retencion: "0", precioPublico: "", precioReventa: "",
   }));
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((x) => ({ ...x, [k]: v }));
 
-  const base: Base = { tiene_iva: d.tieneIva, percepcion_pct: Number(d.percepcion) || 0, retencion_pct: Number(d.retencion) || 0 };
-  const costo = Number(d.costo) || 0;
+  const base = impuestosDe(d);
+  const costo = costoEfectivo(d);
   const [margenes, setMargenes] = useState<MargenCategoria[]>([]);
   useEffect(() => {
     if (!verCostos) return;
     supabaseBrowser().from("margenes_categoria").select("categoria,presentacion,margen")
-      .then((r) => setMargenes((r.data ?? []).map((m) => ({ ...m, margen: Number(m.margen) }))));
+      .then((r) => {
+        const m = (r.data ?? []).map((x) => ({ ...x, margen: Number(x.margen) }));
+        setMargenes(m);
+        setD((x) => (x.precioPublico ? x : conPrecios(x, m))); // costo inicial (desde el mapeo): precio sugerido
+      });
   }, [verCostos]);
 
   const [error, setError] = useState("");
@@ -156,17 +180,23 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const [creado, setCreado] = useState<ProductoCreado | null>(null);
   const [fracciones, setFracciones] = useState<Fraccion[]>([]);
 
-  const cambiarDescuento = (lista: string, descuento: string) =>
-    setD((x) => ({ ...x, lista, descuento, costo: Number(lista) > 0 ? String(costoConDescuento(Number(lista), Number(descuento) || 0)) : x.costo }));
-
-  // Precio público y reventa con el margen de la categoría sobre el costo con impuestos.
-  function calcularPrecio() {
-    const m = margenSugerido(margenes, { categoria: d.categoria, es_fraccion: false, tipo_fraccion: null });
-    if (m == null) return setError(`No hay margen cargado para ${d.categoria}`);
-    const pub = calcPublico(costoConImpuestos(costo, base), m);
-    setD((x) => ({ ...x, precioPublico: String(pub), precioReventa: String(calcReventa(pub, pctReventa(x.categoria))) }));
-    setError("");
+  // Costo neto ↔ costo con impuestos: el que se edita calcula el otro. IVA, percepción, retención y descuento
+  // recalculan el costo con impuestos desde el neto. Cada cambio (y la categoría) recalcula público y reventa.
+  type CampoCosto = "costoNeto" | "costoImp" | "descuento" | "percepcion" | "retencion" | "tieneIva" | "categoria";
+  function cambiarCosto<K extends CampoCosto>(campo: K, valor: (typeof d)[K]) {
+    setD((x) => {
+      const y = { ...x, [campo]: valor };
+      if (campo === "costoImp") {
+        const imp = Number(valor) || 0, desc = Number(y.descuento) || 0;
+        y.costoNeto = imp > 0 && desc < 100 ? String(Math.round(costoSinImpuestos(imp, impuestosDe(y)) / (1 - desc / 100) * 100) / 100) : "";
+      } else if (campo !== "categoria") {
+        const c = costoEfectivo(y);
+        y.costoImp = c > 0 ? String(costoConImpuestos(c, impuestosDe(y))) : "";
+      }
+      return conPrecios(y, margenes);
+    });
   }
+  const margenCategoria = d.categoria ? margenSugerido(margenes, { categoria: d.categoria, es_fraccion: false, tipo_fraccion: null }) : null;
 
   function salir(id?: number) {
     if (id != null && onListo) return onListo(id);
@@ -178,7 +208,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   async function guardar() {
     const falta = !d.nombre.trim() ? "El nombre es requerido" : !d.categoria ? "Elegí la categoría"
       : gestion && !d.codigo.trim() ? "Falta el código interno"
-      : verCostos && !(costo > 0) ? "El costo debe ser mayor a 0"
+      : verCostos && !(costo > 0) ? "Cargá el costo neto (sin IVA) o el costo con impuestos"
       : d.fraccionado && !(Number(d.presentacion) > 0) ? "Indicá la cantidad de la presentación" : "";
     if (falta) return setError(falta);
     setGuardando(true); setError("");
@@ -248,7 +278,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Campo titulo="Nombre *" className="sm:col-span-2"><input className={inputCls} value={d.nombre} onChange={(e) => set("nombre", e.target.value)} placeholder="Nombre del producto" /></Campo>
           <Campo titulo="Categoría *">
-            <select className={inputCls} value={d.categoria} onChange={(e) => set("categoria", e.target.value)} required>
+            <select className={inputCls} value={d.categoria} onChange={(e) => cambiarCosto("categoria", e.target.value)} required>
               <option value="" disabled>Elegí la categoría…</option>
               {CATEGORIAS.map((c) => <option key={c}>{c}</option>)}
             </select>
@@ -276,41 +306,44 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
 
       {verPrecios && (
         <section className={tarjeta}>
-          <h2 className="text-sm font-semibold">Costo y precio</h2>
+          <h2 className="text-sm font-semibold">Costos y precios</h2>
           {verCostos && (
-            <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-3">
-              <Campo titulo="Costo neto (sin IVA) *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costo} onChange={(e) => set("costo", e.target.value)} placeholder="0.00" /></Campo>
-              <label className="flex cursor-pointer items-center gap-2 pb-2 text-sm" title="Desmarcar solo si el producto no paga IVA (exento o factura sin IVA discriminado)">
-                <input type="checkbox" className="accent-accent" checked={d.tieneIva} onChange={(e) => set("tieneIva", e.target.checked)} /> Paga IVA {IVA_PCT}%
-              </label>
-              <button type="button" onClick={calcularPrecio} disabled={!d.categoria || !(costo > 0)}
-                className="mb-1 rounded-md border border-accent px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10 disabled:opacity-40">Calcular precio</button>
-            </div>
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Campo titulo="Costo neto (sin IVA) *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costoNeto} onChange={(e) => cambiarCosto("costoNeto", e.target.value)} placeholder="0.00" /></Campo>
+                <Campo titulo="Costo con impuestos *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costoImp} onChange={(e) => cambiarCosto("costoImp", e.target.value)} placeholder="0.00" /></Campo>
+              </div>
+              <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-4">
+                <label className="flex cursor-pointer items-center gap-2 pb-2 text-sm" title="Desmarcar solo si el producto no paga IVA (exento o factura sin IVA discriminado)">
+                  <input type="checkbox" className="accent-accent" checked={d.tieneIva} onChange={(e) => cambiarCosto("tieneIva", e.target.checked)} /> Paga IVA {IVA_PCT}%
+                </label>
+                <Campo titulo="Percepción %"><input className={inputCls} type="number" min="0" step="any" value={d.percepcion} onChange={(e) => cambiarCosto("percepcion", e.target.value)} /></Campo>
+                <Campo titulo="Retención %"><input className={inputCls} type="number" min="0" step="any" value={d.retencion} onChange={(e) => cambiarCosto("retencion", e.target.value)} /></Campo>
+                <Campo titulo="Descuento %"><input className={inputCls} type="number" min="0" max="100" step="any" value={d.descuento} onChange={(e) => cambiarCosto("descuento", e.target.value)} /></Campo>
+              </div>
+              <p className="text-xs text-muted">
+                Completá el costo neto o el costo con impuestos: el otro se calcula solo (IVA + percepción + retención, con el descuento del proveedor aplicado).
+                {Number(d.descuento) > 0 && costo > 0 && <> Costo neto con descuento: <b>${costo.toLocaleString("es-AR")}</b>.</>}
+              </p>
+            </>
           )}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Campo titulo="Precio público"><input className={inputCls} type="number" min="0" step="0.01" value={d.precioPublico} onChange={(e) => set("precioPublico", e.target.value)} placeholder="0.00" /></Campo>
-            {verCostos && <Campo titulo="Margen público"><div className={inputCls + " bg-hover text-muted"}>{margenTexto(Number(d.precioPublico), costo, base)}</div></Campo>}
-            {verCostos && <Campo titulo="Costo con impuestos"><div className={inputCls + " bg-hover text-muted"}>{costo > 0 ? "$" + costoConImpuestos(costo, base).toLocaleString("es-AR") : "—"}</div></Campo>}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Campo titulo="Precio público">
+              <input className={inputCls} type="number" min="0" step="0.01" value={d.precioPublico} onChange={(e) => set("precioPublico", e.target.value)} placeholder="0.00" />
+              {verCostos && <span className="mt-1 block text-xs text-muted">Margen {margenTexto(Number(d.precioPublico), costo, base)}</span>}
+            </Campo>
+            <Campo titulo="Precio reventa">
+              <input className={inputCls} type="number" min="0" step="0.01" value={d.precioReventa} onChange={(e) => set("precioReventa", e.target.value)} placeholder="0.00" />
+              {verCostos && <span className="mt-1 block text-xs text-muted">Margen {margenTexto(Number(d.precioReventa), costo, base)}</span>}
+            </Campo>
           </div>
-          <Plegable titulo={verCostos ? "Reventa, percepción, retención y descuento" : "Precio de reventa"} abierto={gestion}>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <Campo titulo="Precio reventa"><input className={inputCls} type="number" min="0" step="0.01" value={d.precioReventa} onChange={(e) => set("precioReventa", e.target.value)} placeholder="0.00" /></Campo>
-              {verCostos && <Campo titulo="Margen reventa"><div className={inputCls + " bg-hover text-muted"}>{margenTexto(Number(d.precioReventa), costo, base)}</div></Campo>}
-            </div>
-            {verCostos && (
-              <>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <Campo titulo="Percepción %"><input className={inputCls} type="number" min="0" step="any" value={d.percepcion} onChange={(e) => set("percepcion", e.target.value)} /></Campo>
-                  <Campo titulo="Retención %"><input className={inputCls} type="number" min="0" step="any" value={d.retencion} onChange={(e) => set("retencion", e.target.value)} /></Campo>
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <Campo titulo="Costo de lista"><input className={inputCls} type="number" min="0" step="0.01" value={d.lista} onChange={(e) => cambiarDescuento(e.target.value, d.descuento)} placeholder="Opcional" /></Campo>
-                  <Campo titulo="Descuento del proveedor %"><input className={inputCls} type="number" min="0" max="100" step="any" value={d.descuento} onChange={(e) => cambiarDescuento(d.lista, e.target.value)} /></Campo>
-                </div>
-                <p className="text-xs text-muted">El margen va sobre el costo con IVA + percepción + retención (como la planilla Prod). Con costo de lista, el costo neto se calcula con el descuento.</p>
-              </>
-            )}
-          </Plegable>
+          {verCostos && (
+            <p className="text-xs text-muted">
+              {!d.categoria ? "Elegí la categoría para calcular el precio automáticamente."
+                : margenCategoria == null ? `No hay margen cargado para ${d.categoria}: cargá los precios a mano.`
+                : `Calculados automáticamente con el margen de ${d.categoria} (${margenCategoria}%) sobre el costo con impuestos y reventa al ${pctReventa(d.categoria)}% del público. Podés corregirlos a mano.`}
+            </p>
+          )}
         </section>
       )}
 
@@ -323,14 +356,16 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
                 <select className={inputCls} value={d.estado} onChange={(e) => set("estado", e.target.value)}><option>ACTIVO</option><option>INACTIVO</option></select>
               </Campo>
             )}
-            {gestion && puede("productos.imagen") && <Campo titulo="URL de imagen" className="sm:col-span-2"><input className={inputCls} value={d.imagen} onChange={(e) => set("imagen", e.target.value)} /></Campo>}
             <Campo titulo="Descripción" className="sm:col-span-2"><textarea className={inputCls} rows={2} value={d.descripcion} onChange={(e) => set("descripcion", e.target.value)} placeholder="Opcional, se muestra en la tienda" /></Campo>
           </div>
-          {puede("productos.publicar") && (
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" className="accent-accent" checked={d.visibleWeb} onChange={(e) => set("visibleWeb", e.target.checked)} /> Visible en la tienda
-            </label>
-          )}
+          <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[auto_1fr]">
+            {puede("productos.publicar") && (
+              <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap pb-2 text-sm">
+                <input type="checkbox" className="accent-accent" checked={d.visibleWeb} onChange={(e) => set("visibleWeb", e.target.checked)} /> Visible en la tienda
+              </label>
+            )}
+            {puede("productos.imagen") && <Campo titulo="URL de imagen"><input className={inputCls} value={d.imagen} onChange={(e) => set("imagen", e.target.value)} placeholder="https://…" /></Campo>}
+          </div>
         </Plegable>
       </section>
 

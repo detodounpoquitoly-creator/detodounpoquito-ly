@@ -32,6 +32,9 @@ export function margenSugerido(margenes: MargenCategoria[], p: { categoria: stri
 // Costo sobre el que se aplica el margen: neto × (1 + IVA + percepción + retención).
 export const costoConImpuestos = (costo: number, p: Impuestos) =>
   Math.round(costo * (1 + ((p.tiene_iva ? IVA_PCT : 0) + Number(p.percepcion_pct ?? 0) + Number(p.retencion_pct ?? 0)) / 100) * 100) / 100;
+// Inversa: costo neto (sin IVA) a partir del costo con IVA + percepción + retención.
+export const costoSinImpuestos = (conImpuestos: number, p: Impuestos) =>
+  Math.round(conImpuestos / (1 + ((p.tiene_iva ? IVA_PCT : 0) + Number(p.percepcion_pct ?? 0) + Number(p.retencion_pct ?? 0)) / 100) * 100) / 100;
 
 // Precio público = costo con impuestos × (1 + margen/100), redondeado hacia arriba a la centena.
 export const precioPublico = (costoBase: number, margen: number) => Math.ceil((costoBase * (1 + margen / 100)) / 100) * 100;
