@@ -67,5 +67,8 @@ export function precioARevisar(margenes: MargenCategoria[], p: ProductoPrecio) {
 }
 
 // Costo vs lista: los costos salen de comprobantes, listas y carga manual; cualquier diferencia con el último
-// precio de lista guardado (historial_costos_producto, tipo_fuente 'lista') se avisa para controlarla.
-export const difiereDeLista = (costo: number, lista: number | null | undefined) => lista != null && lista > 0 && costo > 0 && Math.abs(costo - lista) >= 0.5;
+// precio de lista guardado (historial_costos_producto, tipo_fuente 'lista') se avisa para controlarla. Menos de 0,1%
+// es redondeo (descuentos e IVA calculados con centavos), no un cambio de precio.
+export const TOLERANCIA_LISTA = 0.001;
+export const difiereDeLista = (costo: number, lista: number | null | undefined) =>
+  lista != null && lista > 0 && costo > 0 && Math.abs(costo - lista) / lista >= TOLERANCIA_LISTA;
