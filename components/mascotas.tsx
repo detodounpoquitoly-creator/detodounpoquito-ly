@@ -79,7 +79,7 @@ export default function SelectorMascota({ valor, onChange, conteos }: {
         const activo = valor === m;
         return (
           <button key={m} type="button" aria-pressed={activo} onClick={() => onChange(activo ? null : m)}
-            className={`mascota group flex items-center gap-2 overflow-hidden rounded-2xl border p-3 text-left transition-all duration-200 sm:gap-4 sm:p-4
+            className={`mascota group flex flex-col items-center gap-1 overflow-hidden rounded-2xl border p-3 text-center transition-all duration-200 sm:flex-row sm:gap-4 sm:p-4 sm:text-left
               hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent
               ${activo ? "border-accent bg-accent/10 shadow-md" : "border-line bg-panel hover:border-accent/50"}`}>
             <span className="shrink-0 transition-transform duration-200 group-hover:scale-105"><Dibujo /></span>

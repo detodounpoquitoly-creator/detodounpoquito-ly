@@ -41,11 +41,13 @@ export default function AvisosOfertas() {
   }
 
   if (estado === "no-soportado") return null;
-  if (estado === "activo") return <span className="flex items-center gap-1 text-xs text-muted"><Bell size={14} /> Avisos activados</span>;
-  if (estado === "bloqueado") return <span className="text-xs text-muted">Avisos bloqueados en el navegador</span>;
+  // En el celular solo el ícono (el texto queda para lectores de pantalla), así el encabezado entra en el ancho.
+  if (estado === "activo") return <span className="flex items-center gap-1 text-xs text-muted" title="Avisos activados"><Bell size={14} /><span className="sr-only sm:not-sr-only">Avisos activados</span></span>;
+  if (estado === "bloqueado") return <span className="flex items-center gap-1 text-xs text-muted" title="Avisos bloqueados en el navegador"><BellOff size={14} /><span className="sr-only sm:not-sr-only">Avisos bloqueados en el navegador</span></span>;
   return (
-    <button onClick={activar} disabled={estado === "cargando"} className="flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover">
-      <BellOff size={16} /> Avisarme de ofertas{msg && <span className="ml-1 text-xs text-muted">{msg}</span>}
+    <button onClick={activar} disabled={estado === "cargando"} title="Avisarme de ofertas"
+      className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-2 text-sm hover:bg-hover sm:px-3">
+      <BellOff size={16} /><span className="sr-only sm:not-sr-only">Avisarme de ofertas</span>{msg && <span className="ml-1 text-xs text-muted">{msg}</span>}
     </button>
   );
 }

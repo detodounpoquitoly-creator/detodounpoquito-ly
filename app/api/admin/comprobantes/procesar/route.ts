@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import { procesarComprobante, procesarEnSegundoPlano, type ComprobanteLimpio } from '@/lib/scripts/procesar-comprobante';
 
 // POST { comprobante: ComprobanteLimpio, aprobar?: boolean, segundo_plano?: boolean }
@@ -22,7 +23,8 @@ export async function POST(request: NextRequest) {
   }
 
   const datos: ComprobanteLimpio = { ...c, usuario_responsable: c.usuario_responsable?.trim() || nombre || user.email || 'admin' };
-  const opciones = { aprobar: body.aprobar === true };
+  // lectorIngresos: ver OpcionesProceso (solo lectura de ingresos_sin_confirmar, ya verificado el rol administrador).
+  const opciones = { aprobar: body.aprobar === true, lectorIngresos: supabaseAdmin() };
 
   if (body.segundo_plano === true) {
     procesarEnSegundoPlano(sb, datos, opciones);

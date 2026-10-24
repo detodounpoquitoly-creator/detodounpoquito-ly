@@ -111,7 +111,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       </div>
       <SelectorMascota valor={mascota} onChange={setMascota} conteos={conteos} />
       <div className="mb-4 flex items-center justify-between gap-3">
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        {/* min-w-0: sin esto el contenedor toma el ancho de todos los chips y ensancha la página en el celular */}
+        <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
           {cats.map((c) => (
             <button key={c} onClick={() => setCat(c)} className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm ${cat === c ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>{c}</button>
           ))}

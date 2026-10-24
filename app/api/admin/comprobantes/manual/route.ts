@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/supabase/schema/database.types';
 import { asegurarProveedor, buscarProveedorPorCuit } from '@/lib/scripts/asegurar-proveedor';
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
     total_comprobante: Math.round((subtotal + iva + perc) * 100) / 100,
     items: Array.isArray(b.items) ? b.items : [],
     usuario_responsable: nombre || user.email || 'admin',
-  }, { aprobar: b.aprobar === true });
+  }, { aprobar: b.aprobar === true, lectorIngresos: supabaseAdmin() });
 
   if (ret && res.id_comprobante && !['duplicado', 'invalido', 'sin_permiso', 'error'].includes(res.estado)) {
     const nota = `Retención ${ret.tipo}: $${ret.importe.toFixed(2)} (no incluida en el total)`;

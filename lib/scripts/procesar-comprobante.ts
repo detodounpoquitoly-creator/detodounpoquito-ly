@@ -41,6 +41,10 @@ export type ComprobanteLimpio = {
 export type OpcionesProceso = {
   // Si es false (por defecto) el comprobante queda CARGADO para revisión humana y no se ejecuta la cadena.
   aprobar?: boolean;
+  // Cliente para LEER ingresos_sin_confirmar, que tiene RLS sin políticas (solo lo usan funciones SECURITY DEFINER):
+  // con la sesión del usuario siempre da vacío y el control de ingresos repetidos no vería nada. Las rutas pasan
+  // supabaseAdmin() después de verificar que quien llama es administrador. Solo se usa para esa lectura.
+  lectorIngresos?: SupabaseClient;
 };
 
 // aviso: no se completó pero no es un error (p. ej. desajuste de cuenta corriente conciliado); el flujo sigue.
@@ -349,7 +353,7 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
       const marca = `comprobante:${idComp}:item:${f.id_item}`;
       const [mov, espera] = await Promise.all([
         sb.from("movimientos_stock").select("id_movimiento").eq("referencia_id", marca).limit(1),
-        sb.from("ingresos_sin_confirmar").select("id").eq("nota", marca).limit(1),
+        ((op.lectorIngresos as unknown as Sb | undefined) ?? sb).from("ingresos_sin_confirmar").select("id").eq("nota", marca).limit(1),
       ]);
       if (mov.data?.length || espera.data?.length) { paso("ingresar_mercaderia", true, `${marca}: ya ingresado.`); continue; }
       // v_costos_comprobante divide el costo por factor_unidad: las unidades de stock son cantidad * factor_unidad.

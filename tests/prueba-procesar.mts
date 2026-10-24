@@ -193,6 +193,18 @@ await caso("nota de crédito que coincide (deuda negativa): imputa sin conciliar
   assert.equal(r.estado, "aplicado");
 });
 
+await caso("ingreso en espera (solo visible con lectorIngresos): no lo repite", async () => {
+  // ingresos_sin_confirmar tiene RLS sin políticas: la sesión no ve filas, el cliente de servicio sí.
+  const { sb, log } = clienteFalso(responderPara({}));
+  const { sb: lector, log: logLector } = clienteFalso((l) =>
+    l.nombre === "ingresos_sin_confirmar" && l.filtros.some((f) => f[2] === "comprobante:999:item:1")
+      ? { data: [{ id: 7 }], error: null } : { data: [], error: null });
+  await procesarComprobante(sb, structuredClone(base), { aprobar: true, lectorIngresos: lector });
+  validarContraEsquema(logLector);
+  assert.ok(!log.some((l) => l.nombre === "ingresos_sin_confirmar"), "la sesión no consulta esa tabla");
+  assert.deepEqual(log.filter((l) => l.nombre === "ingresar_mercaderia").map((l) => l.args!.p_nota), ["comprobante:999:item:2"]);
+});
+
 await caso("stock ya ingresado: no vuelve a llamar ingresar_mercaderia", async () => {
   const { sb, log } = clienteFalso(responderPara({ movimientoExistente: true }));
   await procesarComprobante(sb, structuredClone(base), { aprobar: true });
