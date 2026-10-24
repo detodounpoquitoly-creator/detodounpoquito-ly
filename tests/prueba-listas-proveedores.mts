@@ -8,9 +8,9 @@ import { REPO, clienteFalso, validarContraEsquema, caso, informar, type Responde
 const { importarLista, parsearCsv }: typeof import("../lib/scripts/importar-lista") = await import(pathToFileURL(`${REPO}/lib/scripts/importar-lista.ts`).href);
 const FIX = `${REPO}/tests/fixtures/listas`;
 
-// margenes_categoria real: ALIMENTOS no tiene presentación "kg".
+// margenes_categoria real. ALIMENTOS/"kg" = 55 se agregó el 2026-10-23 (migración 20261023_margen_alimentos_kg).
 const MARGENES = [
-  ["ALIMENTOS", "No", 35], ["ALIMENTOS", "x1", 55], ["ALIMENTOS", "x3", 50], ["ALIMENTOS", "x5", 45],
+  ["ALIMENTOS", "kg", 55], ["ALIMENTOS", "No", 35], ["ALIMENTOS", "x1", 55], ["ALIMENTOS", "x3", 50], ["ALIMENTOS", "x5", 45],
   ["ARTICULOS", "No", 55], ["ARTICULOS", "x1", 45], ["ARTICULOS", "x3", 35], ["ARTICULOS", "x5", 25],
   ["QUIMICOS", "1 litro", 35], ["QUIMICOS", "250 cc", 55], ["QUIMICOS", "5 litros", 25], ["QUIMICOS", "500 cc", 45], ["QUIMICOS", "No", 55],
 ].map(([categoria, presentacion, margen]) => ({ categoria, presentacion, margen }));
@@ -63,19 +63,19 @@ for (const nombre of ["nestle", "zamparo"]) {
     assert.ok(r.filas.every((f) => f.estado !== "invalida"), "todas las filas se leen (precios con $, puntos y comas)");
   });
 
-  await caso(`${nombre}: con los márgenes actuales no hay precio (fraccionado por "kg" sin margen en ALIMENTOS)`, async () => {
+  await caso(`${nombre}: con ALIMENTOS/"kg" = 55% calcula costo y precio (margen de la categoría)`, async () => {
     const r = await importar(nombre);
+    for (const f of r.filas.filter((x) => x.vinculo === "alias")) {
+      assert.deepEqual([f.estado, f.margen, f.margen_origen], ["aplicar", 55, "categoria"], f.detalle);
+      assert.equal(f.precio_publico_nuevo, Math.ceil((f.costo_nuevo! * 1.55) / 100) * 100);
+    }
+  });
+
+  await caso(`${nombre}: sin la fila "kg" en margenes_categoria quedaba sin margen`, async () => {
+    const r = await importar(nombre, MARGENES.filter((m) => m.presentacion !== "kg"));
     const vinc = r.filas.filter((f) => f.vinculo === "alias");
     assert.ok(vinc.every((f) => f.estado === "sin_margen"), vinc.map((f) => f.estado).join(","));
     assert.match(vinc[0].detalle, /ALIMENTOS \/ kg/);
-  });
-
-  await caso(`${nombre}: si se carga ALIMENTOS/"kg" en margenes_categoria, calcula costo y precio`, async () => {
-    const r = await importar(nombre, [...MARGENES, { categoria: "ALIMENTOS", presentacion: "kg", margen: 35 }]);
-    for (const f of r.filas.filter((x) => x.vinculo === "alias")) {
-      assert.equal(f.estado, "aplicar");
-      assert.equal(f.precio_publico_nuevo, Math.ceil((f.costo_nuevo! * 1.35) / 100) * 100);
-    }
   });
 }
 
