@@ -505,6 +505,56 @@ export type Database = {
         }
         Relationships: []
       }
+      costos_baja_decision: {
+        Row: {
+          costo_actual: number
+          costo_fuente: number
+          decision: string
+          documento: string | null
+          fecha: string
+          fecha_fuente: string
+          fuente: string
+          id: number
+          id_producto: number
+          nota: string | null
+          usuario: string | null
+        }
+        Insert: {
+          costo_actual: number
+          costo_fuente: number
+          decision: string
+          documento?: string | null
+          fecha?: string
+          fecha_fuente: string
+          fuente: string
+          id?: never
+          id_producto: number
+          nota?: string | null
+          usuario?: string | null
+        }
+        Update: {
+          costo_actual?: number
+          costo_fuente?: number
+          decision?: string
+          documento?: string | null
+          fecha?: string
+          fecha_fuente?: string
+          fuente?: string
+          id?: never
+          id_producto?: number
+          nota?: string | null
+          usuario?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "costos_baja_decision_id_producto_fkey"
+            columns: ["id_producto"]
+            isOneToOne: false
+            referencedRelation: "productos"
+            referencedColumns: ["id_producto"]
+          },
+        ]
+      }
       cuentas_proveedor: {
         Row: {
           fecha_actualizacion: string
@@ -1873,6 +1923,19 @@ export type Database = {
             referencedColumns: ["id_producto"]
           },
         ]
+      }
+      v_costos_bajaron: {
+        Row: {
+          costo: number | null
+          costo_actual: number | null
+          documento: string | null
+          fecha: string | null
+          fuente: string | null
+          id_producto: number | null
+          proveedor: string | null
+          variacion_pct: number | null
+        }
+        Relationships: []
       }
     }
     Functions: {

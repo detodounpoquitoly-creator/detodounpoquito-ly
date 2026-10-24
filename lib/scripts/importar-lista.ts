@@ -11,7 +11,7 @@
 // Requiere el cliente con sesión de administrador (las políticas de precios/productos exigen es_admin).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
-import { costoConDescuento, costoConImpuestos, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, type MargenCategoria } from "@/lib/reglas-precios";
+import { costoConDescuento, costoConImpuestos, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, TOLERANCIA_LISTA, type MargenCategoria } from "@/lib/reglas-precios";
 
 type Sb = SupabaseClient<Database>;
 type MapeoRow = Database["public"]["Tables"]["configuraciones_mapeo"]["Row"];
@@ -27,7 +27,9 @@ export type EntradaLista = {
   usuario?: string;
 };
 
-export type EstadoFila = "aplicar" | "aplicado" | "sin_cambio" | "sin_vincular" | "sospechosa" | "sin_margen" | "invalida" | "error";
+// baja: el costo de la lista es menor al actual. No se aplica: queda para confirmar en Productos (filtro "Costo bajó",
+// vista v_costos_bajaron), que lee el precio de la lista de historial_costos_producto.
+export type EstadoFila = "aplicar" | "aplicado" | "sin_cambio" | "baja" | "sin_vincular" | "sospechosa" | "sin_margen" | "invalida" | "error";
 
 export type FilaLista = {
   fila: number;
@@ -254,6 +256,12 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     f.precio_publico_anterior = pr ? Number(pr.precio_publico) : 0;
     f.variacion_costo_pct = f.costo_anterior > 0 ? r2((f.costo_nuevo / f.costo_anterior - 1) * 100) : null;
     if (f.costo_anterior > 0 && Math.abs(f.costo_nuevo - f.costo_anterior) < 0.005) { f.estado = "sin_cambio"; f.detalle = "El costo ya coincide"; continue; }
+    if (f.costo_anterior > 0 && f.costo_nuevo < f.costo_anterior * (1 - TOLERANCIA_LISTA)) {
+      f.estado = "baja";
+      f.detalle = `El costo baja ${f.variacion_costo_pct}% (${f.costo_anterior} → ${f.costo_nuevo}): no se aplica, ` +
+        (conAlias.has(p.id_producto) ? "queda para confirmar en Productos → Costo bajó" : "y el producto no tiene alias con este proveedor: revisalo a mano");
+      continue;
+    }
     if (f.variacion_costo_pct !== null && Math.abs(f.variacion_costo_pct) > UMBRAL_SOSPECHOSA) {
       f.estado = "sospechosa"; f.detalle = `El costo cambia ${f.variacion_costo_pct}% (más de ${UMBRAL_SOSPECHOSA}%): revisalo a mano en Productos`; continue;
     }
@@ -276,6 +284,15 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
   const ahora = new Date().toISOString();
   let fallas = 0;
   for (const f of filas) {
+    // Bajas: solo se guarda el precio de lista (con alias) para que aparezcan en v_costos_bajaron.
+    if (f.estado === "baja" && conAlias.has(f.id_producto!)) {
+      const h = await sb.from("historial_costos_producto").upsert({
+        id_producto: f.id_producto!, id_proveedor: e.id_proveedor, precio_unitario: f.costo_nuevo!, fecha_documento: e.fecha_lista,
+        tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
+      }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true });
+      if (h.error) { f.estado = "error"; f.detalle = "historial_costos_producto: " + h.error.message; fallas++; }
+      continue;
+    }
     if (f.estado !== "aplicar") continue;
     const id = f.id_producto!, costo = f.costo_nuevo!, pub = f.precio_publico_nuevo!, rev = f.precio_reventa_nuevo!;
     const pr = precioPorId.get(id);

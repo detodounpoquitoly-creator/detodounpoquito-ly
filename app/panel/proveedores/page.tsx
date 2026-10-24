@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { traerTodo } from "@/lib/supabase/todo";
 import { btn, btnPrimary, fechaCorta, inputCls } from "./ui";
 import ComprobanteManual from "./comprobante-manual";
 import CargarLista from "./cargar-lista";
@@ -67,8 +68,9 @@ export default function ProveedoresPage() {
   const [historialDe, setHistorialDe] = useState<Proveedor | null>(null);
 
   const cargarListas = async () => {
-    const { data } = await supabaseBrowser().from("historial_costos_producto")
-      .select("id_proveedor, numero_documento, fecha_documento").eq("tipo_fuente", "lista");
+    const { data } = await traerTodo<{ id_proveedor: number; numero_documento: string | null; fecha_documento: string }>((a, b) =>
+      supabaseBrowser().from("historial_costos_producto")
+        .select("id_proveedor, numero_documento, fecha_documento").eq("tipo_fuente", "lista").order("id_historial").range(a, b));
     const r: Record<number, { docs: Set<string>; ultima: string }> = {};
     for (const h of data ?? []) {
       const x = (r[h.id_proveedor] ??= { docs: new Set(), ultima: "" });

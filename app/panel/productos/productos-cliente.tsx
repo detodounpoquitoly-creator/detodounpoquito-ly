@@ -3,6 +3,7 @@
 // Quedó esta porque tiene más funcionalidad (filtros, publicación, edición, duplicados); /panel/stock redirige acá.
 // Entran los permisos "productos" y "stock"; editar exige alguno de los casilleros productos.* (lib/secciones.ts).
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
 import { costoConDescuento, costoConImpuestos, difiereDeLista, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, PCT_REVENTA } from "@/lib/reglas-precios";
@@ -46,12 +47,15 @@ const vacio: Form = {
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
 
-export type Filtro = "todos" | "revisar" | "lista" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
+export type Filtro = "todos" | "revisar" | "lista" | "bajo" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
 const POR_PAGINA = 50;
+type Baja = { fuente: string; documento: string | null; proveedor: string | null; fecha: string; costo: number; variacion_pct: number };
+type DecisionBaja = "APLICADA" | "OFERTA" | "MANTENER" | "ERROR";
 const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
   { k: "todos", t: "Todos", f: () => true },
   { k: "revisar", t: "Precio a revisar", f: () => false },
   { k: "lista", t: "Costo ≠ lista", f: () => false }, // con el último precio de lista (historial_costos_producto) // con los márgenes (precioARevisar en lib/reglas-precios.ts)
+  { k: "bajo", t: "Costo bajó", f: () => false }, // último comprobante o lista más barato que el costo: se confirma (v_costos_bajaron)
   { k: "stockbajo", t: "Stock bajo", f: (i) => i.estado === "ACTIVO" && i.stock_actual <= i.stock_minimo },
   { k: "negativo", t: "Stock negativo", f: (i) => i.stock_actual < 0 },
   { k: "referencia", t: "Precio de referencia", f: (i) => !!i.precio_referencia },
@@ -80,7 +84,10 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const [margenes, setMargenes] = useState<{ categoria: string; presentacion: string; margen: number }[]>([]);
   // Último precio de lista por producto (historial_costos_producto, tipo_fuente 'lista').
   const [listas, setListas] = useState<Map<number, { precio: number; fecha: string }>>(new Map());
+  // Bajas de costo sin decidir (v_costos_bajaron): no se aplican solas.
+  const [bajas, setBajas] = useState<Map<number, Baja>>(new Map());
   const [yo, setYo] = useState("");
+  const router = useRouter();
   // Sello de "última modificación": se agrega a cada cambio de producto hecho desde el panel.
   const sello = () => ({ fecha_actualizacion: new Date().toISOString(), usuario_actualizacion: yo || null });
 
@@ -126,6 +133,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     if (can("productos.costos")) traerTodo<{ id_producto: number; precio_unitario: number; fecha_documento: string }>((a, b) => sb.from("historial_costos_producto")
       .select("id_producto,precio_unitario,fecha_documento").eq("tipo_fuente", "lista").order("fecha_documento", { ascending: false }).order("id_historial", { ascending: false }).range(a, b))
       .then((r) => { const m = new Map<number, { precio: number; fecha: string }>(); for (const x of r.data ?? []) if (!m.has(x.id_producto)) m.set(x.id_producto, { precio: Number(x.precio_unitario), fecha: x.fecha_documento }); setListas(m); });
+    if (can("productos.costos")) cargarBajas();
     if (can("productos.costos")) sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []).map((m: any) => ({ ...m, margen: Number(m.margen) }))));
   }, [acc]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -135,7 +143,8 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const aRevisar = (i: Form) => precioARevisar(margenes, i);
   const filtros = useMemo(() => FILTROS.map((x) => (x.k === "duplicados" ? { ...x, f: (i: Form) => duplicados.has(i.id_producto!) }
     : x.k === "revisar" ? { ...x, f: (i: Form) => precioARevisar(margenes, i) }
-    : x.k === "lista" ? { ...x, f: (i: Form) => difiereDeLista(i.costo_unitario, listas.get(i.id_producto!)?.precio) } : x)), [duplicados, margenes, listas]);
+    : x.k === "lista" ? { ...x, f: (i: Form) => difiereDeLista(i.costo_unitario, listas.get(i.id_producto!)?.precio) }
+    : x.k === "bajo" ? { ...x, f: (i: Form) => bajas.has(i.id_producto!) } : x)), [duplicados, margenes, listas, bajas]);
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = filtros.find((x) => x.k === filtro)!.f;
@@ -189,6 +198,46 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       hechos++;
     }
     setSel(new Set()); if (hechos === lista.length) setMsg(`Precio sugerido aplicado a ${hechos} productos.`); cargar();
+  }
+  async function cargarBajas() {
+    const r = await traerTodo((a, b) => sb.from("v_costos_bajaron").select("*").order("id_producto").range(a, b));
+    const m = new Map<number, Baja>();
+    for (const x of r.data ?? []) m.set(x.id_producto!, {
+      fuente: x.fuente ?? "", documento: x.documento, proveedor: x.proveedor, fecha: x.fecha ?? "",
+      costo: Number(x.costo), variacion_pct: Number(x.variacion_pct),
+    });
+    setBajas(m);
+  }
+  // Baja de costo: APLICADA cambia el costo (el precio queda; si conviene, "Aplicar precio sugerido"); OFERTA lleva a
+  // Ofertas con el producto elegido; MANTENER y ERROR dejan el costo. Todas quedan en costos_baja_decision.
+  async function decidirBaja(p: Form, decision: DecisionBaja) {
+    const b = bajas.get(p.id_producto!);
+    if (!b) return;
+    let nota: string | null = null;
+    if (decision === "APLICADA" && !window.confirm(`¿Bajar el costo de ${p.nombre} de $${p.costo_unitario.toLocaleString("es-AR")} a $${b.costo.toLocaleString("es-AR")}?`)) return;
+    if (decision === "ERROR") { nota = window.prompt("¿Qué está mal? (opcional)") ; if (nota === null) return; }
+    const usuario = (yo || "panel").slice(0, 100);
+    if (decision === "APLICADA") {
+      const base = costoConImpuestos(b.costo, p);
+      const r = await sb.from("precios").update({
+        costo_unitario: b.costo, fecha_actualizacion: new Date().toISOString(),
+        ...(p.precio_publico > 0 ? { margen_publico: Math.round(margenDe(p.precio_publico, base) * 100) / 100 } : {}),
+        ...(p.precio_reventa > 0 ? { margen_reventa: Math.round(margenDe(p.precio_reventa, base) * 100) / 100 } : {}),
+      }).eq("id_producto", p.id_producto!);
+      if (r.error) return setMsg(`No se pudo bajar el costo: ${r.error.message}`);
+      await sb.from("historial_costos").insert({
+        id_producto: p.id_producto!, costo_anterior: p.costo_unitario, costo_nuevo: b.costo,
+        origen_cambio: `BAJA ${b.fuente === "lista" ? "LISTA" : "COMPRA"} ${b.documento ?? ""}`.trim().slice(0, 50), usuario_responsable: usuario,
+      });
+    }
+    const d = await sb.from("costos_baja_decision").insert({
+      id_producto: p.id_producto!, fuente: b.fuente, documento: b.documento, fecha_fuente: b.fecha,
+      costo_fuente: b.costo, costo_actual: p.costo_unitario, decision, nota: nota?.trim() || null, usuario,
+    });
+    if (d.error) return setMsg(`No se guardó la decisión: ${d.error.message}`);
+    if (decision === "OFERTA") return router.push(`/panel/ofertas?producto=${p.id_producto}`);
+    setMsg({ APLICADA: "Costo bajado", MANTENER: "Se mantiene el costo", ERROR: "Marcado como error", OFERTA: "" }[decision] + `: ${p.nombre}.`);
+    cargarBajas(); if (decision === "APLICADA") cargar();
   }
   const alternarSel = (id: number) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const todosPag = visiblesPag.length > 0 && visiblesPag.every((p) => sel.has(p.id_producto!));
@@ -327,7 +376,7 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {filtros.filter((x) => (!["sincosto", "revisar", "lista"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
+        {filtros.filter((x) => (!["sincosto", "revisar", "lista", "bajo"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
           <button key={x.k} onClick={() => { setFiltro(x.k); setPagina(0); setSel(new Set()); }}
             className={`rounded-full border px-3 py-1 text-sm ${filtro === x.k ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
             {x.t} ({cuenta[x.k] ?? 0})
@@ -376,6 +425,21 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
                       costo ${p.costo_unitario.toLocaleString("es-AR")} · lista ${listas.get(p.id_producto!)!.precio.toLocaleString("es-AR")} ({new Date(listas.get(p.id_producto!)!.fecha + "T00:00").toLocaleDateString("es-AR")})
                     </span>
                   )}
+                  {can("productos.costos") && bajas.has(p.id_producto!) && (() => {
+                    const b = bajas.get(p.id_producto!)!;
+                    return (
+                      <span className="mt-1 block text-xs text-sky-600">
+                        Costo bajó {b.variacion_pct}%: ${p.costo_unitario.toLocaleString("es-AR")} → ${b.costo.toLocaleString("es-AR")}
+                        {" "}({b.fuente === "lista" ? "lista" : "comprobante"} {b.documento ?? ""} · {b.proveedor ?? ""} · {new Date(b.fecha + "T00:00").toLocaleDateString("es-AR")})
+                        <span className="mt-1 flex flex-wrap gap-1">
+                          <button className="rounded border border-line px-2 py-0.5 hover:bg-hover" onClick={() => decidirBaja(p, "APLICADA")}>Aplicar baja</button>
+                          <button className="rounded border border-line px-2 py-0.5 hover:bg-hover" onClick={() => decidirBaja(p, "OFERTA")}>Hacer oferta</button>
+                          <button className="rounded border border-line px-2 py-0.5 hover:bg-hover" onClick={() => decidirBaja(p, "MANTENER")}>Mantener costo</button>
+                          <button className="rounded border border-line px-2 py-0.5 hover:bg-hover" onClick={() => decidirBaja(p, "ERROR")}>Es un error</button>
+                        </span>
+                      </span>
+                    );
+                  })()}
                 </td>
                 <td className="p-2">{p.categoria}</td>
                 <td className={"p-2 text-right " + (p.stock_actual < 0 ? "font-semibold text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : "")}>{p.stock_actual}{p.stock_actual < 0 && " ⚠ revisar"}</td>

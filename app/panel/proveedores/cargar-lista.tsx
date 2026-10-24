@@ -7,7 +7,7 @@ import { Aviso, Modal, btn, btnPrimary, etiqueta, hoy, inputCls, money } from ".
 
 const SEPARADORES: [string, string][] = [["auto", "Detectar"], [";", "Punto y coma"], [",", "Coma"], ["\t", "Tabulación"], ["|", "Barra |"], ["espacios", "2 o más espacios"]];
 const ESTADOS: Record<string, string> = {
-  aplicar: "Se actualiza", aplicado: "Actualizado", sin_cambio: "Sin cambio", sin_vincular: "Sin vincular",
+  aplicar: "Se actualiza", aplicado: "Actualizado", sin_cambio: "Sin cambio", baja: "Bajó (a confirmar)", sin_vincular: "Sin vincular",
   sospechosa: "Revisar (+50%)", sin_margen: "Sin margen", invalida: "Inválida", error: "Error",
 };
 

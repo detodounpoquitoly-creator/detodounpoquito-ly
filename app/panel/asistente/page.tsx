@@ -40,7 +40,7 @@ export default async function Asistente() {
   const none = Promise.resolve({ count: 0 });
   const cnt = (q: PromiseLike<{ count: number | null }>) => q.then((r) => r.count ?? 0);
   const verCostos = admin || permisos.includes("productos.costos");
-  const [pedidos, propuestas, inactivos, sinCosto, ofertasVencidas, bajoStock, negativos, aRevisar, distintoLista] = await Promise.all([
+  const [pedidos, propuestas, inactivos, sinCosto, ofertasVencidas, bajoStock, negativos, aRevisar, distintoLista, costoBajo] = await Promise.all([
     cnt(!ok("pedidos") ? none : sb.from("ventas").select("*", { count: "exact", head: true }).eq("canal", "WEB").eq("estado", "PENDIENTE")),
     cnt(!ok("propuestas") ? none : sb.from("propuestas_compra").select("*", { count: "exact", head: true }).eq("estado", "PENDIENTE")),
     cnt(!ok("productos") ? none : sb.from("productos").select("*", { count: "exact", head: true }).eq("estado", "INACTIVO")),
@@ -51,9 +51,11 @@ export default async function Asistente() {
     cnt(!ok("stock") ? none : sb.from("productos").select("*", { count: "exact", head: true }).lt("stock_actual", 0)),
     verCostos ? contarPrecioARevisar(sb) : Promise.resolve(0),
     verCostos ? contarCostoDistintoDeLista(sb) : Promise.resolve(0),
+    cnt(!verCostos ? none : sb.from("v_costos_bajaron").select("*", { count: "exact", head: true })),
   ]);
   const tareas = [
     { n: aRevisar, t: "productos con el precio por debajo del costo o del sugerido (subió el costo): revisar precio", href: "/panel/productos?filtro=revisar" },
+    { n: costoBajo, t: "productos con un comprobante o lista más barato que el costo actual: confirmar baja, oferta o error", href: "/panel/productos?filtro=bajo" },
     { n: distintoLista, t: "productos con costo distinto al de la última lista del proveedor: controlar", href: "/panel/productos?filtro=lista" },
     { n: pedidos, t: "pedidos web pendientes de pago o gestión", href: "/panel/pedidos" },
     { n: bajoStock.length, t: "productos en o bajo el stock mínimo", href: "/panel/productos?filtro=stockbajo" },

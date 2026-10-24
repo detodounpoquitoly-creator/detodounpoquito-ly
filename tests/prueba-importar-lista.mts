@@ -122,8 +122,10 @@ await caso("simulación: aplica las reglas a cada fila y no escribe nada", async
   assert.deepEqual([a.id_producto, a.vinculo, a.costo_nuevo, a.margen, a.margen_origen, a.precio_publico_nuevo, a.precio_reventa_nuevo, a.tipo_cambio],
     [11, "alias", 1100, 40, "actual", 2000, 1860, "AUMENTO_GENERAL"]); // 1100 × 1,265 × 1,40 = 1948 → 2000
   const b = fila(r, 3);
-  assert.deepEqual([b.id_producto, b.costo_nuevo, b.margen, b.margen_origen, b.precio_publico_nuevo, b.tipo_cambio, b.variacion_costo_pct],
-    [12, 1800, 35, "categoria", 3000, "DESCUENTO", -10]); // 1800 × 1,21 × 1,35 = 2940 → 3000
+  // Baja de costo (2000 → 1800): no se aplica, queda para confirmar en Productos → Costo bajó.
+  assert.deepEqual([b.id_producto, b.estado, b.costo_anterior, b.costo_nuevo, b.precio_publico_nuevo, b.variacion_costo_pct],
+    [12, "baja", 2000, 1800, null, -10]);
+  assert.match(b.detalle, /Costo bajó/);
   const c = fila(r, 4);
   assert.deepEqual([c.id_producto, c.costo_anterior, c.margen, c.precio_publico_nuevo, c.tipo_cambio], [13, 0, 55, 600, "AUMENTO_GENERAL"]); // 300 × 1,21 × 1,55 = 563 → 600
   assert.deepEqual([fila(r, 5).estado, fila(r, 5).vinculo, fila(r, 5).variacion_costo_pct], ["sospechosa", "codigo_comprobante", 100]);
@@ -132,7 +134,7 @@ await caso("simulación: aplica las reglas a cada fila y no escribe nada", async
   assert.equal(fila(r, 8).estado, "invalida"); assert.match(fila(r, 8).detalle, /repetido.*fila 2/);
   assert.equal(fila(r, 9).estado, "invalida");
   assert.equal(fila(r, 10).estado, "sin_margen");
-  assert.deepEqual(r.resumen, { aplicar: 3, sospechosa: 1, sin_vincular: 2, invalida: 2, sin_margen: 1 });
+  assert.deepEqual(r.resumen, { aplicar: 2, baja: 1, sospechosa: 1, sin_vincular: 2, invalida: 2, sin_margen: 1 });
 });
 
 await caso("aplicar: precios, historiales y tipo_cambio según el check de historial_precios", async () => {
@@ -142,19 +144,21 @@ await caso("aplicar: precios, historiales y tipo_cambio según el check de histo
   assert.equal(r.estado, "aplicado", JSON.stringify(r.filas.filter((f) => f.estado === "error")));
   const w = escrituras(log);
   const de = (t: string, op: string) => w.filter((l) => l.nombre === t && l.op === op);
-  assert.deepEqual(de("precios", "update").map((l) => l.filtros[0][2]), [11, 12]);
+  assert.deepEqual(de("precios", "update").map((l) => l.filtros[0][2]), [11]); // 12 baja: no se aplica
   const ins = de("precios", "insert")[0].datos as Record<string, number>;
   assert.deepEqual([ins.id_producto, ins.costo_unitario, ins.precio_publico, ins.precio_reventa, ins.margen_publico], [13, 300, 600, 558, 65.29]); // margen sobre el costo con IVA (363)
   const hp = de("historial_precios", "insert").map((l) => l.datos as Record<string, unknown>);
   assert.deepEqual(hp.map((h) => [h.id_producto, h.tipo_cambio, h.precio_anterior, h.precio_nuevo]),
-    [[11, "AUMENTO_GENERAL", 1400, 2000], [12, "DESCUENTO", 3200, 3000], [13, "AUMENTO_GENERAL", null, 600]]);
+    [[11, "AUMENTO_GENERAL", 1400, 2000], [13, "AUMENTO_GENERAL", null, 600]]);
   assert.ok(hp.every((h) => ["COMPROBANTE", "MANUAL", "AUMENTO_GENERAL", "DESCUENTO"].includes(h.tipo_cambio as string)));
   const hc = de("historial_costos", "insert").map((l) => l.datos as Record<string, unknown>);
   assert.deepEqual(hc.map((h) => [h.id_producto, h.costo_anterior, h.costo_nuevo, h.origen_cambio]),
-    [[11, 1000, 1100, "LISTA Lista octubre"], [12, 2000, 1800, "LISTA Lista octubre"], [13, 0, 300, "LISTA Lista octubre"]]);
+    [[11, 1000, 1100, "LISTA Lista octubre"], [13, 0, 300, "LISTA Lista octubre"]]);
   const hcp = de("historial_costos_producto", "upsert");
-  assert.deepEqual(hcp.map((l) => (l.datos as Record<string, unknown>).tipo_fuente), ["lista", "lista", "lista"]);
-  assert.equal(de("productos", "update").length, 3);
+  // La baja (12) también guarda el precio de lista: es lo que lee v_costos_bajaron.
+  assert.deepEqual(hcp.map((l) => [(l.datos as Record<string, unknown>).id_producto, (l.datos as Record<string, unknown>).precio_unitario, (l.datos as Record<string, unknown>).tipo_fuente]).sort(),
+    [[11, 1100, "lista"], [12, 1800, "lista"], [13, 300, "lista"]]);
+  assert.equal(de("productos", "update").length, 2);
   assert.ok(!w.some((l) => [14, 15, 16, 17].includes(Number(l.filtros[0]?.[2]))), "no toca sospechosas, sin vínculo ni sin margen");
 });
 

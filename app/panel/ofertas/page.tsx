@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { traerTodo } from "@/lib/supabase/todo";
 
 const sb = supabaseBrowser();
 type Prod = { id_producto: number; nombre: string; precio_publico: number | null };
@@ -20,11 +21,15 @@ export default function OfertasPage() {
 
   async function cargar() {
     const [p, o] = await Promise.all([
-      sb.from("panel_productos").select("id_producto,nombre,precio_publico").eq("estado", "ACTIVO").order("nombre"),
+      // Más de 1000 activos: traerTodo pide en tandas (una sola consulta corta en 1000).
+      traerTodo<Prod>((a, b) => sb.from("panel_productos").select("id_producto,nombre,precio_publico").eq("estado", "ACTIVO").order("nombre").order("id_producto").range(a, b)),
       sb.from("ofertas").select("*").order("id_oferta", { ascending: false }),
     ]);
     if (p.error || o.error) return setMsg((p.error || o.error)!.message);
     setProds((p.data ?? []) as Prod[]); setOfs((o.data ?? []) as Of[]);
+    // /panel/ofertas?producto=ID (desde Productos → Costo bajó → Hacer oferta): deja el producto elegido.
+    const id = new URLSearchParams(window.location.search).get("producto");
+    if (id) setIdp((actual) => actual || id);
   }
   useEffect(() => { cargar(); }, []);
 
