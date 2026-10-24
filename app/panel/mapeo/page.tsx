@@ -52,9 +52,9 @@ export default async function MapeoPage() {
       .is("id_producto", null)
       .eq("estado_coincidencia", "CREAR_NUEVO")
       .order("id_item"),
-    // Todos los productos activos para el buscador
-    traerTodo((a, b) => sb.from("productos").select("id_producto, codigo_interno, nombre, categoria")
-      .eq("estado", "ACTIVO").order("nombre").order("id_producto").range(a, b)),
+    // Todos los productos para el buscador (también inactivos: un ítem puede ser de un producto sin activar)
+    traerTodo((a, b) => sb.from("productos").select("id_producto, codigo_interno, nombre, categoria, estado")
+      .order("nombre").order("id_producto").range(a, b)),
   ]);
 
   // Deduplicar: un ítem representante por descripción+proveedor, con cuenta de repeticiones

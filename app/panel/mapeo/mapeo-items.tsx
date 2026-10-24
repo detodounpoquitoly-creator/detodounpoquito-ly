@@ -22,9 +22,13 @@ export type Producto = {
   codigo_interno: string;
   nombre: string;
   categoria: string | null;
+  estado?: string | null;
 };
 
 type Estado = "pendiente" | "guardando" | "ok" | "error";
+
+// Búsqueda sin tildes ni mayúsculas, por palabras en cualquier orden ("pinos walker" → "Walker Pinos").
+const sinTildes = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 const money = (n: string) =>
   Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
@@ -45,16 +49,15 @@ function BuscadorProducto({
   const ref = useRef<HTMLDivElement>(null);
 
   const resultados = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    if (!t || t.length < 2) return [];
+    const palabras = sinTildes(q.trim()).split(/\s+/).filter(Boolean);
+    if (!palabras.length || q.trim().length < 2) return [];
     return productos
-      .filter(
-        (p) =>
-          p.nombre.toLowerCase().includes(t) ||
-          p.codigo_interno.toLowerCase().includes(t) ||
-          (p.categoria ?? "").toLowerCase().includes(t)
-      )
-      .slice(0, 10);
+      .filter((p) => {
+        const texto = sinTildes(`${p.nombre} ${p.codigo_interno} ${p.categoria ?? ""}`);
+        return palabras.every((w) => texto.includes(w));
+      })
+      .sort((a, b) => Number(a.estado === "INACTIVO") - Number(b.estado === "INACTIVO"))
+      .slice(0, 15);
   }, [q, productos]);
 
   useEffect(() => {
@@ -115,13 +118,69 @@ function BuscadorProducto({
               >
                 <span className="font-semibold">{p.nombre}</span>
                 <span className="ml-2 text-xs text-muted">
-                  {p.codigo_interno} · {p.categoria ?? "—"}
+                  {p.codigo_interno} · {p.categoria ?? "—"}{p.estado === "INACTIVO" ? " · inactivo" : ""}
                 </span>
               </button>
             </li>
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+// Buscar un producto existente y vincular el ítem (pestañas Pendientes y Para crear). "Unidades por bulto": un pack
+// x12 del comprobante son 12 unidades del producto, así el costo queda por unidad. `children`: otros botones de la fila.
+function Vinculador({
+  item, productos, onVinculado, children,
+}: {
+  item: ItemSinVincular; productos: Producto[]; onVinculado: () => void; children?: React.ReactNode;
+}) {
+  const [productoSel, setProductoSel] = useState<Producto | null>(null);
+  const [guardarAlias, setGuardarAlias] = useState(true);
+  const [factor, setFactor] = useState("1");
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+
+  async function vincular() {
+    if (!productoSel) return;
+    setGuardando(true); setError("");
+    const r = await fetch("/api/mapeo/vincular", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_item: item.id_item, id_producto: productoSel.id_producto, guardar_alias: guardarAlias, factor_unidad: Number(factor) || 1 }),
+    });
+    const j = await r.json().catch(() => ({}));
+    setGuardando(false);
+    if (!r.ok) return setError(j.error ?? "Error");
+    onVinculado();
+  }
+
+  const porUnidad = Number(item.precio_unitario) / (Number(factor) || 1);
+  return (
+    <div className="space-y-2">
+      <BuscadorProducto productos={productos} onSelect={setProductoSel} />
+      {productoSel && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+          <label className="flex items-center gap-2">
+            Unidades por bulto
+            <input className="w-16 rounded-md border border-line bg-panel px-2 py-1 text-xs outline-none focus:border-accent" type="number" min="1" step="any"
+              value={factor} onChange={(e) => setFactor(e.target.value)} />
+            {Number(factor) > 1 && <span>→ costo {money(String(porUnidad))} c/u</span>}
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" checked={guardarAlias} onChange={(e) => setGuardarAlias(e.target.checked)} className="accent-accent" />
+            Recordar para futuros comprobantes de {item.razon_social}
+          </label>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button className={`${btn} bg-accent text-white border-accent hover:bg-accent/90`} disabled={!productoSel || guardando} onClick={vincular}>
+          {guardando ? "Guardando…" : "Vincular"}
+        </button>
+        {children}
+      </div>
+      {error && <p className="text-xs text-red-500">{error}</p>}
     </div>
   );
 }
@@ -138,24 +197,8 @@ function FilaItem({
   onDone: (id_item: number, accion: "MANUAL" | "CREAR_NUEVO") => void;
 }) {
   const [accionTxt, setAccionTxt] = useState("");
-  const [productoSel, setProductoSel] = useState<Producto | null>(null);
-  const [guardarAlias, setGuardarAlias] = useState(true);
   const [estado, setEstado] = useState<Estado>("pendiente");
   const [error, setError] = useState("");
-
-  async function vincular() {
-    if (!productoSel) return;
-    setEstado("guardando");
-    const r = await fetch("/api/mapeo/vincular", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id_item: item.id_item, id_producto: productoSel.id_producto, guardar_alias: guardarAlias }),
-    });
-    const j = await r.json();
-    if (!r.ok) { setError(j.error ?? "Error"); setEstado("error"); return; }
-    setEstado("ok");
-    onDone(item.id_item, "MANUAL");
-  }
 
   function irACrearNuevo() {
     const params = new URLSearchParams({ item: String(item.id_item) });
@@ -219,31 +262,8 @@ function FilaItem({
         </div>
       </div>
 
-      {/* Buscador */}
-      <BuscadorProducto productos={productos} onSelect={setProductoSel} />
-
-      {/* Opción guardar alias */}
-      {productoSel && (
-        <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
-          <input
-            type="checkbox"
-            checked={guardarAlias}
-            onChange={(e) => setGuardarAlias(e.target.checked)}
-            className="accent-accent"
-          />
-          Recordar esta vinculación para futuros comprobantes de {item.razon_social}
-        </label>
-      )}
-
-      {/* Botones */}
-      <div className="flex gap-2 flex-wrap">
-        <button
-          className={`${btn} bg-accent text-white border-accent hover:bg-accent/90`}
-          disabled={!productoSel || estado === "guardando"}
-          onClick={vincular}
-        >
-          {estado === "guardando" ? "Guardando…" : "Vincular"}
-        </button>
+      {/* Buscador, vincular y demás acciones */}
+      <Vinculador item={item} productos={productos} onVinculado={() => { setEstado("ok"); onDone(item.id_item, "MANUAL"); }}>
         <button
           className={btn}
           onClick={irACrearNuevo}
@@ -257,7 +277,7 @@ function FilaItem({
         >
           Descartar
         </button>
-      </div>
+      </Vinculador>
 
       {/* No es un producto: escribir o elegir la acción a realizar */}
       <div className="flex gap-2 flex-wrap items-center">
@@ -281,12 +301,17 @@ function FilaItem({
   );
 }
 
+// Ítem marcado para crear: si el producto ya existe se vincula (también los "para crear" iguales del proveedor).
 function FilaParaCrear({
   item,
+  productos,
   onDescartar,
+  onVinculado,
 }: {
   item: ItemSinVincular;
+  productos: Producto[];
   onDescartar: (id: number) => void;
+  onVinculado: (item: ItemSinVincular) => void;
 }) {
   const [descartando, setDescartando] = useState(false);
 
@@ -328,7 +353,7 @@ function FilaParaCrear({
           <p className="text-xs text-muted">x{Number(item.cantidad)} · {money(item.precio_unitario)} c/u</p>
         </div>
       </div>
-      <div className="flex gap-2">
+      <Vinculador item={item} productos={productos} onVinculado={() => onVinculado(item)}>
         <button
           className={`${btn} bg-amber-500 text-white border-amber-500 hover:bg-amber-600`}
           onClick={irACrear}
@@ -342,7 +367,7 @@ function FilaParaCrear({
         >
           {descartando ? "Descartando…" : "Descartar"}
         </button>
-      </div>
+      </Vinculador>
     </div>
   );
 }
@@ -383,6 +408,11 @@ export default function MapeoItems({
 
   function handleDescartar(id_item: number) {
     setItemsParaCrear((prev) => prev.filter((i) => i.id_item !== id_item));
+  }
+
+  // La API vincula también los "para crear" con la misma descripción del mismo proveedor.
+  function handleVinculadoParaCrear(item: ItemSinVincular) {
+    setItemsParaCrear((prev) => prev.filter((i) => !(i.id_proveedor === item.id_proveedor && i.descripcion_original === item.descripcion_original)));
   }
 
   const pendientes = items.length;
@@ -447,7 +477,7 @@ export default function MapeoItems({
               ✅ No hay productos pendientes de crear
             </div>
           ) : (
-            itemsParaCrear.map((item) => <FilaParaCrear key={item.id_item} item={item} onDescartar={handleDescartar} />)
+            itemsParaCrear.map((item) => <FilaParaCrear key={item.id_item} item={item} productos={productos} onDescartar={handleDescartar} onVinculado={handleVinculadoParaCrear} />)
           )}
         </div>
       )}

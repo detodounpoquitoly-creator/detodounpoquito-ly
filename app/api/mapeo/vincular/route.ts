@@ -2,8 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 
 // POST /api/mapeo/vincular
-// body: { id_item: number, id_producto: number | null, guardar_alias: boolean }
+// body: { id_item: number, id_producto: number | null, guardar_alias: boolean, factor_unidad?: number }
 // id_producto null => marcar CREAR_NUEVO
+// factor_unidad: unidades del producto por cada unidad del comprobante (pack x12 → 12), para que el costo quede por unidad.
+// Al vincular aplica el costo del comprobante (aplicar_costos_comprobantes: solo si sube o no había; si baja, queda
+// en el aviso Productos → Costo bajó).
 export async function POST(req: NextRequest) {
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
@@ -16,8 +19,10 @@ export async function POST(req: NextRequest) {
     id_item?: number;
     id_producto?: number | null;
     guardar_alias?: boolean;
+    factor_unidad?: number;
   };
   const { id_item, id_producto, guardar_alias } = body;
+  const factor = Number(body.factor_unidad);
   if (!id_item) return NextResponse.json({ error: "id_item requerido" }, { status: 400 });
 
   // Obtener el ítem para saber descripcion y proveedor
@@ -49,7 +54,7 @@ export async function POST(req: NextRequest) {
   // Vincular el ítem individual
   const { error: errUpdate } = await sb
     .from("items_compra")
-    .update({ id_producto, estado_coincidencia: "MANUAL" })
+    .update({ id_producto, estado_coincidencia: "MANUAL", ...(factor > 0 ? { factor_unidad: factor } : {}) })
     .eq("id_item", id_item);
   if (errUpdate) return NextResponse.json({ error: errUpdate.message }, { status: 500 });
 
@@ -77,5 +82,21 @@ export async function POST(req: NextRequest) {
     propagados = propagacion ?? 0;
   }
 
-  return NextResponse.json({ ok: true, accion: "MANUAL", propagados });
+  // Ítems "para crear" con la misma descripción del mismo proveedor: vincular_duplicados excluye CREAR_NUEVO.
+  if (comp?.id_proveedor && item.descripcion_original) {
+    const { data: iguales } = await sb.from("items_compra").select("id_item, comprobantes_compra!inner(id_proveedor)")
+      .eq("comprobantes_compra.id_proveedor", comp.id_proveedor).eq("descripcion_original", item.descripcion_original)
+      .is("id_producto", null).eq("estado_coincidencia", "CREAR_NUEVO").neq("id_item", id_item);
+    const ids = (iguales ?? []).map((x) => x.id_item);
+    if (ids.length) {
+      const { error } = await sb.from("items_compra")
+        .update({ id_producto, estado_coincidencia: "MANUAL", ...(factor > 0 ? { factor_unidad: factor } : {}) })
+        .in("id_item", ids);
+      if (!error) propagados += ids.length;
+    }
+  }
+
+  const costos = await sb.rpc("aplicar_costos_comprobantes", { p_productos: [id_producto] });
+
+  return NextResponse.json({ ok: true, accion: "MANUAL", propagados, costos_actualizados: costos.data ?? 0 });
 }
