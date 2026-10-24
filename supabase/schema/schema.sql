@@ -1907,6 +1907,7 @@ CREATE OR REPLACE VIEW public.v_costos_comprobante AS
      JOIN productos p ON p.id_producto = i.id_producto
      LEFT JOIN precios pr ON pr.id_producto = i.id_producto
   WHERE c.estado::text = 'APROBADO'::text AND i.id_producto IS NOT NULL AND i.cantidad > 0::numeric AND i.importe_total > 0::numeric AND c.tipo_comprobante::text !~~* 'NOTA_%'::text
+    AND i.importe_total / i.cantidad >= 5::numeric
   ORDER BY i.id_producto, c.fecha_comprobante DESC, i.id_item DESC;
 
 -- trigger: comprobantes_compra
