@@ -66,8 +66,6 @@ const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
 
-export const FILTROS_VALIDOS = FILTROS.map((f) => f.k);
-
 export default function ProductosCliente({ filtroInicial = "todos" }: { filtroInicial?: Filtro }) {
   const [items, setItems] = useState<Form[]>([]);
   const [q, setQ] = useState("");

@@ -16,10 +16,11 @@ type Item = {
   haber: number;
 };
 
-// Cuenta corriente del proveedor, armada desde sus comprobantes aprobados (sin repetir)
-// y los pagos registrados. Facturas suman; notas de crédito y pagos restan.
-// Pagos: los movimientos PAGO cargados a mano y los de registrar_movimiento_proveedor (pagos/transferencias desde
-// Proveedores), que quedan en pagos_proveedor; su movimiento es CREDITO y por eso no se cuenta dos veces.
+// Cuenta corriente del proveedor, armada desde movimientos_cuenta_proveedor: el mismo libro que actualizan
+// aplicar_cta_cte (DEBITO por factura, CREDITO por nota de crédito) y los pagos (PAGO o CREDITO), y del que sale
+// cuentas_proveedor.saldo_deuda. Así el saldo de esta vista coincide con el guardado.
+// pagos_proveedor no se suma: cada fila tiene su movimiento en el libro (id_movimiento_cc) y se contaría dos veces;
+// solo aporta el medio de pago al concepto. comprobantes_compra aporta el tipo (Factura A, Presupuesto...).
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -33,78 +34,51 @@ export async function GET(
     const idProv = parseInt(id);
     if (!idProv) return NextResponse.json({ error: 'Proveedor inválido' }, { status: 400 });
 
-    const [comp, mov, pagos] = await Promise.all([
-      supabase
-        .from('comprobantes_compra')
-        .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante')
-        .eq('id_proveedor', idProv)
-        .eq('estado', 'APROBADO')
-        .eq('imputa_cta_cte', true),
+    const [mov, comp, pagos] = await Promise.all([
       supabase
         .from('movimientos_cuenta_proveedor')
-        .select('id_movimiento_cc,tipo,concepto,importe,fecha_operacion')
-        .eq('id_proveedor', idProv)
-        .not('tipo', 'in', '(DEBITO,CREDITO)'),
+        .select('id_movimiento_cc,tipo,concepto,referencia_id,importe,fecha_operacion')
+        .eq('id_proveedor', idProv),
+      supabase
+        .from('comprobantes_compra')
+        .select('tipo_comprobante,numero_comprobante')
+        .eq('id_proveedor', idProv),
       supabase
         .from('pagos_proveedor')
-        .select('id_pago_prov,medio_pago,monto,numero_referencia,fecha_pago')
+        .select('id_movimiento_cc,medio_pago')
         .eq('id_proveedor', idProv),
     ]);
-    if (comp.error) throw comp.error;
     if (mov.error) throw mov.error;
+    if (comp.error) throw comp.error;
     if (pagos.error) throw pagos.error;
 
-    const vistos = new Set<string>();
-    const items: Item[] = [];
+    // aplicar_cta_cte guarda el número del comprobante en referencia_id.
+    const tipoDe = new Map((comp.data ?? []).map((c) => [String(c.numero_comprobante), String(c.tipo_comprobante ?? '')]));
+    const medioDe = new Map((pagos.data ?? []).map((p) => [p.id_movimiento_cc, p.medio_pago]));
+    const etiqueta = (t: string) => t.toUpperCase()
+      .replace('NOTA_CREDITO', 'Nota de crédito')
+      .replace('NOTA_DEBITO', 'Nota de débito')
+      .replace('FACTURA', 'Factura')
+      .replace(/_/g, ' ');
 
-    for (const c of comp.data ?? []) {
-      const t = String(c.tipo_comprobante ?? '').toUpperCase();
-      const esNC = t.startsWith('NOTA_CREDITO');
-      const esFactura = t.startsWith('FACTURA') || t.startsWith('NOTA_DEBITO');
-      if (!esNC && !esFactura) continue; // remitos y otros no mueven la cuenta
-
-      const numero = String(c.numero_comprobante ?? '');
-      const clave = `${esNC ? 'NC' : 'F'}-${numero.replace(/\D/g, '').replace(/^0+/, '')}`;
-      if (vistos.has(clave)) continue;
-      vistos.add(clave);
-
-      const monto = Number(c.total_comprobante) || 0;
-      const etiqueta = t
-        .replace('NOTA_CREDITO', 'Nota de crédito')
-        .replace('NOTA_DEBITO', 'Nota de débito')
-        .replace('FACTURA', 'Factura')
-        .replace(/_/g, ' ');
-      items.push({
-        fecha: c.fecha_comprobante ?? '',
-        orden: c.id_comprobante,
-        tipo: esNC ? 'NOTA_CREDITO' : 'FACTURA',
-        concepto: `${etiqueta} ${numero}`.trim(),
-        debe: esNC ? 0 : monto,
-        haber: esNC ? monto : 0,
-      });
-    }
-
-    for (const m of mov.data ?? []) {
-      items.push({
-        fecha: m.fecha_operacion ?? '',
-        orden: 1_000_000_000 + m.id_movimiento_cc,
-        tipo: 'PAGO',
-        concepto: m.concepto || m.tipo,
-        debe: 0,
-        haber: Number(m.importe) || 0,
-      });
-    }
-
-    for (const p of pagos.data ?? []) {
-      items.push({
-        fecha: p.fecha_pago ?? '',
-        orden: 2_000_000_000 + p.id_pago_prov,
-        tipo: 'PAGO',
-        concepto: `Pago vía ${p.medio_pago}${p.numero_referencia ? ` · ${p.numero_referencia}` : ''}`,
-        debe: 0,
-        haber: Number(p.monto) || 0,
-      });
-    }
+    const items: Item[] = (mov.data ?? []).map((m) => {
+      const importe = Number(m.importe) || 0;
+      const t = tipoDe.get(String(m.referencia_id ?? ''));
+      const concepto = String(m.concepto || m.tipo);
+      const medio = medioDe.get(m.id_movimiento_cc);
+      if (m.tipo === 'DEBITO') {
+        return {
+          fecha: m.fecha_operacion ?? '', orden: m.id_movimiento_cc, tipo: 'FACTURA',
+          concepto: t ? `${etiqueta(t)} ${m.referencia_id}` : concepto, debe: importe, haber: 0,
+        };
+      }
+      const esNC = (t ?? '').toUpperCase().startsWith('NOTA_CREDITO') || /^nota de cr[eé]dito/i.test(concepto);
+      return {
+        fecha: m.fecha_operacion ?? '', orden: m.id_movimiento_cc, tipo: esNC ? 'NOTA_CREDITO' : 'PAGO',
+        concepto: esNC && t ? `${etiqueta(t)} ${m.referencia_id}` : medio && !concepto.includes(medio) ? `${concepto} · ${medio}` : concepto,
+        debe: 0, haber: importe,
+      };
+    });
 
     items.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
 
