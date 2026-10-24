@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
-import { costoConDescuento, costoConImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, PCT_REVENTA } from "@/lib/reglas-precios";
+import { costoConDescuento, costoConImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, PCT_REVENTA } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
 import { traerTodo } from "@/lib/supabase/todo";
 
@@ -25,6 +25,7 @@ type Form = {
   es_fraccion: boolean;
   tipo_fraccion: string;
   cantidad_fraccion?: number | null;
+  id_producto_padre?: number | null;
   stock_actual: number;
   stock_minimo: number;
   estado: string;
@@ -45,10 +46,11 @@ const vacio: Form = {
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
 
-export type Filtro = "todos" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
+export type Filtro = "todos" | "revisar" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
 const POR_PAGINA = 50;
 const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
   { k: "todos", t: "Todos", f: () => true },
+  { k: "revisar", t: "Precio a revisar", f: () => false }, // con los márgenes (precioARevisar en lib/reglas-precios.ts)
   { k: "stockbajo", t: "Stock bajo", f: (i) => i.estado === "ACTIVO" && i.stock_actual <= i.stock_minimo },
   { k: "negativo", t: "Stock negativo", f: (i) => i.stock_actual < 0 },
   { k: "referencia", t: "Precio de referencia", f: (i) => !!i.precio_referencia },
@@ -125,7 +127,10 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
 
   // Productos con el mismo nombre, marca y presentación que otro (lib/duplicados.ts).
   const duplicados = useMemo(() => gruposDuplicados(items), [items]);
-  const filtros = useMemo(() => FILTROS.map((x) => (x.k === "duplicados" ? { ...x, f: (i: Form) => duplicados.has(i.id_producto!) } : x)), [duplicados]);
+  // Precio a revisar: por debajo del costo con impuestos o más de 5% abajo del sugerido (p. ej. tras subir el costo).
+  const aRevisar = (i: Form) => precioARevisar(margenes, i);
+  const filtros = useMemo(() => FILTROS.map((x) => (x.k === "duplicados" ? { ...x, f: (i: Form) => duplicados.has(i.id_producto!) }
+    : x.k === "revisar" ? { ...x, f: (i: Form) => precioARevisar(margenes, i) } : x)), [duplicados, margenes]);
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = filtros.find((x) => x.k === filtro)!.f;
@@ -153,6 +158,32 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     setSel(new Set());
     setMsg(`${publicar ? "Publicados" : "Ocultados"}: ${validos.length}.` + (omitidos ? ` Omitidos por no tener precio: ${omitidos}.` : ""));
     cargar();
+  }
+  // Aplica el precio sugerido (y la reventa de la categoría) a los seleccionados; queda en historial_precios.
+  async function aplicarSugerido(ids: number[]) {
+    const lista = ids.map((id) => items.find((i) => i.id_producto === id)!).filter(Boolean)
+      .map((p) => ({ p, pub: precioSugerido(margenes, p) })).filter((x) => x.pub != null && x.pub !== x.p.precio_publico);
+    if (!lista.length) return setMsg("Ninguno de los seleccionados tiene un precio sugerido distinto del actual.");
+    if (!window.confirm(`¿Aplicar el precio sugerido a ${lista.length} productos?`)) return;
+    const { data: { user } } = await sb.auth.getUser();
+    let hechos = 0;
+    for (const { p, pub } of lista) {
+      const base = costoConImpuestos(p.costo_unitario, p), rev = precioReventa(pub!, pctReventa(p.categoria));
+      const r = await sb.from("precios").update({
+        precio_publico: pub, precio_reventa: rev, margen_publico: Math.round(margenDe(pub!, base) * 100) / 100,
+        margen_reventa: Math.round(margenDe(rev, base) * 100) / 100, fecha_actualizacion: new Date().toISOString(),
+      }).eq("id_producto", p.id_producto!);
+      if (r.error) { setMsg(`Se detuvo en ${p.nombre}: ${r.error.message}`); break; }
+      await sb.from("historial_precios").insert({
+        id_producto: p.id_producto!, precio_anterior: p.precio_publico || null, precio_nuevo: pub!,
+        tipo_cambio: pub! < p.precio_publico ? "DESCUENTO" : "AUMENTO_GENERAL",
+        porcentaje_cambio: p.precio_publico > 0 ? Math.round((pub! / p.precio_publico - 1) * 10000) / 100 : null,
+        margen_nuevo: Math.round(margenDe(pub!, base) * 100) / 100, usuario_responsable: (user?.email ?? "panel").slice(0, 100),
+        documento_ref: "Precio sugerido", motivo: "Panel de productos: precio a revisar",
+      });
+      hechos++;
+    }
+    setSel(new Set()); if (hechos === lista.length) setMsg(`Precio sugerido aplicado a ${hechos} productos.`); cargar();
   }
   const alternarSel = (id: number) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const todosPag = visiblesPag.length > 0 && visiblesPag.every((p) => sel.has(p.id_producto!));
@@ -291,7 +322,7 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {filtros.filter((x) => (x.k !== "sincosto" || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
+        {filtros.filter((x) => (!["sincosto", "revisar"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
           <button key={x.k} onClick={() => { setFiltro(x.k); setPagina(0); setSel(new Set()); }}
             className={`rounded-full border px-3 py-1 text-sm ${filtro === x.k ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
             {x.t} ({cuenta[x.k] ?? 0})
@@ -310,6 +341,9 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
             <button className={btn} onClick={() => publicar([...sel], true)}>Publicar en la tienda</button>
             <button className={btn} onClick={() => publicar([...sel], false)}>Ocultar de la tienda</button>
           </>}
+          {can("productos.costos") && can("productos.precios") && (
+            <button className={btn} onClick={() => aplicarSugerido([...sel])}>Aplicar precio sugerido</button>
+          )}
           <button className={btn} onClick={() => setSel(new Set())}>Limpiar</button>
         </div>
       )}
@@ -335,6 +369,11 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
                 <td className="p-2">{p.categoria}</td>
                 <td className={"p-2 text-right " + (p.stock_actual < 0 ? "font-semibold text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : "")}>{p.stock_actual}{p.stock_actual < 0 && " ⚠ revisar"}</td>
                 <td className="p-2 text-right">{p.precio_publico > 0 ? "$" + p.precio_publico.toLocaleString("es-AR") : <span className="text-accent">Sin precio</span>}
+                  {can("productos.costos") && aRevisar(p) && (
+                    <span className="block text-xs text-red-500" title="Por debajo del costo con impuestos o del precio sugerido por la regla">
+                      sugerido ${(precioSugerido(margenes, p) ?? 0).toLocaleString("es-AR")}
+                    </span>
+                  )}
                   {p.precio_referencia && p.precio_publico > 0 && <span className="block text-xs text-muted">Ref. carga masiva</span>}</td>
                 <td className="p-2">
                   <button disabled={!can("productos.publicar")} className={`rounded-full border px-2 py-0.5 text-xs ${p.visible_web ? "border-accent bg-accent text-accent-fg" : "border-line text-muted"}`}

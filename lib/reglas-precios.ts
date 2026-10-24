@@ -43,3 +43,25 @@ export const margenDe = (precio: number, costoBase: number) => (costoBase > 0 ? 
 
 // Costo neto con el descuento del proveedor.
 export const costoConDescuento = (lista: number, descPct: number) => Math.round(lista * (1 - descPct / 100) * 100) / 100;
+
+// Precio sugerido por la regla (margen de la categoría sobre el costo con impuestos). Solo las fracciones hijas
+// (id_producto_padre) usan los márgenes de fracción; un producto entero usa la fila "No".
+export type ProductoPrecio = Impuestos & {
+  categoria: string; tipo_fraccion: string | null; cantidad_fraccion?: number | null; id_producto_padre?: number | null;
+  costo_unitario: number; precio_publico: number;
+};
+export function precioSugerido(margenes: MargenCategoria[], p: ProductoPrecio): number | null {
+  if (!(p.costo_unitario > 0)) return null;
+  const m = margenSugerido(margenes, { categoria: p.categoria, es_fraccion: !!p.id_producto_padre, tipo_fraccion: p.tipo_fraccion, cantidad_fraccion: p.cantidad_fraccion });
+  return m == null ? null : precioPublico(costoConImpuestos(p.costo_unitario, p), m);
+}
+
+// Precio a revisar: con precio cargado y por debajo del costo con impuestos o más de 5% abajo del sugerido
+// (típico después de que sube el costo por una factura o una lista del proveedor).
+export const TOLERANCIA_SUGERIDO = 0.05;
+export function precioARevisar(margenes: MargenCategoria[], p: ProductoPrecio) {
+  if (!(p.precio_publico > 0) || !(p.costo_unitario > 0)) return false;
+  if (p.precio_publico <= costoConImpuestos(p.costo_unitario, p)) return true;
+  const s = precioSugerido(margenes, p);
+  return s != null && p.precio_publico < s * (1 - TOLERANCIA_SUGERIDO);
+}

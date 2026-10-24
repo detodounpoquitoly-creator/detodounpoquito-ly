@@ -1,6 +1,23 @@
 import Link from "next/link";
 import { usuarioActual } from "@/lib/supabase/server";
 import { puede } from "@/lib/permisos";
+import { traerTodo } from "@/lib/supabase/todo";
+import { precioARevisar, type MargenCategoria } from "@/lib/reglas-precios";
+
+// Productos con precio por debajo del costo con impuestos o del sugerido (lib/reglas-precios.ts).
+async function contarPrecioARevisar(sb: Awaited<ReturnType<typeof usuarioActual>>["sb"]) {
+  const [p, pr, m] = await Promise.all([
+    traerTodo((a, b) => sb.from("productos").select("id_producto,categoria,tipo_fraccion,cantidad_fraccion,id_producto_padre,tiene_iva,percepcion_pct,retencion_pct").eq("estado", "ACTIVO").order("id_producto").range(a, b)),
+    traerTodo((a, b) => sb.from("precios").select("id_producto,costo_unitario,precio_publico").order("id_producto").range(a, b)),
+    sb.from("margenes_categoria").select("categoria,presentacion,margen"),
+  ]);
+  const margenes = (m.data ?? []).map((x) => ({ ...x, margen: Number(x.margen) })) as MargenCategoria[];
+  const precios = new Map((pr.data ?? []).map((x) => [x.id_producto, x]));
+  return (p.data ?? []).filter((x) => {
+    const q = precios.get(x.id_producto);
+    return q && precioARevisar(margenes, { ...x, percepcion_pct: Number(x.percepcion_pct), retencion_pct: Number(x.retencion_pct), cantidad_fraccion: x.cantidad_fraccion == null ? null : Number(x.cantidad_fraccion), costo_unitario: Number(q.costo_unitario), precio_publico: Number(q.precio_publico) });
+  }).length;
+}
 import Chat from "./chat";
 
 // Agente del administrador y del vendedor (solo ve sus secciones habilitadas): resume qué requiere atención hoy. Solo lectura, sin IA externa ni costo por uso.
@@ -12,7 +29,8 @@ export default async function Asistente() {
   const ok = (k: Parameters<typeof puede>[2]) => puede(rol, permisos, k);
   const none = Promise.resolve({ count: 0 });
   const cnt = (q: PromiseLike<{ count: number | null }>) => q.then((r) => r.count ?? 0);
-  const [pedidos, propuestas, inactivos, sinCosto, ofertasVencidas, bajoStock, negativos] = await Promise.all([
+  const verCostos = admin || permisos.includes("productos.costos");
+  const [pedidos, propuestas, inactivos, sinCosto, ofertasVencidas, bajoStock, negativos, aRevisar] = await Promise.all([
     cnt(!ok("pedidos") ? none : sb.from("ventas").select("*", { count: "exact", head: true }).eq("canal", "WEB").eq("estado", "PENDIENTE")),
     cnt(!ok("propuestas") ? none : sb.from("propuestas_compra").select("*", { count: "exact", head: true }).eq("estado", "PENDIENTE")),
     cnt(!ok("productos") ? none : sb.from("productos").select("*", { count: "exact", head: true }).eq("estado", "INACTIVO")),
@@ -21,8 +39,10 @@ export default async function Asistente() {
     !ok("stock") ? Promise.resolve([] as { id_producto: number; nombre: string; stock_actual: number; stock_minimo: number }[]) : sb.from("productos").select("id_producto,nombre,stock_actual,stock_minimo").eq("estado", "ACTIVO").gt("stock_minimo", 0).limit(500)
       .then((r) => (r.data ?? []).filter((p) => Number(p.stock_actual) <= Number(p.stock_minimo))),
     cnt(!ok("stock") ? none : sb.from("productos").select("*", { count: "exact", head: true }).lt("stock_actual", 0)),
+    verCostos ? contarPrecioARevisar(sb) : Promise.resolve(0),
   ]);
   const tareas = [
+    { n: aRevisar, t: "productos con el precio por debajo del costo o del sugerido (subió el costo): revisar precio", href: "/panel/productos?filtro=revisar" },
     { n: pedidos, t: "pedidos web pendientes de pago o gestión", href: "/panel/pedidos" },
     { n: bajoStock.length, t: "productos en o bajo el stock mínimo", href: "/panel/productos?filtro=stockbajo" },
     { n: negativos, t: "productos con stock negativo (se vendió sin stock: revisar o ingresar mercadería)", href: "/panel/productos?filtro=negativo" },
