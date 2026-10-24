@@ -174,7 +174,8 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
   const [codigoPreview] = useState(generarCodigo);
   const [nombre, setNombre] = useState(nombreInicial);
   const [marca, setMarca] = useState(marcaInicial);
-  const [categoria, setCategoria] = useState<string>(CATEGORIAS[0]);
+  // Sin categoría por defecto: antes quedaba ARTÍCULOS y alimentos/químicos se cargaban con el margen equivocado.
+  const [categoria, setCategoria] = useState<string>("");
   const [esFraccionado, setEsFraccionado] = useState(false);
   const [tipoFraccion, setTipoFraccion] = useState<string>(TIPO_FRACCION[0]);
   const [cantidadPresentacion, setCantidadPresentacion] = useState("");
@@ -229,9 +230,19 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
     setFracciones((prev) => prev.filter((f) => f.id !== id));
   }
 
+  // Precio público y reventa con la regla de la categoría (lib/reglas-precios.ts).
+  function sugerirPrecio() {
+    const m = margenSugerido(margenes, { categoria, es_fraccion: false, tipo_fraccion: null });
+    if (m == null) { setError(`No hay margen cargado para ${categoria}`); return; }
+    const pub = calcPublico(costoConImpuestos(Number(costo), { tiene_iva: tieneIva }), m);
+    setPrecioPublico(String(pub));
+    setPrecioReventa(String(calcReventa(pub, pctReventa(categoria))));
+  }
+
   async function guardarProducto() {
     setError(""); setGuardando(true);
     if (!nombre.trim()) { setError("El nombre es requerido"); setGuardando(false); return; }
+    if (!categoria) { setError("Elegí la categoría"); setGuardando(false); return; }
     if (!costo || Number(costo) <= 0) { setError("El costo debe ser mayor a 0"); setGuardando(false); return; }
     if (esFraccionado && !cantidadPresentacion) { setError("Indicá la cantidad de la presentación"); setGuardando(false); return; }
 
@@ -366,7 +377,8 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
           </div>
           <div>
             <label className={label}>Categoría *</label>
-            <select className={selectCls} value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+            <select className={selectCls} value={categoria} onChange={(e) => setCategoria(e.target.value)} required>
+              <option value="" disabled>Elegí la categoría…</option>
               {CATEGORIAS.map((c) => <option key={c}>{c}</option>)}
             </select>
           </div>
@@ -428,14 +440,19 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
 
         <div className="grid grid-cols-3 gap-4 items-end">
           <div>
-            <label className={label}>Costo *</label>
+            <label className={label}>Costo neto (sin IVA) *</label>
             <input className={inputCls} type="number" min="0" step="0.01" value={costo} onChange={(e) => setCosto(e.target.value)} placeholder="0.00" />
           </div>
-          <label className="flex items-center gap-2 text-sm cursor-pointer pb-2">
+          <label className="flex items-center gap-2 text-sm cursor-pointer pb-2" title="Desmarcar solo si el producto no paga IVA (exento o factura sin IVA discriminado)">
             <input type="checkbox" className="accent-accent" checked={tieneIva} onChange={(e) => setTieneIva(e.target.checked)} />
-            Tiene IVA
+            Paga IVA 21%
           </label>
+          <button type="button" onClick={sugerirPrecio} disabled={!categoria || !(Number(costo) > 0)}
+            className="mb-1 rounded-md border border-accent px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10 disabled:opacity-40">
+            Calcular precio
+          </button>
         </div>
+        <p className="text-xs text-muted">El precio se calcula sobre el costo con IVA, con el margen de la categoría (como la planilla Prod).</p>
 
         <div className="grid grid-cols-3 gap-4">
           <div>
