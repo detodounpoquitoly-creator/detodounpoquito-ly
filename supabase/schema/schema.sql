@@ -1,4 +1,4 @@
--- Esquema public del proyecto Supabase dmnqrjuhqeranentmnsb, leído del catálogo de Postgres el 2026-10-23.
+-- Esquema public del proyecto Supabase dmnqrjuhqeranentmnsb, leído del catálogo de Postgres el 2026-10-24.
 -- Referencia de solo lectura (equivalente a 'supabase db dump --schema-only' para el esquema public). NO es una migración: no ejecutar.
 
 -- tabla: acciones_item
@@ -455,6 +455,8 @@ CREATE TABLE public.productos (
   stock_confirmado_at timestamp with time zone,
   id_producto_padre integer,
   cantidad_fraccion numeric,
+  percepcion_pct numeric(5,2) DEFAULT 0 NOT NULL,
+  retencion_pct numeric(5,2) DEFAULT 0 NOT NULL,
   CONSTRAINT productos_codigo_interno_key UNIQUE (codigo_interno),
   CONSTRAINT productos_pkey PRIMARY KEY (id_producto),
   CONSTRAINT productos_id_producto_padre_fkey FOREIGN KEY (id_producto_padre) REFERENCES productos(id_producto)
@@ -1309,12 +1311,17 @@ begin
     if not public.tiene_permiso('productos.datos') then raise exception 'Sin permiso para crear productos'; end if;
     if new.imagen_url is not null and not public.tiene_permiso('productos.imagen') then raise exception 'Sin permiso para editar la imagen'; end if;
     if new.visible_web and not public.tiene_permiso('productos.publicar') then raise exception 'Sin permiso para publicar productos'; end if;
+    if (new.percepcion_pct <> 0 or new.retencion_pct <> 0) and not public.tiene_permiso('productos.costos') then raise exception 'Sin permiso para editar percepción o retención'; end if;
     return new;
   end if;
   if (new.codigo_interno, new.nombre, new.categoria, new.marca, new.descripcion, new.tiene_iva, new.es_fraccion, new.tipo_fraccion)
      is distinct from (old.codigo_interno, old.nombre, old.categoria, old.marca, old.descripcion, old.tiene_iva, old.es_fraccion, old.tipo_fraccion)
      and not public.tiene_permiso('productos.datos') then
     raise exception 'Sin permiso para editar nombre, código, categoría, marca, descripción, IVA o fraccionado';
+  end if;
+  if (new.percepcion_pct, new.retencion_pct) is distinct from (old.percepcion_pct, old.retencion_pct)
+     and not public.tiene_permiso('productos.costos') then
+    raise exception 'Sin permiso para editar percepción o retención';
   end if;
   if new.imagen_url is distinct from old.imagen_url and not public.tiene_permiso('productos.imagen') then
     raise exception 'Sin permiso para editar la imagen';
@@ -1385,6 +1392,15 @@ begin
     raise exception 'Venta sin envío cargado';
   end if;
 end $function$
+;
+
+-- funcion: norm_categoria
+CREATE OR REPLACE FUNCTION public.norm_categoria(c text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$ select regexp_replace(upper(translate(coalesce(c,''), 'áéíóúÁÉÍÓÚ', 'aeiouAEIOU')), 'S$', '') $function$
 ;
 
 -- funcion: obtener_cambios_recientes_costos
@@ -1572,9 +1588,14 @@ begin
     if not found then
       insert into precios (id_producto, costo_unitario, fecha_actualizacion) values (prod.id_producto, v_cost, now());
     elsif coalesce(pr.costo_unitario,0) <> v_cost then
+      -- Como la planilla Prod: margen sobre el costo con IVA + percepción + retención.
+      v_pp := ceil(v_cost * (1 + case when prod.tiene_iva then 0.21 else 0 end + prod.percepcion_pct/100 + prod.retencion_pct/100)
+                   * (1 + coalesce(pr.margen_publico,0)/100) / 100) * 100;
       update precios set costo_unitario = v_cost,
-        precio_publico  = case when coalesce(pr.margen_publico,0)  > 0 then ceil(v_cost * (1 + pr.margen_publico/100) / 100) * 100 else pr.precio_publico end,
-        precio_reventa  = case when coalesce(pr.margen_reventa,0) > 0 then v_cost * (1 + pr.margen_reventa/100) else pr.precio_reventa end,
+        precio_publico  = case when coalesce(pr.margen_publico,0) > 0 then v_pp else pr.precio_publico end,
+        precio_reventa  = case when coalesce(pr.margen_publico,0) > 0
+                               then round(v_pp * case when public.norm_categoria(prod.categoria) = 'ARTICULO' then 0.87 else 0.93 end)
+                               else pr.precio_reventa end,
         fecha_actualizacion = now()
       where id_precio = pr.id_precio;
       insert into historial_costos (id_producto, costo_anterior, costo_nuevo, origen_cambio, usuario_responsable)

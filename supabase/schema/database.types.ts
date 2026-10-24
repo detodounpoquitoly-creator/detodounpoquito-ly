@@ -1269,7 +1269,9 @@ export type Database = {
           imagen_url_opcion: string | null
           marca: string | null
           nombre: string
+          percepcion_pct: number
           precio_referencia: boolean
+          retencion_pct: number
           stock_actual: number
           stock_confirmado_at: string | null
           stock_minimo: number
@@ -1296,7 +1298,9 @@ export type Database = {
           imagen_url_opcion?: string | null
           marca?: string | null
           nombre: string
+          percepcion_pct?: number
           precio_referencia?: boolean
+          retencion_pct?: number
           stock_actual?: number
           stock_confirmado_at?: string | null
           stock_minimo?: number
@@ -1323,7 +1327,9 @@ export type Database = {
           imagen_url_opcion?: string | null
           marca?: string | null
           nombre?: string
+          percepcion_pct?: number
           precio_referencia?: boolean
+          retencion_pct?: number
           stock_actual?: number
           stock_confirmado_at?: string | null
           stock_minimo?: number
@@ -1939,6 +1945,7 @@ export type Database = {
         Args: { p_id_venta: number; p_medio: string }
         Returns: undefined
       }
+      norm_categoria: { Args: { c: string }; Returns: string }
       obtener_cambios_recientes_costos: {
         Args: { dias_atras?: number }
         Returns: {

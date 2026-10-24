@@ -40,7 +40,7 @@ const responder = (p: typeof PROV[string], margenes: typeof MARGENES): Responder
     case "proveedores:select": return { data: { id_proveedor: p.id }, error: null };
     case "alias_producto_proveedor:select": return { data: p.alias.map(([d, id]) => ({ descripcion_original: d, id_producto: id })), error: null };
     case "items_compra:select": return { data: [], error: null };
-    case "productos:select": return { data: de.map(([, id, nombre]) => ({ id_producto: id, nombre, categoria: "ALIMENTOS", es_fraccion: true, tipo_fraccion: "kg", estado: "ACTIVO" })), error: null };
+    case "productos:select": return { data: de.map(([, id, nombre]) => ({ id_producto: id, nombre, categoria: "ALIMENTOS", es_fraccion: true, tipo_fraccion: "kg", estado: "ACTIVO", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0 })), error: null };
     case "precios:select": return { data: de.map(([, id, , pub]) => ({ id_producto: id, costo_unitario: 0, margen_publico: 0, precio_publico: pub, margen_reventa: 0, precio_reventa: 0 })), error: null };
     case "margenes_categoria:select": return { data: margenes, error: null };
   }
@@ -67,7 +67,8 @@ for (const nombre of ["nestle", "zamparo"]) {
     const r = await importar(nombre);
     for (const f of r.filas.filter((x) => x.vinculo === "alias")) {
       assert.deepEqual([f.estado, f.margen, f.margen_origen], ["aplicar", 55, "categoria"], f.detalle);
-      assert.equal(f.precio_publico_nuevo, Math.ceil((f.costo_nuevo! * 1.55) / 100) * 100);
+      // Margen sobre el costo con IVA (planilla Prod): costo × 1,21 × 1,55.
+      assert.equal(f.precio_publico_nuevo, Math.ceil(((Math.round(f.costo_nuevo! * 121) / 100) * 1.55) / 100) * 100);
     }
   });
 

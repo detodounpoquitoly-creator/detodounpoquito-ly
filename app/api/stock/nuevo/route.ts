@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
+import { costoConImpuestos, margenDe } from "@/lib/reglas-precios";
 
 // POST /api/stock/nuevo
 // Modo 1 — producto base: { producto, precios, id_item? }
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest) {
     // Leer parent para heredar categoria, marca, etc.
     const { data: padre } = await sb
       .from("productos")
-      .select("categoria, marca, tiene_iva, tipo_fraccion, estado, visible_web, nombre")
+      .select("categoria, marca, tiene_iva, percepcion_pct, retencion_pct, tipo_fraccion, estado, visible_web, nombre")
       .eq("id_producto", id_producto_padre)
       .single();
 
@@ -69,13 +70,11 @@ export async function POST(req: NextRequest) {
       .map((b: number) => b.toString(16).padStart(2, "0").toUpperCase())
       .join("");
 
+    // Márgenes sobre el costo con IVA + percepción + retención del padre (lib/reglas-precios.ts).
     const costoFrac = fraccion.costo;
-    const margenPublico = costoFrac && fraccion.precioPublico
-      ? (((fraccion.precioPublico - costoFrac) / costoFrac) * 100)
-      : 0;
-    const margenReventa = costoFrac && fraccion.precioReventa
-      ? (((fraccion.precioReventa - costoFrac) / costoFrac) * 100)
-      : 0;
+    const base = costoFrac ? costoConImpuestos(costoFrac, padre) : 0;
+    const margenPublico = base && fraccion.precioPublico ? margenDe(fraccion.precioPublico, base) : 0;
+    const margenReventa = base && fraccion.precioReventa ? margenDe(fraccion.precioReventa, base) : 0;
 
     const { data: frac, error: errFrac } = await sb
       .from("productos")
@@ -92,6 +91,8 @@ export async function POST(req: NextRequest) {
         estado: padre.estado,
         visible_web: padre.visible_web,
         tiene_iva: padre.tiene_iva,
+        percepcion_pct: padre.percepcion_pct,
+        retencion_pct: padre.retencion_pct,
         usuario_actualizacion: user.email,
       })
       .select("id_producto")

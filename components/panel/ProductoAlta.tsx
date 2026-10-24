@@ -1,6 +1,8 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import { costoConImpuestos, margenSugerido, pctReventa, precioPublico as calcPublico, precioReventa as calcReventa, type MargenCategoria } from "@/lib/reglas-precios";
 
 const CATEGORIAS = ["ARTÍCULOS", "ALIMENTOS", "QUÍMICOS"] as const;
 const TIPO_FRACCION = ["unidad", "kg", "litro"] as const;
@@ -36,10 +38,15 @@ const label = "block text-xs font-medium text-muted mb-1";
 const inputCls = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const selectCls = inputCls;
 
-function calcMargen(costo: number, precio: number): string {
-  if (!costo || !precio) return "0.00";
-  return (((precio - costo) / costo) * 100).toFixed(2);
+// Margen sobre el costo con impuestos (lib/reglas-precios.ts), la misma base que usa el resto del panel.
+function calcMargen(costo: number, precio: number, tieneIva: boolean): string {
+  const base = costoConImpuestos(costo, { tiene_iva: tieneIva });
+  if (!base || !precio) return "0.00";
+  return (((precio - base) / base) * 100).toFixed(2);
 }
+
+// Datos del padre para sugerir costo y precio de cada fracción.
+type Sugerencia = { costoUnidad: number; tieneIva: boolean; categoria: string; tipoFraccion: string; margenes: MargenCategoria[] };
 
 function generarCodigo(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(4)))
@@ -51,11 +58,13 @@ function generarCodigo(): string {
 function FilaFraccion({
   frac,
   idProductoPadre,
+  sug,
   onGuardar,
   onEliminar,
 }: {
   frac: Fraccion;
   idProductoPadre: number;
+  sug: Sugerencia;
   onGuardar: (id: string, datos: Partial<Fraccion> & { id_producto?: number }) => void;
   onEliminar: (id: string) => void;
 }) {
@@ -74,6 +83,20 @@ function FilaFraccion({
         <span className="text-xs text-green-600">{cantidad} · costo ${Number(costo).toLocaleString("es-AR")}</span>
       </div>
     );
+  }
+
+  // Costo = costo del padre por unidad × cantidad; precio con el margen x1/x3/x5 (o el del tipo) sobre el costo con impuestos.
+  function cambiarCantidad(v: string) {
+    setCantidad(v);
+    const n = Number(v);
+    if (!(n > 0) || !(sug.costoUnidad > 0)) return;
+    const c = Math.round(sug.costoUnidad * n * 100) / 100;
+    setCosto(c.toFixed(2));
+    const m = margenSugerido(sug.margenes, { categoria: sug.categoria, es_fraccion: true, tipo_fraccion: sug.tipoFraccion, cantidad_fraccion: n });
+    if (m == null) return;
+    const pub = calcPublico(costoConImpuestos(c, { tiene_iva: sug.tieneIva }), m);
+    setPrecioPublico(String(pub));
+    setPrecioReventa(String(calcReventa(pub, pctReventa(sug.categoria))));
   }
 
   async function guardar() {
@@ -109,7 +132,7 @@ function FilaFraccion({
         <div>
           <label className={label}>Cantidad</label>
           <input className={inputCls} type="number" min="0.01" step="0.01" value={cantidad}
-            onChange={(e) => setCantidad(e.target.value)} placeholder="ej: 1, 3, 5" />
+            onChange={(e) => cambiarCantidad(e.target.value)} placeholder="ej: 1, 3, 5" />
         </div>
         <div>
           <label className={label}>Costo unitario</label>
@@ -166,8 +189,13 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
   const [costo, setCosto] = useState(costoInicial ? String(costoInicial) : "");
   const [precioPublico, setPrecioPublico] = useState("");
   const [precioReventa, setPrecioReventa] = useState("");
-  const margenPublico = calcMargen(Number(costo), Number(precioPublico));
-  const margenReventa = calcMargen(Number(costo), Number(precioReventa));
+  const margenPublico = calcMargen(Number(costo), Number(precioPublico), tieneIva);
+  const margenReventa = calcMargen(Number(costo), Number(precioReventa), tieneIva);
+  const [margenes, setMargenes] = useState<MargenCategoria[]>([]);
+  useEffect(() => {
+    supabaseBrowser().from("margenes_categoria").select("categoria,presentacion,margen")
+      .then((r) => setMargenes((r.data ?? []).map((m) => ({ ...m, margen: Number(m.margen) }))));
+  }, []);
 
   // Fase 2: fracciones (solo si esFraccionado)
   const [productoCreado, setProductoCreado] = useState<ProductoCreado | null>(null);
@@ -294,6 +322,10 @@ export default function ProductoAlta({ idItem, nombreInicial = "", marcaInicial 
                 key={f.id}
                 frac={f}
                 idProductoPadre={productoCreado.id_producto}
+                sug={{
+                  costoUnidad: productoCreado.costo_unitario / (Number(productoCreado.cantidad_fraccion) || 1),
+                  tieneIva, categoria, tipoFraccion: productoCreado.tipo_fraccion ?? "", margenes,
+                }}
                 onGuardar={onFraccionGuardada}
                 onEliminar={onFraccionEliminar}
               />

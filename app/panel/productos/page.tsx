@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
-import { costoConDescuento, margenSugerido, precioPublico, precioReventa, PCT_REVENTA } from "@/lib/reglas-precios";
+import { costoConDescuento, costoConImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, PCT_REVENTA } from "@/lib/reglas-precios";
 
 const sb = supabaseBrowser();
 
@@ -15,6 +15,8 @@ type Form = {
   descripcion: string;
   imagen_url: string;
   tiene_iva: boolean;
+  percepcion_pct: number;
+  retencion_pct: number;
   es_fraccion: boolean;
   tipo_fraccion: string;
   cantidad_fraccion?: number | null;
@@ -33,7 +35,7 @@ type Form = {
 
 const vacio: Form = {
   codigo_interno: "", nombre: "", categoria: "", marca: "", descripcion: "",
-  imagen_url: "", tiene_iva: true, es_fraccion: false, tipo_fraccion: "",
+  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, es_fraccion: false, tipo_fraccion: "",
   stock_actual: 0, stock_minimo: 0, estado: "ACTIVO", visible_web: false,
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
@@ -90,6 +92,7 @@ export default function ProductosPage() {
         precio_reventa: Number(precios.get(x.id_producto)?.precio_reventa ?? 0),
         margen_publico: Number(precios.get(x.id_producto)?.margen_publico ?? 0),
         stock_actual: Number(x.stock_actual), stock_minimo: Number(x.stock_minimo),
+        percepcion_pct: Number(x.percepcion_pct ?? 0), retencion_pct: Number(x.retencion_pct ?? 0),
       }))
     );
   }
@@ -158,6 +161,7 @@ export default function ProductosPage() {
     if (can("productos.stock")) prod.stock_minimo = f.stock_minimo;
     // Al cargar el costo real, el precio deja de ser "de referencia".
     if (can("productos.costos") && f.costo_unitario > 0) prod.precio_referencia = false;
+    if (can("productos.costos")) Object.assign(prod, { percepcion_pct: f.percepcion_pct, retencion_pct: f.retencion_pct });
     if (can("productos.publicar")) { prod.estado = f.estado; prod.visible_web = f.visible_web; }
     let id = f.id_producto;
     if (id) {
@@ -177,7 +181,8 @@ export default function ProductosPage() {
         });
       }
     }
-    const margen = (v: number) => (f.costo_unitario > 0 ? ((v - f.costo_unitario) / f.costo_unitario) * 100 : 0);
+    // Margen guardado sobre el costo con impuestos (la misma base con que se calcula el precio).
+    const margen = (v: number) => margenDe(v, costoConImpuestos(f.costo_unitario, f));
     if (can("productos.costos")) {
       const precio: any = {
         id_producto: id, costo_unitario: f.costo_unitario,
@@ -239,12 +244,14 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
   const AUX0 = { conDesc: false, lista: 0, desc: 0, pct: PCT_REVENTA, verMargen: false, verReventa: false };
   const [aux, setAux] = useState(AUX0);
   const abierto = form !== null;
-  useEffect(() => { if (!abierto) setAux(AUX0); }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Recalcula todo en cadena: costo neto (con descuento del proveedor) → margen sugerido → público → reventa.
+  // Reventa: 87% del público en ARTÍCULOS y 93% en el resto (como la planilla Prod).
+  useEffect(() => { setAux(abierto ? { ...AUX0, pct: pctReventa(form?.categoria) } : AUX0); }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Recalcula todo en cadena: costo neto (con descuento del proveedor) → margen sugerido → público sobre el costo
+  // con IVA + percepción + retención → reventa.
   const recalc = (n: Form, a = aux): Form => {
     if (a.conDesc) n.costo_unitario = costoConDescuento(a.lista, a.desc);
     if (n.margen_publico <= 0) { const m = sugerido(n); if (m != null) n.margen_publico = m; }
-    if (n.costo_unitario > 0 && n.margen_publico > 0) n.precio_publico = calc(n.costo_unitario, n.margen_publico);
+    if (n.costo_unitario > 0 && n.margen_publico > 0) n.precio_publico = calc(costoConImpuestos(n.costo_unitario, n), n.margen_publico);
     n.precio_reventa = precioReventa(n.precio_publico, a.pct);
     return n;
   };
@@ -258,11 +265,15 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
     if (k === "categoria" || k === "es_fraccion" || k === "tipo_fraccion") {
       const m = sugerido(n);
       if (m != null) n.margen_publico = m;
-      return recalc(n);
+      if (k !== "categoria") return recalc(n);
+      const a = { ...aux, pct: pctReventa(v) };
+      setAux(a);
+      return recalc(n, a);
     }
+    if (k === "tiene_iva") return recalc(n);
     return n;
   });
-  const numCalc = (k: "costo_unitario" | "margen_publico") => (e: any) => {
+  const numCalc = (k: "costo_unitario" | "margen_publico" | "percepcion_pct" | "retencion_pct") => (e: any) => {
     const v = Number(e.target.value);
     setForm((f) => (f ? recalc({ ...f, [k]: v }) : f));
   };
@@ -380,8 +391,14 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
                     <label className="text-sm">Costo con descuento<input readOnly className={input + " opacity-70"} value={form.costo_unitario} /></label>
                   </div>
                 ) : (
-                  <label className="block text-sm">Costo<input type="number" step="any" className={input} value={form.costo_unitario} onChange={numCalc("costo_unitario")} /></label>
+                  <label className="block text-sm">Costo neto (sin IVA)<input type="number" step="any" className={input} value={form.costo_unitario} onChange={numCalc("costo_unitario")} /></label>
                 )}
+                <div className="grid grid-cols-3 gap-3">
+                  <label className="text-sm">Percepción %<input type="number" step="any" className={input} value={form.percepcion_pct} onChange={numCalc("percepcion_pct")} /></label>
+                  <label className="text-sm">Retención %<input type="number" step="any" className={input} value={form.retencion_pct} onChange={numCalc("retencion_pct")} /></label>
+                  <label className="text-sm">Costo con impuestos<input readOnly className={input + " opacity-70"} value={costoConImpuestos(form.costo_unitario, form)} /></label>
+                </div>
+                <p className="text-xs text-muted">El margen se aplica sobre el costo con IVA{form.tiene_iva ? ` (${IVA_PCT}%)` : " (sin IVA)"} + percepción + retención.</p>
               </div>
               )}
               <label className="text-sm">Precio público{form.precio_referencia && <span className="ml-1 text-xs text-muted">(referencia de carga masiva: se quita al cargar el costo)</span>}<input disabled={!can("productos.precios")} type="number" step="any" className={input} value={form.precio_publico} onChange={precioManual} /></label>

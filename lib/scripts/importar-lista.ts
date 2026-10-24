@@ -2,7 +2,8 @@
 // - Formato del archivo: configuraciones_mapeo (por id_mapeo, o el mismo objeto enviado en el pedido).
 // - Vínculo fila → producto: alias_producto_proveedor (descripción exacta, normalizada como en la Edge Function)
 //   y, si no hay alias, el código del proveedor ya vinculado en items_compra de sus comprobantes.
-// - Reglas: lib/reglas-precios.ts (margenes_categoria, redondeo a la centena, reventa 93%) y el umbral de 50%
+// - Reglas: lib/reglas-precios.ts (margenes_categoria sobre costo con IVA + percepción + retención, redondeo a la
+//   centena, reventa 87% en ARTÍCULOS y 93% en el resto) y el umbral de 50%
 //   de diferencia "sospechosa" de CostosComprobantes. tipo_cambio según el check de historial_precios:
 //   AUMENTO_GENERAL si el precio sube, DESCUENTO si baja (COMPROBANTE y MANUAL quedan para sus orígenes).
 // - Escribe: precios, productos.precio_referencia, historial_costos, historial_precios y
@@ -10,7 +11,7 @@
 // Requiere el cliente con sesión de administrador (las políticas de precios/productos exigen es_admin).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
-import { costoConDescuento, margenDe, margenSugerido, precioPublico, precioReventa, type MargenCategoria } from "@/lib/reglas-precios";
+import { costoConDescuento, costoConImpuestos, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, type MargenCategoria } from "@/lib/reglas-precios";
 
 type Sb = SupabaseClient<Database>;
 type MapeoRow = Database["public"]["Tables"]["configuraciones_mapeo"]["Row"];
@@ -261,8 +262,8 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     f.margen = actual > 0 ? actual : sug;
     f.margen_origen = actual > 0 ? "actual" : sug !== null ? "categoria" : null;
     if (f.margen === null || f.margen <= 0) { f.estado = "sin_margen"; f.detalle = `Sin margen en el producto ni en margenes_categoria para ${p.categoria}${p.es_fraccion ? ` / ${p.tipo_fraccion}` : ""}`; continue; }
-    f.precio_publico_nuevo = precioPublico(f.costo_nuevo, f.margen);
-    f.precio_reventa_nuevo = precioReventa(f.precio_publico_nuevo);
+    f.precio_publico_nuevo = precioPublico(costoConImpuestos(f.costo_nuevo, p), f.margen);
+    f.precio_reventa_nuevo = precioReventa(f.precio_publico_nuevo, pctReventa(p.categoria));
     f.tipo_cambio = f.precio_publico_nuevo > f.precio_publico_anterior ? "AUMENTO_GENERAL" : f.precio_publico_nuevo < f.precio_publico_anterior ? "DESCUENTO" : null;
     f.detalle = `Costo ${f.costo_anterior} → ${f.costo_nuevo}; público ${f.precio_publico_anterior} → ${f.precio_publico_nuevo} (margen ${f.margen}% ${f.margen_origen === "actual" ? "del producto" : "de la categoría"})`;
   }
@@ -278,9 +279,10 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (f.estado !== "aplicar") continue;
     const id = f.id_producto!, costo = f.costo_nuevo!, pub = f.precio_publico_nuevo!, rev = f.precio_reventa_nuevo!;
     const pr = precioPorId.get(id);
+    const base = costoConImpuestos(costo, prodPorId.get(id)!);
     const valores = {
-      costo_unitario: costo, margen_publico: r2(margenDe(pub, costo)), precio_publico: pub,
-      margen_reventa: r2(margenDe(rev, costo)), precio_reventa: rev, fecha_actualizacion: ahora,
+      costo_unitario: costo, margen_publico: r2(margenDe(pub, base)), precio_publico: pub,
+      margen_reventa: r2(margenDe(rev, base)), precio_reventa: rev, fecha_actualizacion: ahora,
     };
     const w = pr
       ? await sb.from("precios").update(valores).eq("id_producto", id)

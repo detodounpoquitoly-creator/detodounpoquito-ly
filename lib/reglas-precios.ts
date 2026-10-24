@@ -1,29 +1,45 @@
-// Reglas de precios compartidas por la pantalla de productos (app/panel/productos) y el importador de listas
-// (lib/scripts/importar-lista.ts). Los márgenes salen de la tabla margenes_categoria.
+// Reglas de precios compartidas por la pantalla de productos (app/panel/productos), el alta de productos y el
+// importador de listas (lib/scripts/importar-lista.ts). Los márgenes salen de la tabla margenes_categoria.
+// Fórmula de la planilla Prod (Drive "Comprobantes Recibidos/Prod", hoja Cod):
+//   precio = ceil(costo neto con descuento × (1 + IVA + percepción + retención) × (1 + margen) / 100) × 100
+// El costo que se guarda en precios.costo_unitario es el neto de la factura (sin IVA); el margen va sobre el costo
+// con impuestos. La función registrar_compra de la base usa la misma fórmula.
 
 export type MargenCategoria = { categoria: string; presentacion: string; margen: number };
+export type Impuestos = { tiene_iva: boolean; percepcion_pct?: number | null; retencion_pct?: number | null };
 
-// Reventa como % del precio público (valor inicial del formulario de productos).
+export const IVA_PCT = 21;
+
+// Reventa como % del precio público: 87% en ARTÍCULOS y 93% en el resto (como la planilla).
 export const PCT_REVENTA = 93;
+export const pctReventa = (categoria: string | null | undefined) => (norm(categoria).replace(/s$/, "") === "articulo" ? 87 : PCT_REVENTA);
 
 // Ignora tildes y mayúsculas ("ARTÍCULOS" en productos vs "ARTICULOS" en margenes_categoria).
 export const norm = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
-// Margen sugerido según categoría (y presentación si es fraccionado; si no, la fila con presentación "No").
-export function margenSugerido(margenes: MargenCategoria[], p: { categoria: string; es_fraccion: boolean; tipo_fraccion: string | null }) {
+// Margen sugerido según categoría. Fraccionado: primero la fila "x1"/"x3"/"x5" según la cantidad de la fracción,
+// después la de su tipo (kg, 250 cc…). Entero: la fila con presentación "No".
+export function margenSugerido(margenes: MargenCategoria[], p: { categoria: string; es_fraccion: boolean; tipo_fraccion: string | null; cantidad_fraccion?: number | null }) {
   const cat = norm(p.categoria).replace(/s$/, "");
   const rows = margenes.filter((m) => norm(m.categoria).replace(/s$/, "") === cat);
-  const pres = p.es_fraccion ? rows.find((m) => norm(m.presentacion) === norm(p.tipo_fraccion)) : rows.find((m) => m.presentacion === "No");
+  const pres = p.es_fraccion
+    ? (p.cantidad_fraccion ? rows.find((m) => norm(m.presentacion) === `x${Number(p.cantidad_fraccion)}`) : undefined)
+      ?? rows.find((m) => norm(m.presentacion) === norm(p.tipo_fraccion))
+    : rows.find((m) => m.presentacion === "No");
   return pres ? Number(pres.margen) : null;
 }
 
-// Precio público = costo × (1 + margen/100), redondeado hacia arriba a la centena.
-export const precioPublico = (costo: number, margen: number) => Math.ceil((costo * (1 + margen / 100)) / 100) * 100;
+// Costo sobre el que se aplica el margen: neto × (1 + IVA + percepción + retención).
+export const costoConImpuestos = (costo: number, p: Impuestos) =>
+  Math.round(costo * (1 + ((p.tiene_iva ? IVA_PCT : 0) + Number(p.percepcion_pct ?? 0) + Number(p.retencion_pct ?? 0)) / 100) * 100) / 100;
+
+// Precio público = costo con impuestos × (1 + margen/100), redondeado hacia arriba a la centena.
+export const precioPublico = (costoBase: number, margen: number) => Math.ceil((costoBase * (1 + margen / 100)) / 100) * 100;
 
 export const precioReventa = (publico: number, pct = PCT_REVENTA) => (publico > 0 ? Math.round((publico * pct) / 100) : 0);
 
-// Margen que se guarda en precios: (precio − costo) / costo × 100.
-export const margenDe = (precio: number, costo: number) => (costo > 0 ? ((precio - costo) / costo) * 100 : 0);
+// Margen que se guarda en precios: (precio − costo con impuestos) / costo con impuestos × 100.
+export const margenDe = (precio: number, costoBase: number) => (costoBase > 0 ? ((precio - costoBase) / costoBase) * 100 : 0);
 
 // Costo neto con el descuento del proveedor.
 export const costoConDescuento = (lista: number, descPct: number) => Math.round(lista * (1 - descPct / 100) * 100) / 100;
