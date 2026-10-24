@@ -1,153 +1,118 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { supabaseServer } from "@/lib/supabase/server";
-import { costoConImpuestos, margenDe } from "@/lib/reglas-precios";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/supabase/schema/database.types";
+import { usuarioActual } from "@/lib/supabase/server";
+import { costoConImpuestos, margenDe, type Impuestos } from "@/lib/reglas-precios";
 
-// POST /api/stock/nuevo
-// Modo 1 — producto base: { producto, precios, id_item? }
-// Modo 2 — fracción: { fraccion, id_fraccion_temp, id_producto_padre }
+// POST /api/stock/nuevo — alta de productos del panel (components/panel/ProductoForm.tsx, vistas stock y gestión).
+// Modo 1 — producto: { producto, precios, id_item? }
+// Modo 2 — fracción de un producto ya creado: { fraccion, id_producto_padre }
+// Corre con la sesión del usuario: RLS y los triggers de guardia de productos/precios vuelven a comprobar todo.
+// Cada campo se guarda solo si el usuario tiene el permiso (administrador: todos):
+//   productos.datos (alta) · productos.costos (costo, percepción, retención) · productos.precios (precios)
+//   productos.stock (stock mínimo) · productos.publicar (estado, visible en la web) · productos.imagen
+// El margen se calcula acá, sobre el costo con IVA + percepción + retención (lib/reglas-precios.ts).
+type Sb = SupabaseClient<Database>;
+type ProductoIn = {
+  codigo_interno: string; nombre: string; marca?: string | null; categoria: string;
+  tipo_fraccion?: string | null; cantidad_fraccion?: number | null;
+  stock_minimo?: number; stock_actual?: number; estado?: string; visible_web?: boolean;
+  tiene_iva: boolean; percepcion_pct?: number; retencion_pct?: number;
+  descripcion?: string | null; imagen_url?: string | null;
+};
+type PreciosIn = { costo_unitario: number; precio_publico: number; precio_reventa: number };
+type FraccionIn = { nombre: string; cantidad: number; costo: number; precioPublico: number; precioReventa: number };
+
+const err = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+// Costo y precios según permisos. Con costos: tabla precios; solo precios: fijar_precios (no expone el costo).
+async function guardarPrecios(sb: Sb, puede: (p: string) => boolean, id: number, p: PreciosIn, imp: Impuestos) {
+  if (puede("productos.costos")) {
+    const base = costoConImpuestos(p.costo_unitario, imp);
+    const fila: Database["public"]["Tables"]["precios"]["Insert"] = { id_producto: id, costo_unitario: p.costo_unitario };
+    if (puede("productos.precios")) Object.assign(fila, {
+      precio_publico: p.precio_publico, precio_reventa: p.precio_reventa,
+      margen_publico: base > 0 && p.precio_publico > 0 ? Math.round(margenDe(p.precio_publico, base) * 100) / 100 : 0,
+      margen_reventa: base > 0 && p.precio_reventa > 0 ? Math.round(margenDe(p.precio_reventa, base) * 100) / 100 : 0,
+    });
+    return (await sb.from("precios").insert(fila)).error;
+  }
+  if (puede("productos.precios") && (p.precio_publico > 0 || p.precio_reventa > 0)) {
+    return (await sb.rpc("fijar_precios", { p_id_producto: id, p_publico: p.precio_publico, p_reventa: p.precio_reventa })).error;
+  }
+  return null;
+}
+
 export async function POST(req: NextRequest) {
-  const sb = await supabaseServer();
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Sin sesión" }, { status: 401 });
-
-  const { data: perfil } = await sb.from("perfiles").select("rol").eq("id", user.id).single();
-  if (perfil?.rol !== "administrador") return NextResponse.json({ error: "Sin permisos" }, { status: 403 });
+  const { sb: cliente, user, rol, permisos } = await usuarioActual();
+  if (!user) return err("Sin sesión", 401);
+  const puede = (p: string) => rol === "administrador" || (rol === "vendedor" && permisos.includes(p));
+  if (!puede("productos.datos")) return err("Sin permiso para crear productos", 403);
+  const sb = cliente as unknown as Sb;
 
   const body = await req.json().catch(() => ({})) as {
-    // Modo 1
-    producto?: {
-      codigo_interno: string;
-      nombre: string;
-      marca?: string | null;
-      categoria: string;
-      es_fraccion: boolean;
-      tipo_fraccion?: string | null;
-      cantidad_fraccion?: number | null;
-      stock_minimo: number;
-      stock_actual?: number;
-      estado: string;
-      visible_web: boolean;
-      tiene_iva: boolean;
-      descripcion?: string | null;
-    };
-    precios?: {
-      costo_unitario: number;
-      margen_publico: number;
-      precio_publico: number;
-      margen_reventa: number;
-      precio_reventa: number;
-    };
-    id_item?: number | null;
-    // Modo 2
-    fraccion?: {
-      nombre: string;
-      cantidad: number;
-      costo: number;
-      precioPublico: number;
-      precioReventa: number;
-    };
-    id_fraccion_temp?: string; // solo para trazabilidad
-    id_producto_padre?: number;
+    producto?: ProductoIn; precios?: PreciosIn; id_item?: number | null;
+    fraccion?: FraccionIn; id_producto_padre?: number;
   };
 
-  // ── MODO 2: crear fracción ──────────────────────────────────────────────────
+  // ── Modo 2: fracción (hereda categoría, marca, IVA, impuestos y publicación del padre) ──────────
   if (body.fraccion) {
     const { fraccion, id_producto_padre } = body;
-    if (!fraccion || !id_producto_padre) {
-      return NextResponse.json({ error: "Datos de fracción incompletos" }, { status: 400 });
-    }
+    if (!id_producto_padre || !fraccion.nombre?.trim() || !(fraccion.cantidad > 0)) return err("Datos de fracción incompletos");
+    const { data: padre } = await sb.from("productos")
+      .select("categoria, marca, tiene_iva, percepcion_pct, retencion_pct, tipo_fraccion, estado, visible_web")
+      .eq("id_producto", id_producto_padre).single();
+    if (!padre) return err("Producto padre no encontrado", 404);
 
-    // Leer parent para heredar categoria, marca, etc.
-    const { data: padre } = await sb
-      .from("productos")
-      .select("categoria, marca, tiene_iva, percepcion_pct, retencion_pct, tipo_fraccion, estado, visible_web, nombre")
-      .eq("id_producto", id_producto_padre)
-      .single();
+    const { data: frac, error: e1 } = await sb.from("productos").insert({
+      codigo_interno: Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(""),
+      nombre: fraccion.nombre.trim(), marca: padre.marca, categoria: padre.categoria,
+      es_fraccion: true, tipo_fraccion: padre.tipo_fraccion, cantidad_fraccion: fraccion.cantidad, id_producto_padre,
+      stock_minimo: 0, estado: padre.estado, visible_web: padre.visible_web,
+      tiene_iva: padre.tiene_iva, percepcion_pct: padre.percepcion_pct, retencion_pct: padre.retencion_pct,
+      usuario_actualizacion: user.email,
+    }).select("id_producto").single();
+    if (e1 || !frac) return err(e1?.message ?? "Error al crear la fracción", 500);
 
-    if (!padre) return NextResponse.json({ error: "Producto padre no encontrado" }, { status: 404 });
-
-    const codigoFrac = Array.from(crypto.getRandomValues(new Uint8Array(4)))
-      .map((b: number) => b.toString(16).padStart(2, "0").toUpperCase())
-      .join("");
-
-    // Márgenes sobre el costo con IVA + percepción + retención del padre (lib/reglas-precios.ts).
-    const costoFrac = fraccion.costo;
-    const base = costoFrac ? costoConImpuestos(costoFrac, padre) : 0;
-    const margenPublico = base && fraccion.precioPublico ? margenDe(fraccion.precioPublico, base) : 0;
-    const margenReventa = base && fraccion.precioReventa ? margenDe(fraccion.precioReventa, base) : 0;
-
-    const { data: frac, error: errFrac } = await sb
-      .from("productos")
-      .insert({
-        codigo_interno: codigoFrac,
-        nombre: fraccion.nombre,
-        marca: padre.marca,
-        categoria: padre.categoria,
-        es_fraccion: true,
-        tipo_fraccion: padre.tipo_fraccion,
-        cantidad_fraccion: fraccion.cantidad,
-        id_producto_padre,
-        stock_minimo: 0,
-        estado: padre.estado,
-        visible_web: padre.visible_web,
-        tiene_iva: padre.tiene_iva,
-        percepcion_pct: padre.percepcion_pct,
-        retencion_pct: padre.retencion_pct,
-        usuario_actualizacion: user.email,
-      })
-      .select("id_producto")
-      .single();
-
-    if (errFrac || !frac) return NextResponse.json({ error: errFrac?.message ?? "Error al crear fracción" }, { status: 500 });
-
-    const { error: errPFrac } = await sb.from("precios").insert({
-      id_producto: frac.id_producto,
-      costo_unitario: costoFrac,
-      margen_publico: Number(margenPublico.toFixed(2)),
-      precio_publico: fraccion.precioPublico,
-      margen_reventa: Number(margenReventa.toFixed(2)),
-      precio_reventa: fraccion.precioReventa,
-    });
-
-    if (errPFrac) {
-      await sb.from("productos").delete().eq("id_producto", frac.id_producto);
-      return NextResponse.json({ error: errPFrac.message }, { status: 500 });
-    }
-
+    const e2 = await guardarPrecios(sb, puede, frac.id_producto,
+      { costo_unitario: fraccion.costo, precio_publico: fraccion.precioPublico, precio_reventa: fraccion.precioReventa }, padre);
+    if (e2) { await sb.from("productos").delete().eq("id_producto", frac.id_producto); return err(e2.message, 500); }
     return NextResponse.json({ ok: true, id_producto: frac.id_producto });
   }
 
-  // ── MODO 1: crear producto base ─────────────────────────────────────────────
-  const { producto, precios, id_item } = body;
-  if (!producto || !precios) return NextResponse.json({ error: "Datos incompletos" }, { status: 400 });
+  // ── Modo 1: producto ────────────────────────────────────────────────────────
+  const { producto: p, precios, id_item } = body;
+  if (!p || !precios) return err("Datos incompletos");
+  if (!p.codigo_interno?.trim() || !p.nombre?.trim() || !p.categoria) return err("Faltan código, nombre o categoría");
+  const stock = Number(p.stock_actual) || 0;
 
-  const { data: prod, error: errProd } = await sb
-    .from("productos")
-    .insert({ ...producto, usuario_actualizacion: user.email })
-    .select("id_producto")
-    .single();
+  const fila: Database["public"]["Tables"]["productos"]["Insert"] = {
+    codigo_interno: p.codigo_interno.trim(), nombre: p.nombre.trim(), marca: p.marca || null, categoria: p.categoria,
+    es_fraccion: false, tipo_fraccion: p.tipo_fraccion || null, cantidad_fraccion: p.cantidad_fraccion || null,
+    tiene_iva: p.tiene_iva, descripcion: p.descripcion || null, stock_actual: stock, usuario_actualizacion: user.email,
+  };
+  if (puede("productos.costos")) Object.assign(fila, { percepcion_pct: Number(p.percepcion_pct) || 0, retencion_pct: Number(p.retencion_pct) || 0 });
+  if (puede("productos.stock")) fila.stock_minimo = Number(p.stock_minimo) || 0;
+  if (puede("productos.publicar")) Object.assign(fila, { estado: p.estado || "ACTIVO", visible_web: !!p.visible_web });
+  if (puede("productos.imagen") && p.imagen_url) fila.imagen_url = p.imagen_url;
+  // Con el costo real cargado, el precio deja de ser "de referencia".
+  if (puede("productos.costos") && precios.costo_unitario > 0) fila.precio_referencia = false;
 
-  if (errProd || !prod) return NextResponse.json({ error: errProd?.message ?? "Error al insertar producto" }, { status: 500 });
+  const { data: prod, error: e1 } = await sb.from("productos").insert(fila).select("id_producto").single();
+  if (e1 || !prod) return err(e1?.message ?? "Error al insertar el producto", 500);
 
-  const { error: errPrecio } = await sb.from("precios").insert({
-    id_producto: prod.id_producto,
-    ...precios,
-  });
+  const e2 = await guardarPrecios(sb, puede, prod.id_producto, precios,
+    { tiene_iva: p.tiene_iva, percepcion_pct: fila.percepcion_pct ?? 0, retencion_pct: fila.retencion_pct ?? 0 });
+  if (e2) { await sb.from("productos").delete().eq("id_producto", prod.id_producto); return err(e2.message, 500); }
 
-  if (errPrecio) {
-    await sb.from("productos").delete().eq("id_producto", prod.id_producto);
-    return NextResponse.json({ error: errPrecio.message }, { status: 500 });
+  if (stock > 0) {
+    await sb.from("movimientos_stock").insert({
+      id_producto: prod.id_producto, tipo_movimiento: "ENTRADA", cantidad: stock, stock_resultante: stock,
+      origen: "ALTA_PRODUCTO", usuario_responsable: user.email ?? "panel",
+    });
   }
-
   if (id_item) {
-    await sb
-      .from("items_compra")
-      .update({ id_producto: prod.id_producto, estado_coincidencia: "MANUAL" })
-      .eq("id_item", id_item);
+    await sb.from("items_compra").update({ id_producto: prod.id_producto, estado_coincidencia: "MANUAL" }).eq("id_item", id_item);
   }
-
   return NextResponse.json({ ok: true, id_producto: prod.id_producto });
 }
-
-// Need crypto for edge runtime
-declare const crypto: Crypto;

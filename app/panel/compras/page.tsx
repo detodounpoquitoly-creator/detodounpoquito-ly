@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { traerTodo } from "@/lib/supabase/todo";
 
 const sb = supabaseBrowser();
 type Prov = { id_proveedor: number; razon_social: string };
@@ -35,8 +36,8 @@ export default function ComprasPage() {
   async function cargar() {
     const [a, b, c] = await Promise.all([
       sb.from("proveedores").select("id_proveedor,razon_social").eq("estado", "ACTIVO").order("razon_social"),
-      sb.from("productos").select("id_producto,nombre,codigo_interno,es_fraccion").eq("estado", "ACTIVO").order("nombre"),
-      sb.from("comprobantes_compra").select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,proveedores(id_proveedor,razon_social)").order("id_comprobante", { ascending: false }),
+      traerTodo((a, b) => sb.from("productos").select("id_producto,nombre,codigo_interno,es_fraccion").eq("estado", "ACTIVO").order("nombre").order("id_producto").range(a, b)),
+      traerTodo((a, b) => sb.from("comprobantes_compra").select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,proveedores(id_proveedor,razon_social)").order("id_comprobante", { ascending: false }).range(a, b)),
     ]);
     const err = a.error || b.error || c.error; if (err) return setMsg(err.message);
     setProvs((a.data ?? []) as Prov[]); setProds((b.data ?? []) as Prod[]); setComps((c.data ?? []) as unknown as Comp[]);

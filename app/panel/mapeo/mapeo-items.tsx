@@ -161,7 +161,7 @@ function FilaItem({
     const params = new URLSearchParams({ item: String(item.id_item) });
     if (item.descripcion_original) params.set("nombre", item.descripcion_original);
     if (item.precio_unitario) params.set("costo", item.precio_unitario);
-    window.location.href = `/panel/stock/nuevo?${params.toString()}`;
+    window.location.href = `/panel/productos/nuevo?${params.toString()}`;
   }
 
   async function descartar() {
@@ -294,7 +294,7 @@ function FilaParaCrear({
     const params = new URLSearchParams({ item: String(item.id_item) });
     if (item.descripcion_original) params.set("nombre", item.descripcion_original);
     if (item.precio_unitario) params.set("costo", item.precio_unitario);
-    window.location.href = `/panel/stock/nuevo?${params.toString()}`;
+    window.location.href = `/panel/productos/nuevo?${params.toString()}`;
   }
 
   async function descartar() {

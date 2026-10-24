@@ -1,0 +1,346 @@
+"use client";
+// Alta de productos única del panel: la usan la página de alta (/panel/productos/nuevo, también desde el mapeo de
+// comprobantes) y la vista de productos y stock (/panel/productos, en un modal).
+// Progressive disclosure según la vista:
+// - "stock": lo esencial a la vista (nombre, categoría, stock inicial, costo, precio); impuestos, reventa,
+//   descuento y publicación quedan plegados en "Más opciones".
+// - "gestion": todo desplegado, código editable e imagen; cada bloque respeta los permisos del usuario.
+// Precios con lib/reglas-precios.ts (fórmula de la planilla Prod). Guarda por /api/stock/nuevo.
+import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import {
+  costoConDescuento, costoConImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa,
+  precioPublico as calcPublico, precioReventa as calcReventa, type MargenCategoria,
+} from "@/lib/reglas-precios";
+
+export type VistaProducto = "stock" | "gestion";
+
+const CATEGORIAS = ["ARTÍCULOS", "ALIMENTOS", "QUÍMICOS"] as const;
+const TIPO_FRACCION = ["unidad", "kg", "litro"] as const;
+
+type Props = {
+  vista?: VistaProducto;
+  idItem?: number;
+  nombreInicial?: string;
+  marcaInicial?: string;
+  costoInicial?: number;
+  // Permisos del usuario (gestión). Sin la prop: administrador, puede todo.
+  puede?: (permiso: string) => boolean;
+  // Con callbacks (modal) no navega: avisa al terminar o cancelar.
+  onListo?: (idProducto: number) => void;
+  onCancelar?: () => void;
+};
+
+type ProductoCreado = { id_producto: number; nombre: string; costo_unitario: number; cantidad_fraccion: number; tipo_fraccion: string };
+type Fraccion = { id: string; nombre: string; cantidad: string; costo: string; precioPublico: string; precioReventa: string; guardada: boolean; id_producto?: number };
+type Base = { tiene_iva: boolean; percepcion_pct: number; retencion_pct: number };
+type Sugerencia = Base & { costoUnidad: number; categoria: string; tipoFraccion: string; margenes: MargenCategoria[] };
+
+const label = "block text-xs font-medium text-muted mb-1";
+const inputCls = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
+const tarjeta = "rounded-xl border border-line bg-panel p-5 space-y-4";
+const btnPrimario = "rounded-md bg-accent px-5 py-2 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-40";
+const btnSecundario = "rounded-md border border-line px-5 py-2 text-sm font-semibold hover:bg-hover disabled:opacity-40";
+
+const generarCodigo = () => Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join("");
+const margenTexto = (precio: number, costo: number, b: Base) => (costo > 0 && precio > 0 ? margenDe(precio, costoConImpuestos(costo, b)).toFixed(1) + "%" : "—");
+
+// Bloque plegable: abierto de entrada en gestión, cerrado en stock.
+function Plegable({ titulo, abierto, children }: { titulo: string; abierto: boolean; children: ReactNode }) {
+  return (
+    <details open={abierto} className="group rounded-lg border border-line">
+      <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-muted hover:text-accent">
+        <span className="mr-1 inline-block transition-transform group-open:rotate-90">›</span>{titulo}
+      </summary>
+      <div className="space-y-4 px-3 pb-3 pt-1">{children}</div>
+    </details>
+  );
+}
+
+function Campo({ titulo, children, className = "" }: { titulo: string; children: ReactNode; className?: string }) {
+  return <div className={className}><label className={label}>{titulo}</label>{children}</div>;
+}
+
+// ─── Fracción de venta (1 kg, 3 kg…) de un producto recién creado ─────────────
+function FilaFraccion({ frac, idProductoPadre, sug, onGuardar, onEliminar }: {
+  frac: Fraccion; idProductoPadre: number; sug: Sugerencia;
+  onGuardar: (id: string, datos: Partial<Fraccion>) => void; onEliminar: (id: string) => void;
+}) {
+  const [f, setF] = useState(frac);
+  const [guardando, setGuardando] = useState(false);
+  const [err, setErr] = useState("");
+
+  if (frac.guardada) {
+    return (
+      <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm">
+        <span className="font-medium text-green-800">✓ {f.nombre}</span>
+        <span className="text-xs text-green-600">{f.cantidad} · costo ${Number(f.costo).toLocaleString("es-AR")} · ${Number(f.precioPublico).toLocaleString("es-AR")}</span>
+      </div>
+    );
+  }
+
+  // Costo = costo del padre por unidad × cantidad; precio con el margen x1/x3/x5 (o el del tipo).
+  function cambiarCantidad(v: string) {
+    const n = Number(v);
+    const nombre = `${frac.nombre.split(" — ")[0]} — ${v || "?"} ${sug.tipoFraccion}`;
+    if (!(n > 0) || !(sug.costoUnidad > 0)) return setF((x) => ({ ...x, cantidad: v, nombre }));
+    const c = Math.round(sug.costoUnidad * n * 100) / 100;
+    const m = margenSugerido(sug.margenes, { categoria: sug.categoria, es_fraccion: true, tipo_fraccion: sug.tipoFraccion, cantidad_fraccion: n });
+    const pub = m == null ? 0 : calcPublico(costoConImpuestos(c, sug), m);
+    setF((x) => ({ ...x, cantidad: v, nombre, costo: c.toFixed(2), precioPublico: pub ? String(pub) : x.precioPublico, precioReventa: pub ? String(calcReventa(pub, pctReventa(sug.categoria))) : x.precioReventa }));
+  }
+
+  async function guardar() {
+    if (!f.nombre.trim() || !f.cantidad || !f.costo) return setErr("Nombre, cantidad y costo son requeridos");
+    setGuardando(true); setErr("");
+    const res = await fetch("/api/stock/nuevo", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fraccion: { nombre: f.nombre.trim(), cantidad: Number(f.cantidad), costo: Number(f.costo), precioPublico: Number(f.precioPublico) || 0, precioReventa: Number(f.precioReventa) || 0 },
+        id_producto_padre: idProductoPadre,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    setGuardando(false);
+    if (!res.ok) return setErr(json.error ?? "Error");
+    onGuardar(frac.id, { ...f, id_producto: json.id_producto });
+  }
+
+  const num = (k: "costo" | "precioPublico" | "precioReventa") => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  return (
+    <div className="space-y-3 rounded-lg border border-line bg-panel p-4">
+      <div className="grid grid-cols-2 gap-3">
+        <Campo titulo="Nombre de la fracción" className="col-span-2"><input className={inputCls} value={f.nombre} onChange={(e) => setF((x) => ({ ...x, nombre: e.target.value }))} /></Campo>
+        <Campo titulo={`Cantidad (${sug.tipoFraccion})`}><input className={inputCls} type="number" min="0.01" step="0.01" value={f.cantidad} onChange={(e) => cambiarCantidad(e.target.value)} placeholder="ej: 1, 3, 5" /></Campo>
+        <Campo titulo="Costo"><input className={inputCls} type="number" min="0" step="0.01" value={f.costo} onChange={num("costo")} /></Campo>
+        <Campo titulo="Precio público"><input className={inputCls} type="number" min="0" step="0.01" value={f.precioPublico} onChange={num("precioPublico")} /></Campo>
+        <Campo titulo="Precio reventa"><input className={inputCls} type="number" min="0" step="0.01" value={f.precioReventa} onChange={num("precioReventa")} /></Campo>
+      </div>
+      {err && <p className="text-xs text-red-500">{err}</p>}
+      <div className="flex gap-2">
+        <button className="rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:bg-accent/90 disabled:opacity-40" onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : "Guardar fracción"}</button>
+        <button className="rounded-md border border-line px-4 py-1.5 text-xs hover:bg-hover" onClick={() => onEliminar(frac.id)}>Quitar</button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Formulario ───────────────────────────────────────────────────────────────
+export default function ProductoForm({ vista = "stock", idItem, nombreInicial = "", marcaInicial = "", costoInicial, puede = () => true, onListo, onCancelar }: Props) {
+  const router = useRouter();
+  const [, startTransition] = useTransition();
+  const gestion = vista === "gestion";
+  const verCostos = puede("productos.costos"), verPrecios = puede("productos.precios") || verCostos;
+
+  const [d, setD] = useState(() => ({
+    codigo: generarCodigo(), nombre: nombreInicial, marca: marcaInicial, categoria: "", descripcion: "", imagen: "",
+    fraccionado: false, tipoFraccion: TIPO_FRACCION[1] as string, presentacion: "",
+    stockInicial: "0", stockMinimo: "0", estado: "ACTIVO", visibleWeb: false,
+    costo: costoInicial ? String(costoInicial) : "", lista: "", descuento: "",
+    tieneIva: true, percepcion: "0", retencion: "0", precioPublico: "", precioReventa: "",
+  }));
+  const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((x) => ({ ...x, [k]: v }));
+
+  const base: Base = { tiene_iva: d.tieneIva, percepcion_pct: Number(d.percepcion) || 0, retencion_pct: Number(d.retencion) || 0 };
+  const costo = Number(d.costo) || 0;
+  const [margenes, setMargenes] = useState<MargenCategoria[]>([]);
+  useEffect(() => {
+    if (!verCostos) return;
+    supabaseBrowser().from("margenes_categoria").select("categoria,presentacion,margen")
+      .then((r) => setMargenes((r.data ?? []).map((m) => ({ ...m, margen: Number(m.margen) }))));
+  }, [verCostos]);
+
+  const [error, setError] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const [creado, setCreado] = useState<ProductoCreado | null>(null);
+  const [fracciones, setFracciones] = useState<Fraccion[]>([]);
+
+  const cambiarDescuento = (lista: string, descuento: string) =>
+    setD((x) => ({ ...x, lista, descuento, costo: Number(lista) > 0 ? String(costoConDescuento(Number(lista), Number(descuento) || 0)) : x.costo }));
+
+  // Precio público y reventa con el margen de la categoría sobre el costo con impuestos.
+  function calcularPrecio() {
+    const m = margenSugerido(margenes, { categoria: d.categoria, es_fraccion: false, tipo_fraccion: null });
+    if (m == null) return setError(`No hay margen cargado para ${d.categoria}`);
+    const pub = calcPublico(costoConImpuestos(costo, base), m);
+    setD((x) => ({ ...x, precioPublico: String(pub), precioReventa: String(calcReventa(pub, pctReventa(x.categoria))) }));
+    setError("");
+  }
+
+  function salir(id?: number) {
+    if (id != null && onListo) return onListo(id);
+    if (id == null && onCancelar) return onCancelar();
+    if (id == null) return router.back();
+    startTransition(() => { router.push(idItem ? "/panel/mapeo" : "/panel/productos"); router.refresh(); });
+  }
+
+  async function guardar() {
+    const falta = !d.nombre.trim() ? "El nombre es requerido" : !d.categoria ? "Elegí la categoría"
+      : gestion && !d.codigo.trim() ? "Falta el código interno"
+      : verCostos && !(costo > 0) ? "El costo debe ser mayor a 0"
+      : d.fraccionado && !(Number(d.presentacion) > 0) ? "Indicá la cantidad de la presentación" : "";
+    if (falta) return setError(falta);
+    setGuardando(true); setError("");
+    const res = await fetch("/api/stock/nuevo", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        producto: {
+          codigo_interno: d.codigo.trim(), nombre: d.nombre.trim(), marca: d.marca.trim() || null, categoria: d.categoria,
+          es_fraccion: false, tipo_fraccion: d.fraccionado ? d.tipoFraccion : null, cantidad_fraccion: d.fraccionado ? Number(d.presentacion) : null,
+          stock_minimo: Number(d.stockMinimo) || 0, stock_actual: Number(d.stockInicial) || 0, estado: d.estado, visible_web: d.visibleWeb,
+          tiene_iva: d.tieneIva, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct,
+          descripcion: d.descripcion.trim() || null, imagen_url: d.imagen.trim() || null,
+        },
+        precios: { costo_unitario: costo, precio_publico: Number(d.precioPublico) || 0, precio_reventa: Number(d.precioReventa) || 0 },
+        id_item: idItem ?? null,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    setGuardando(false);
+    if (!res.ok) return setError(json.error ?? "Error desconocido");
+    if (d.fraccionado) setCreado({ id_producto: json.id_producto, nombre: d.nombre.trim(), costo_unitario: costo, cantidad_fraccion: Number(d.presentacion), tipo_fraccion: d.tipoFraccion });
+    else salir(json.id_producto);
+  }
+
+  // ── Paso 2: fracciones de venta ──────────────────────────────────────────────
+  if (creado) {
+    const guardadas = fracciones.filter((f) => f.guardada).length;
+    const sug: Sugerencia = { ...base, costoUnidad: creado.costo_unitario / (creado.cantidad_fraccion || 1), categoria: d.categoria, tipoFraccion: creado.tipo_fraccion, margenes };
+    return (
+      <div className="max-w-2xl space-y-4">
+        <div className="rounded-xl border border-green-200 bg-green-50 p-4">
+          <p className="text-sm font-semibold text-green-800">✓ Producto creado: {creado.nombre}</p>
+          <p className="mt-0.5 text-xs text-green-600">Presentación: {creado.cantidad_fraccion} {creado.tipo_fraccion} · Costo: ${creado.costo_unitario.toLocaleString("es-AR")}</p>
+        </div>
+        <section className={tarjeta}>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Fracciones de venta</h2>
+            <button className="rounded-md border border-accent px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/10"
+              onClick={() => setFracciones((p) => [...p, { id: Math.random().toString(36).slice(2), nombre: `${creado.nombre} — ${creado.tipo_fraccion}`, cantidad: "", costo: "", precioPublico: "", precioReventa: "", guardada: false }])}>
+              + Agregar fracción
+            </button>
+          </div>
+          {fracciones.length === 0 && <p className="text-sm text-muted">Todavía no hay fracciones. Agregá la primera (1 {creado.tipo_fraccion}, 3, 5…).</p>}
+          <div className="space-y-3">
+            {fracciones.map((f) => (
+              <FilaFraccion key={f.id} frac={f} idProductoPadre={creado.id_producto} sug={sug}
+                onGuardar={(id, datos) => setFracciones((p) => p.map((x) => (x.id === id ? { ...x, ...datos, guardada: true } : x)))}
+                onEliminar={(id) => setFracciones((p) => p.filter((x) => x.id !== id))} />
+            ))}
+          </div>
+        </section>
+        <button className={btnPrimario} onClick={() => salir(creado.id_producto)}>
+          {guardadas ? `Terminar (${guardadas} ${guardadas === 1 ? "fracción guardada" : "fracciones guardadas"})` : "Terminar sin fracciones"}
+        </button>
+      </div>
+    );
+  }
+
+  // ── Paso 1: producto ─────────────────────────────────────────────────────────
+  return (
+    <div className="max-w-2xl space-y-6">
+      <section className={tarjeta}>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Datos del producto</h2>
+          {!gestion && <span suppressHydrationWarning className="rounded bg-hover px-2 py-1 font-mono text-xs text-muted">Código: {d.codigo}</span>}
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Campo titulo="Nombre *" className="sm:col-span-2"><input className={inputCls} value={d.nombre} onChange={(e) => set("nombre", e.target.value)} placeholder="Nombre del producto" /></Campo>
+          <Campo titulo="Categoría *">
+            <select className={inputCls} value={d.categoria} onChange={(e) => set("categoria", e.target.value)} required>
+              <option value="" disabled>Elegí la categoría…</option>
+              {CATEGORIAS.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </Campo>
+          <Campo titulo="Marca"><input className={inputCls} value={d.marca} onChange={(e) => set("marca", e.target.value)} placeholder="Opcional" /></Campo>
+          {gestion && <Campo titulo="Código interno *"><input suppressHydrationWarning className={inputCls + " font-mono"} value={d.codigo} onChange={(e) => set("codigo", e.target.value)} /></Campo>}
+          <Campo titulo="Stock inicial"><input className={inputCls} type="number" min="0" step="any" value={d.stockInicial} onChange={(e) => set("stockInicial", e.target.value)} /></Campo>
+        </div>
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" className="accent-accent" checked={d.fraccionado} onChange={(e) => set("fraccionado", e.target.checked)} />
+          Se vende fraccionado (por kg, litro o unidad)
+        </label>
+        {d.fraccionado && (
+          <div className="grid grid-cols-2 gap-4 rounded-lg border border-accent/30 bg-accent/5 p-3">
+            <Campo titulo="Contenido de la bolsa / bidón *"><input className={inputCls} type="number" min="0.01" step="0.01" value={d.presentacion} onChange={(e) => set("presentacion", e.target.value)} placeholder="ej: 15, 20, 22" /></Campo>
+            <Campo titulo="Unidad">
+              <select className={inputCls} value={d.tipoFraccion} onChange={(e) => set("tipoFraccion", e.target.value)}>
+                {TIPO_FRACCION.map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </Campo>
+            <p className="col-span-2 text-xs text-muted">Al guardar vas a poder agregar las fracciones de venta (1, 3, 5 {d.tipoFraccion}…).</p>
+          </div>
+        )}
+      </section>
+
+      {verPrecios && (
+        <section className={tarjeta}>
+          <h2 className="text-sm font-semibold">Costo y precio</h2>
+          {verCostos && (
+            <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-3">
+              <Campo titulo="Costo neto (sin IVA) *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costo} onChange={(e) => set("costo", e.target.value)} placeholder="0.00" /></Campo>
+              <label className="flex cursor-pointer items-center gap-2 pb-2 text-sm" title="Desmarcar solo si el producto no paga IVA (exento o factura sin IVA discriminado)">
+                <input type="checkbox" className="accent-accent" checked={d.tieneIva} onChange={(e) => set("tieneIva", e.target.checked)} /> Paga IVA {IVA_PCT}%
+              </label>
+              <button type="button" onClick={calcularPrecio} disabled={!d.categoria || !(costo > 0)}
+                className="mb-1 rounded-md border border-accent px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10 disabled:opacity-40">Calcular precio</button>
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Campo titulo="Precio público"><input className={inputCls} type="number" min="0" step="0.01" value={d.precioPublico} onChange={(e) => set("precioPublico", e.target.value)} placeholder="0.00" /></Campo>
+            {verCostos && <Campo titulo="Margen público"><div className={inputCls + " bg-hover text-muted"}>{margenTexto(Number(d.precioPublico), costo, base)}</div></Campo>}
+            {verCostos && <Campo titulo="Costo con impuestos"><div className={inputCls + " bg-hover text-muted"}>{costo > 0 ? "$" + costoConImpuestos(costo, base).toLocaleString("es-AR") : "—"}</div></Campo>}
+          </div>
+          <Plegable titulo={verCostos ? "Reventa, percepción, retención y descuento" : "Precio de reventa"} abierto={gestion}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Campo titulo="Precio reventa"><input className={inputCls} type="number" min="0" step="0.01" value={d.precioReventa} onChange={(e) => set("precioReventa", e.target.value)} placeholder="0.00" /></Campo>
+              {verCostos && <Campo titulo="Margen reventa"><div className={inputCls + " bg-hover text-muted"}>{margenTexto(Number(d.precioReventa), costo, base)}</div></Campo>}
+            </div>
+            {verCostos && (
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <Campo titulo="Percepción %"><input className={inputCls} type="number" min="0" step="any" value={d.percepcion} onChange={(e) => set("percepcion", e.target.value)} /></Campo>
+                  <Campo titulo="Retención %"><input className={inputCls} type="number" min="0" step="any" value={d.retencion} onChange={(e) => set("retencion", e.target.value)} /></Campo>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <Campo titulo="Costo de lista"><input className={inputCls} type="number" min="0" step="0.01" value={d.lista} onChange={(e) => cambiarDescuento(e.target.value, d.descuento)} placeholder="Opcional" /></Campo>
+                  <Campo titulo="Descuento del proveedor %"><input className={inputCls} type="number" min="0" max="100" step="any" value={d.descuento} onChange={(e) => cambiarDescuento(d.lista, e.target.value)} /></Campo>
+                </div>
+                <p className="text-xs text-muted">El margen va sobre el costo con IVA + percepción + retención (como la planilla Prod). Con costo de lista, el costo neto se calcula con el descuento.</p>
+              </>
+            )}
+          </Plegable>
+        </section>
+      )}
+
+      <section className={tarjeta}>
+        <Plegable titulo={gestion ? "Publicación y detalles" : "Más opciones: publicación, stock mínimo y descripción"} abierto={gestion}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {puede("productos.stock") && <Campo titulo="Stock mínimo"><input className={inputCls} type="number" min="0" step="any" value={d.stockMinimo} onChange={(e) => set("stockMinimo", e.target.value)} /></Campo>}
+            {puede("productos.publicar") && (
+              <Campo titulo="Estado">
+                <select className={inputCls} value={d.estado} onChange={(e) => set("estado", e.target.value)}><option>ACTIVO</option><option>INACTIVO</option></select>
+              </Campo>
+            )}
+            {gestion && puede("productos.imagen") && <Campo titulo="URL de imagen" className="sm:col-span-2"><input className={inputCls} value={d.imagen} onChange={(e) => set("imagen", e.target.value)} /></Campo>}
+            <Campo titulo="Descripción" className="sm:col-span-2"><textarea className={inputCls} rows={2} value={d.descripcion} onChange={(e) => set("descripcion", e.target.value)} placeholder="Opcional, se muestra en la tienda" /></Campo>
+          </div>
+          {puede("productos.publicar") && (
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <input type="checkbox" className="accent-accent" checked={d.visibleWeb} onChange={(e) => set("visibleWeb", e.target.checked)} /> Visible en la tienda
+            </label>
+          )}
+        </Plegable>
+      </section>
+
+      {error && <p className="text-sm text-red-500">{error}</p>}
+      <div className="flex gap-3">
+        <button className={btnPrimario} onClick={guardar} disabled={guardando}>
+          {guardando ? "Guardando…" : d.fraccionado ? "Guardar y agregar fracciones" : idItem ? "Guardar y vincular ítem" : "Guardar producto"}
+        </button>
+        <button className={btnSecundario} onClick={() => salir()} disabled={guardando}>Cancelar</button>
+      </div>
+    </div>
+  );
+}

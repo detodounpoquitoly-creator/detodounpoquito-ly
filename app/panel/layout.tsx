@@ -17,7 +17,9 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   if (!user) redirect("/login");
   if (rol === "cliente") redirect("/");
   const items = [
-    ...SECCIONES.filter((s) => puede(rol, permisos, s.k)).map((s) => ({ href: s.href, label: s.label, icon: ICONOS[s.k] })),
+    // "Productos y stock" se muestra con el permiso productos o stock; las secciones con menu: false no tienen entrada propia.
+    ...SECCIONES.filter((s) => !("menu" in s) && (puede(rol, permisos, s.k) || (s.k === "productos" && puede(rol, permisos, "stock"))))
+      .map((s) => ({ href: s.href, label: s.label, icon: ICONOS[s.k] })),
     { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
     ...(rol === "administrador" ? [{ href: "/panel/mapeo", label: "Mapeo de ítems", icon: ClipboardList }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/revision", label: "Revisión de comprobantes", icon: AlertCircle }] : []),

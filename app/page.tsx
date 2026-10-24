@@ -3,12 +3,13 @@ import { usuarioActual } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
 import { waContacto } from "@/lib/whatsapp";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { traerTodo } from "@/lib/supabase/todo";
 import AvisosOfertas from "@/components/avisos-ofertas";
 import Tienda, { type Prod, type Medio } from "@/components/tienda";
 export default async function Home() {
   const { sb, user, rol } = await usuarioActual();
   const [p, m, c] = await Promise.all([
-    sb.from("catalogo_web").select("*").order("categoria").order("nombre"),
+    traerTodo((a, b) => sb.from("catalogo_web").select("*").order("categoria").order("nombre").order("id_producto").range(a, b)),
     user ? sb.from("medios_pago").select("id_medio,nombre").eq("activo", true).order("id_medio") : Promise.resolve({ data: [] as Medio[] }),
     sb.from("configuracion").select("clave,valor"),
   ]);

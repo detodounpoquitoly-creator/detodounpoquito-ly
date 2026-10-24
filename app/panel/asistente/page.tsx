@@ -24,8 +24,8 @@ export default async function Asistente() {
   ]);
   const tareas = [
     { n: pedidos, t: "pedidos web pendientes de pago o gestión", href: "/panel/pedidos" },
-    { n: bajoStock.length, t: "productos en o bajo el stock mínimo", href: "/panel/stock" },
-    { n: negativos, t: "productos con stock negativo (se vendió sin stock: revisar o ingresar mercadería)", href: "/panel/stock" },
+    { n: bajoStock.length, t: "productos en o bajo el stock mínimo", href: "/panel/productos?filtro=stockbajo" },
+    { n: negativos, t: "productos con stock negativo (se vendió sin stock: revisar o ingresar mercadería)", href: "/panel/productos?filtro=negativo" },
     { n: propuestas, t: "propuestas de compra por revisar", href: "/panel/propuestas" },
     { n: sinCosto, t: "productos activos con precio de referencia (falta cargar costo real)", href: "/panel/productos" },
     { n: ofertasVencidas, t: "ofertas vencidas todavía activas", href: "/panel/ofertas" },

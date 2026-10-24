@@ -1,8 +1,9 @@
 // Secciones del panel que se pueden habilitar o quitar a cada vendedor.
 // El administrador siempre tiene todas. Las claves deben coincidir con la base (perfiles.permisos).
 export const SECCIONES = [
-  { k: "productos", href: "/panel/productos", label: "Productos" },
-  { k: "stock", href: "/panel/stock", label: "Stock" },
+  { k: "productos", href: "/panel/productos", label: "Productos y stock" },
+  // "stock" sigue siendo un permiso (consulta de productos y stock) pero ya no es una entrada aparte del menú.
+  { k: "stock", href: "/panel/productos", label: "Stock (solo consulta)", menu: false },
   { k: "ventas", href: "/panel/ventas", label: "Ventas" },
   { k: "pedidos", href: "/panel/pedidos", label: "Pedidos web" },
   { k: "ofertas", href: "/panel/ofertas", label: "Ofertas" },

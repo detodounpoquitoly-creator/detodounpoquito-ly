@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
+import { traerTodo } from "@/lib/supabase/todo";
 import MapeoItems, { type ItemSinVincular, type Producto } from "./mapeo-items";
 
 export const dynamic = "force-dynamic";
@@ -52,8 +53,8 @@ export default async function MapeoPage() {
       .eq("estado_coincidencia", "CREAR_NUEVO")
       .order("id_item"),
     // Todos los productos activos para el buscador
-    sb.from("productos").select("id_producto, codigo_interno, nombre, categoria")
-      .eq("estado", "ACTIVO").order("nombre"),
+    traerTodo((a, b) => sb.from("productos").select("id_producto, codigo_interno, nombre, categoria")
+      .eq("estado", "ACTIVO").order("nombre").order("id_producto").range(a, b)),
   ]);
 
   // Deduplicar: un ítem representante por descripción+proveedor, con cuenta de repeticiones
