@@ -7,6 +7,43 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
+// DELETE: eliminar un proveedor (solo si no tiene comprobantes ni historial)
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { user, rol } = await usuarioActual();
+    if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    if (rol !== 'administrador') return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+
+    const { id } = await params;
+    const idProv = Number(id);
+    if (!idProv) return NextResponse.json({ error: 'Proveedor inválido' }, { status: 400 });
+
+    // Verificar que no tenga comprobantes asociados
+    const { count: compCount } = await supabase
+      .from('comprobantes_compra')
+      .select('id_comprobante', { count: 'exact', head: true })
+      .eq('id_proveedor', idProv);
+
+    if ((compCount ?? 0) > 0) {
+      return NextResponse.json({ error: `No se puede borrar: tiene ${compCount} comprobante(s) asociado(s)` }, { status: 409 });
+    }
+
+    const { error } = await supabase
+      .from('proveedores')
+      .delete()
+      .eq('id_proveedor', idProv);
+
+    if (error) throw error;
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error('Error borrando proveedor:', error);
+    return NextResponse.json({ error: 'Error al borrar proveedor' }, { status: 500 });
+  }
+}
+
 // Actualiza solo los campos que vienen en el body (no pisa dirección ni condición IVA).
 export async function PUT(
   request: NextRequest,

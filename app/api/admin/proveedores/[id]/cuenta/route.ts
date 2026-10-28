@@ -14,6 +14,7 @@ type Item = {
   concepto: string;
   debe: number;
   haber: number;
+  id_comprobante?: number;
 };
 
 // Cuenta corriente del proveedor, armada desde movimientos_cuenta_proveedor: el mismo libro que actualizan
@@ -41,7 +42,7 @@ export async function GET(
         .eq('id_proveedor', idProv),
       supabase
         .from('comprobantes_compra')
-        .select('tipo_comprobante,numero_comprobante')
+        .select('id_comprobante,tipo_comprobante,numero_comprobante')
         .eq('id_proveedor', idProv),
       supabase
         .from('pagos_proveedor')
@@ -53,7 +54,7 @@ export async function GET(
     if (pagos.error) throw pagos.error;
 
     // aplicar_cta_cte guarda el número del comprobante en referencia_id.
-    const tipoDe = new Map((comp.data ?? []).map((c) => [String(c.numero_comprobante), String(c.tipo_comprobante ?? '')]));
+    const tipoDe = new Map((comp.data ?? []).map((c) => [String(c.numero_comprobante), { tipo: String(c.tipo_comprobante ?? ''), id: c.id_comprobante as number }]));
     const medioDe = new Map((pagos.data ?? []).map((p) => [p.id_movimiento_cc, p.medio_pago]));
     const etiqueta = (t: string) => t.toUpperCase()
       .replace('NOTA_CREDITO', 'Nota de crédito')
@@ -63,13 +64,15 @@ export async function GET(
 
     const items: Item[] = (mov.data ?? []).map((m) => {
       const importe = Number(m.importe) || 0;
-      const t = tipoDe.get(String(m.referencia_id ?? ''));
+      const info = tipoDe.get(String(m.referencia_id ?? ''));
+      const t = info?.tipo;
       const concepto = String(m.concepto || m.tipo);
       const medio = medioDe.get(m.id_movimiento_cc);
       if (m.tipo === 'DEBITO') {
         return {
           fecha: m.fecha_operacion ?? '', orden: m.id_movimiento_cc, tipo: 'FACTURA',
           concepto: t ? `${etiqueta(t)} ${m.referencia_id}` : concepto, debe: importe, haber: 0,
+          id_comprobante: info?.id,
         };
       }
       const esNC = (t ?? '').toUpperCase().startsWith('NOTA_CREDITO') || /^nota de cr[eé]dito/i.test(concepto);
@@ -77,6 +80,7 @@ export async function GET(
         fecha: m.fecha_operacion ?? '', orden: m.id_movimiento_cc, tipo: esNC ? 'NOTA_CREDITO' : 'PAGO',
         concepto: esNC && t ? `${etiqueta(t)} ${m.referencia_id}` : medio && !concepto.includes(medio) ? `${concepto} · ${medio}` : concepto,
         debe: 0, haber: importe,
+        id_comprobante: esNC ? info?.id : undefined,
       };
     });
 
