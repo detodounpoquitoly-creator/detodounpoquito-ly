@@ -238,6 +238,7 @@ export async function GET(request: NextRequest) {
     let q = supabase
       .from('comprobantes_compra')
       .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,imputa_cta_cte,imputa_stock,estado,proveedores(id_proveedor,razon_social)')
+      .order('fecha_comprobante', { ascending: false })
       .order('id_comprobante', { ascending: false })
       .limit(limit);
 
