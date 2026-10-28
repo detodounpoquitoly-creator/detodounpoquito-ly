@@ -2,16 +2,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
+import BuscadorProducto from "@/components/panel/BuscadorProducto";
 
 const sb = supabaseBrowser();
 type Prov = { id_proveedor: number; razon_social: string };
-type Prod = { id_producto: number; nombre: string; codigo_interno: string; es_fraccion: boolean };
-type Linea = { id_producto: string; cantidad: string; costo: string; desc: string };
+type Prod = { id_producto: number; nombre: string; codigo_interno: string; categoria: string | null; es_fraccion: boolean };
+type Linea = { uid: number; id_producto: string; cantidad: string; costo: string; desc: string };
 type Comp = { id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number; proveedores: { id_proveedor: number; razon_social: string } | null };
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
-const vacia: Linea = { id_producto: "", cantidad: "1", costo: "", desc: "0" };
+// uid: clave estable de cada fila, así el buscador de cada una no se mezcla al quitar filas o al vaciar el formulario.
+let sigUid = 0;
+const vacia = (): Linea => ({ uid: ++sigUid, id_producto: "", cantidad: "1", costo: "", desc: "0" });
 const TIPOS = ["FACTURA_A", "FACTURA_B", "FACTURA_C", "REMITO", "OTRO"];
 
 export default function ComprasPage() {
@@ -24,7 +27,7 @@ export default function ComprasPage() {
   const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
   const [iva, setIva] = useState("0");
   const [perc, setPerc] = useState("0");
-  const [lineas, setLineas] = useState<Linea[]>([{ ...vacia }]);
+  const [lineas, setLineas] = useState<Linea[]>(() => [vacia()]);
   const [nuevoProv, setNuevoProv] = useState<{ razon_social: string; cuit: string } | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,7 +39,7 @@ export default function ComprasPage() {
   async function cargar() {
     const [a, b, c] = await Promise.all([
       sb.from("proveedores").select("id_proveedor,razon_social").eq("estado", "ACTIVO").order("razon_social"),
-      traerTodo((a, b) => sb.from("productos").select("id_producto,nombre,codigo_interno,es_fraccion").eq("estado", "ACTIVO").order("nombre").order("id_producto").range(a, b)),
+      traerTodo((a, b) => sb.from("productos").select("id_producto,nombre,codigo_interno,categoria,es_fraccion").eq("estado", "ACTIVO").order("nombre").order("id_producto").range(a, b)),
       traerTodo((a, b) => sb.from("comprobantes_compra").select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,proveedores(id_proveedor,razon_social)").order("id_comprobante", { ascending: false }).range(a, b)),
     ]);
     const err = a.error || b.error || c.error; if (err) return setMsg(err.message);
@@ -78,7 +81,7 @@ export default function ComprasPage() {
     });
     setBusy(false);
     if (error) return setMsg(error.message);
-    setNumero(""); setIva("0"); setPerc("0"); setLineas([{ ...vacia }]); setMsg("Compra registrada: stock, costos y precios actualizados."); cargar();
+    setNumero(""); setIva("0"); setPerc("0"); setLineas([vacia()]); setMsg("Compra registrada: stock, costos y precios actualizados."); cargar();
   }
 
   return (
@@ -108,18 +111,15 @@ export default function ComprasPage() {
         )}
         <div className="space-y-2">
           {lineas.map((l, i) => (
-            <div key={i} className="grid gap-2 sm:grid-cols-12">
-              <select className={input + " sm:col-span-5"} value={l.id_producto} onChange={(e) => setL(i, "id_producto", e.target.value)}>
-                <option value="">Producto…</option>
-                {prods.map((p) => <option key={p.id_producto} value={p.id_producto}>{p.codigo_interno} · {p.nombre}</option>)}
-              </select>
+            <div key={l.uid} className="grid items-start gap-2 sm:grid-cols-12">
+              <BuscadorProducto className="sm:col-span-5" productos={prods} onSelect={(p) => setL(i, "id_producto", p ? String(p.id_producto) : "")} />
               <input type="number" step="any" className={input + " sm:col-span-2"} placeholder="Cantidad" value={l.cantidad} onChange={(e) => setL(i, "cantidad", e.target.value)} />
               <input type="number" step="any" className={input + " sm:col-span-2"} placeholder="Costo unit." value={l.costo} onChange={(e) => setL(i, "costo", e.target.value)} />
               <input type="number" step="any" className={input + " sm:col-span-2"} placeholder="Desc. %" value={l.desc} onChange={(e) => setL(i, "desc", e.target.value)} />
               <button type="button" className={btn + " sm:col-span-1"} onClick={() => setLineas((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : ls))}>✕</button>
             </div>
           ))}
-          <button type="button" className={btn} onClick={() => setLineas((ls) => [...ls, { ...vacia }])}>+ Agregar producto</button>
+          <button type="button" className={btn} onClick={() => setLineas((ls) => [...ls, vacia()])}>+ Agregar producto</button>
         </div>
         <div className="grid gap-3 sm:grid-cols-4">
           <label className="text-sm">IVA ($)<input type="number" step="any" className={input} value={iva} onChange={(e) => setIva(e.target.value)} /></label>

@@ -1,6 +1,7 @@
 "use client";
-import { useMemo, useState, useRef, useEffect } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import BuscadorProducto from "@/components/panel/BuscadorProducto";
 
 export type ItemSinVincular = {
   id_item: number;
@@ -27,107 +28,11 @@ export type Producto = {
 
 type Estado = "pendiente" | "guardando" | "ok" | "error";
 
-// Búsqueda sin tildes ni mayúsculas, por palabras en cualquier orden ("pinos walker" → "Walker Pinos").
-const sinTildes = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-
 const money = (n: string) =>
   Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 
 const btn = "rounded-md border border-line px-3 py-1.5 text-xs font-semibold hover:bg-hover disabled:opacity-40";
 const inputCls = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
-
-function BuscadorProducto({
-  productos,
-  onSelect,
-}: {
-  productos: Producto[];
-  onSelect: (p: Producto | null) => void;
-}) {
-  const [q, setQ] = useState("");
-  const [seleccionado, setSeleccionado] = useState<Producto | null>(null);
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  const resultados = useMemo(() => {
-    const palabras = sinTildes(q.trim()).split(/\s+/).filter(Boolean);
-    if (!palabras.length || q.trim().length < 2) return [];
-    return productos
-      .filter((p) => {
-        const texto = sinTildes(`${p.nombre} ${p.codigo_interno} ${p.categoria ?? ""}`);
-        return palabras.every((w) => texto.includes(w));
-      })
-      .sort((a, b) => Number(a.estado === "INACTIVO") - Number(b.estado === "INACTIVO"))
-      .slice(0, 15);
-  }, [q, productos]);
-
-  useEffect(() => {
-    function handle(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", handle);
-    return () => document.removeEventListener("mousedown", handle);
-  }, []);
-
-  function elegir(p: Producto) {
-    setSeleccionado(p);
-    setQ(p.nombre);
-    setOpen(false);
-    onSelect(p);
-  }
-
-  function limpiar() {
-    setSeleccionado(null);
-    setQ("");
-    onSelect(null);
-  }
-
-  return (
-    <div ref={ref} className="relative">
-      <div className="flex gap-2">
-        <input
-          className={inputCls}
-          placeholder="Buscar producto por nombre o código…"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setSeleccionado(null);
-            onSelect(null);
-            setOpen(true);
-          }}
-          onFocus={() => setOpen(true)}
-        />
-        {seleccionado && (
-          <button className={btn} onClick={limpiar} type="button">
-            ✕
-          </button>
-        )}
-      </div>
-      {seleccionado && (
-        <p className="mt-1 text-xs text-muted">
-          ✓ {seleccionado.codigo_interno} · {seleccionado.categoria ?? "Sin categoría"}
-        </p>
-      )}
-      {open && resultados.length > 0 && (
-        <ul className="absolute z-20 mt-1 w-full rounded-md border border-line bg-panel shadow-lg">
-          {resultados.map((p) => (
-            <li key={p.id_producto}>
-              <button
-                type="button"
-                className="w-full px-3 py-2 text-left text-sm hover:bg-hover"
-                onMouseDown={() => elegir(p)}
-              >
-                <span className="font-semibold">{p.nombre}</span>
-                <span className="ml-2 text-xs text-muted">
-                  {p.codigo_interno} · {p.categoria ?? "—"}{p.estado === "INACTIVO" ? " · inactivo" : ""}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
 
 // Buscar un producto existente y vincular el ítem (pestañas Pendientes y Para crear). "Unidades por bulto": un pack
 // x12 del comprobante son 12 unidades del producto, así el costo queda por unidad. `children`: otros botones de la fila.

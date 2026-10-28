@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, AlertCircle, type LucideIcon } from "lucide-react";
+import { PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, AlertCircle, Gift, type LucideIcon } from "lucide-react";
 import { usuarioActual } from "@/lib/supabase/server";
 import { SECCIONES } from "@/lib/secciones";
 import { puede } from "@/lib/permisos";
@@ -23,6 +23,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
     ...(rol === "administrador" ? [{ href: "/panel/mapeo", label: "Mapeo de ítems", icon: ClipboardList }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/revision", label: "Revisión de comprobantes", icon: AlertCircle }] : []),
+    ...(rol === "administrador" ? [{ href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/apariencia", label: "Apariencia", icon: Palette }] : []),
   ];

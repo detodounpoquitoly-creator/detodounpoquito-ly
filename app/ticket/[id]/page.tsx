@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
 import Imprimir from "./imprimir";
+import CompartirReferido from "@/components/crecimiento/CompartirReferido";
 
 const money = (n: number) => Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
 const cant = (n: number) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
@@ -31,7 +32,7 @@ export default async function Ticket({ params, searchParams }: { params: Promise
   const n = Number(id);
   if (!Number.isInteger(n) || n <= 0) notFound();
 
-  const { sb, user } = await usuarioActual();
+  const { sb, user, rol } = await usuarioActual();
   if (!user) redirect("/login");
 
   // Las políticas de la base deciden qué se ve: el cliente solo sus pedidos, el personal todo.
@@ -51,10 +52,11 @@ export default async function Ticket({ params, searchParams }: { params: Promise
     : venta.estado === "PENDIENTE" ? "VENTA PENDIENTE"
     : venta.estado === "ANULADA" ? "VENTA ANULADA"
     : "COMPROBANTE DE VENTA";
-  const descuento = Number(venta.subtotal) - Number(venta.total);
+  // descuento_global es un monto (el descuento por recomendación de crear_pedido), no un porcentaje.
+  const descuento = Number(venta.descuento_global ?? 0);
   const pendiente = venta.estado === "PENDIENTE";
   const costoEnvio = Number(venta.costo_envio ?? 0);
-  const aPagar = Number(venta.total) + costoEnvio;
+  const aPagar = Number(venta.subtotal) - descuento + costoEnvio;
 
   return (
     <div className="min-h-screen bg-hover p-4 print:bg-white print:p-0">
@@ -101,7 +103,7 @@ export default async function Ticket({ params, searchParams }: { params: Promise
           </>
         ) : (
           <>
-            {descuento > 0.009 && (<><Fila a="Subtotal" b={money(venta.subtotal)} /><Fila a={`Descuento ${cant(venta.descuento_global)}%`} b={`- ${money(descuento)}`} /></>)}
+            {descuento > 0.009 && (<><Fila a="Subtotal" b={money(venta.subtotal)} /><Fila a="Descuento" b={`- ${money(descuento)}`} /></>)}
             {costoEnvio > 0 && <Fila a="Costo de envío" b={money(costoEnvio)} />}
             <div className="flex items-baseline justify-between"><span className="font-bold">TOTAL</span><span className="text-base font-bold">{money(aPagar)}</span></div>
             {venta.medios_pago?.nombre && <Fila a="Medio de pago" b={venta.medios_pago.nombre} />}
@@ -114,6 +116,7 @@ export default async function Ticket({ params, searchParams }: { params: Promise
         <p className="text-center text-[10px]">Comprobante no fiscal<br />No válido como factura</p>
         <p className="mt-1 text-center">¡Gracias por tu compra!</p>
       </article>
+      {venta.canal === "WEB" && rol === "cliente" && <div className="mx-auto mt-4 max-w-md"><CompartirReferido origen="compartir_compra" /></div>}
     </div>
   );
 }

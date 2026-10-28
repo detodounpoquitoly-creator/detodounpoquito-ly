@@ -10,7 +10,8 @@ function claveServidor(b64: string) {
   return Uint8Array.from(atob(base), (c) => c.charCodeAt(0));
 }
 
-export default function AvisosOfertas() {
+// `texto`: lo que dice el botón (en Mis mascotas se usa para los recordatorios).
+export default function AvisosOfertas({ texto = "Avisarme de ofertas" }: { texto?: string } = {}) {
   const [estado, setEstado] = useState<Estado>("cargando");
   const [msg, setMsg] = useState("");
 
@@ -21,6 +22,8 @@ export default function AvisosOfertas() {
       const reg = await navigator.serviceWorker.getRegistration("/");
       const sub = await reg?.pushManager.getSubscription();
       if (vivo) setEstado(sub ? "activo" : "apagado");
+      // Si ya estaba suscripto, se reenvía: así queda asociado al cliente cuando inicia sesión (avisos de reposición).
+      if (sub) fetch("/api/push/suscribir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sub) }).catch(() => {});
     })();
     return () => { vivo = false; };
   }, []);
@@ -45,9 +48,9 @@ export default function AvisosOfertas() {
   if (estado === "activo") return <span className="flex items-center gap-1 text-xs text-muted" title="Avisos activados"><Bell size={14} /><span className="sr-only sm:not-sr-only">Avisos activados</span></span>;
   if (estado === "bloqueado") return <span className="flex items-center gap-1 text-xs text-muted" title="Avisos bloqueados en el navegador"><BellOff size={14} /><span className="sr-only sm:not-sr-only">Avisos bloqueados en el navegador</span></span>;
   return (
-    <button onClick={activar} disabled={estado === "cargando"} title="Avisarme de ofertas"
+    <button onClick={activar} disabled={estado === "cargando"} title={texto}
       className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-2 text-sm hover:bg-hover sm:px-3">
-      <BellOff size={16} /><span className="sr-only sm:not-sr-only">Avisarme de ofertas</span>{msg && <span className="ml-1 text-xs text-muted">{msg}</span>}
+      <BellOff size={16} /><span className="sr-only sm:not-sr-only">{texto}</span>{msg && <span className="ml-1 text-xs text-muted">{msg}</span>}
     </button>
   );
 }

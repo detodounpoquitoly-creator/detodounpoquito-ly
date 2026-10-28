@@ -20,12 +20,40 @@ body { background:var(--bg); color:var(--fg); font-family:system-ui,-apple-syste
 .mascota .oreja { transform-origin:50% 0%; }
 .mascota .ojo { transform-origin:center; animation:dtup-parpadeo 4.5s infinite; }
 .mascota .lengua { transform-origin:50% 0%; transform:scaleY(0); transition:transform .2s ease; }
-.mascota:is(:hover,[aria-pressed="true"]) .cola-gato { animation:dtup-cola-gato 1.4s ease-in-out infinite; }
-.mascota:is(:hover,[aria-pressed="true"]) .cola-perro { animation:dtup-cola-perro .35s ease-in-out infinite; }
-.mascota:is(:hover,[aria-pressed="true"]) .oreja-gato { animation:dtup-oreja-gato 2s ease-in-out infinite; }
-.mascota:is(:hover,[aria-pressed="true"]) .oreja { animation:dtup-oreja-perro .7s ease-in-out infinite; }
-.mascota:is(:hover,[aria-pressed="true"]) .cabeza { animation:dtup-cabeza 2.4s ease-in-out infinite; }
-.mascota:is(:hover,[aria-pressed="true"]) .lengua { transform:scaleY(1); }
+.mascota:is(:hover,[aria-pressed="true"],[data-activo]) .cola-gato { animation:dtup-cola-gato 1.4s ease-in-out infinite; }
+.mascota:is(:hover,[aria-pressed="true"],[data-activo]) .cola-perro { animation:dtup-cola-perro .35s ease-in-out infinite; }
+.mascota:is(:hover,[aria-pressed="true"],[data-activo]) .oreja-gato { animation:dtup-oreja-gato 2s ease-in-out infinite; }
+.mascota:is(:hover,[aria-pressed="true"],[data-activo]) .oreja { animation:dtup-oreja-perro .7s ease-in-out infinite; }
+.mascota:is(:hover,[aria-pressed="true"],[data-activo]) .cabeza { animation:dtup-cabeza 2.4s ease-in-out infinite; }
+.mascota:is(:hover,[aria-pressed="true"],[data-activo]) .lengua { transform:scaleY(1); }
+/* Al elegir perro o gato: el dibujo salta y aparecen huellitas; la otra opción se apaga un poco. */
+@keyframes dtup-salto { 0%,100% { transform:translateY(0); } 30% { transform:translateY(-10px) rotate(-3deg); } 55% { transform:translateY(0); } 70% { transform:translateY(-3px); } }
+@keyframes dtup-huella { 0% { opacity:0; transform:scale(.4) rotate(var(--giro,0deg)); } 25%,70% { opacity:.9; transform:scale(1) rotate(var(--giro,0deg)); } 100% { opacity:0; transform:scale(1) rotate(var(--giro,0deg)); } }
+.mascota[aria-pressed="true"] .dibujo { animation:dtup-salto .6s ease-out; }
+.mascota .huellas { position:absolute; right:.6rem; bottom:.4rem; display:flex; align-items:flex-end; gap:.25rem; color:var(--accent); pointer-events:none; }
+.mascota .huellas svg { opacity:0; animation:dtup-huella 2.4s ease-in-out infinite; }
+.mascota .huellas svg:nth-child(odd) { --giro:-18deg; margin-bottom:6px; }
+.mascota .huellas svg:nth-child(even) { --giro:18deg; }
+
+/* Tienda: tarjetas que entran al filtrar (con escalonado) o al bajar la página, chips y carrito. */
+@keyframes dtup-aparecer { from { opacity:0; transform:translateY(10px) scale(.98); } to { opacity:1; transform:none; } }
+@keyframes dtup-pop { 0% { transform:scale(.85); } 60% { transform:scale(1.08); } 100% { transform:scale(1); } }
+@keyframes dtup-meneo { 0%,100% { transform:rotate(0); } 20% { transform:rotate(-12deg); } 40% { transform:rotate(10deg); } 60% { transform:rotate(-6deg); } 80% { transform:rotate(3deg); } }
+@keyframes dtup-olfatear { 0%,100% { transform:translateX(0); } 50% { transform:translateX(6px); } }
+.dtup-aparecer { animation:dtup-aparecer .35s ease-out both; }
+.dtup-pop { animation:dtup-pop .3s ease-out; }
+.dtup-meneo { animation:dtup-meneo .6s ease-in-out; transform-origin:50% 20%; }
+.dtup-salto { display:inline-block; }
+.dtup-salto:hover, .dtup-aparecer .dtup-salto { animation:dtup-salto .7s ease-out; }
+.dtup-campana:hover svg { animation:dtup-meneo .6s ease-in-out; transform-origin:50% 10%; }
+.dtup-olfatear { animation:dtup-olfatear 1.2s ease-in-out infinite; }
+/* Las que quedan más abajo aparecen al llegar con el scroll (navegadores que lo soportan; el resto las muestra sin animar). */
+@supports (animation-timeline: view()) {
+  .dtup-revelar { animation:dtup-aparecer linear both; animation-timeline:view(); animation-range:entry 0% entry 60%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .mascota, .mascota * { animation:none !important; transition:none !important; }
+  .mascota, .mascota *, .dtup-aparecer, .dtup-pop, .dtup-meneo, .dtup-salto, .dtup-revelar, .dtup-olfatear, .dtup-campana svg {
+    animation:none !important; transition:none !important;
+  }
 }

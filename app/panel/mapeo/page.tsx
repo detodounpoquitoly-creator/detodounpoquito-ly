@@ -45,7 +45,8 @@ export default async function MapeoPage() {
     // Items sin vincular (excluir CREAR_NUEVO, IGNORAR y DESCARTADO)
     sb.from("items_compra").select(ITEM_SELECT)
       .is("id_producto", null)
-      .not("estado_coincidencia", "in", '("CREAR_NUEVO","IGNORAR","DESCARTADO")')
+      // Con .or: un NOT IN solo deja afuera también los ítems sin estado (NULL)
+      .or("estado_coincidencia.is.null,estado_coincidencia.not.in.(CREAR_NUEVO,IGNORAR,DESCARTADO)")
       .order("id_item"),
     // Items marcados para crear producto nuevo
     sb.from("items_compra").select(ITEM_SELECT)

@@ -6,6 +6,24 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { traerTodo } from "@/lib/supabase/todo";
 import AvisosOfertas from "@/components/avisos-ofertas";
 import Tienda, { type Prod, type Medio } from "@/components/tienda";
+import BotonCompartirOferta from "@/components/crecimiento/BotonCompartirOferta";
+import type { Metadata } from "next";
+
+// Link compartido de un producto (?p=id): la vista previa de WhatsApp muestra nombre, precio y foto.
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ p?: string }> }): Promise<Metadata> {
+  const id = Number((await searchParams).p);
+  if (!Number.isInteger(id) || id <= 0) return {};
+  const { data: p } = await supabaseAdmin().from("catalogo_web").select("nombre,precio_publico,precio_oferta,imagen_url").eq("id_producto", id).maybeSingle();
+  if (!p) return {};
+  const precio = Number(p.precio_oferta ?? p.precio_publico ?? 0);
+  const titulo = `${p.precio_oferta != null ? "Oferta: " : ""}${p.nombre}${precio ? ` a ${precio.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 })}` : ""}`;
+  const descripcion = "De Todo Un Poquito · Pet shop en Villa Gobernador Gálvez. Pedí online y retirá o recibí en tu casa.";
+  return {
+    title: titulo, description: descripcion,
+    openGraph: { title: titulo, description: descripcion, images: p.imagen_url ? [p.imagen_url] : ["/logo.png"] },
+  };
+}
+
 export default async function Home() {
   const { sb, user, rol } = await usuarioActual();
   const [p, m, c] = await Promise.all([
@@ -43,6 +61,7 @@ export default async function Home() {
           <AvisosOfertas />
           <ThemeToggle />
           {staff && <Link href="/panel" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-fg sm:px-4">Panel</Link>}
+          {user && !staff && <Link href="/mascotas" className="hidden rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover sm:block sm:px-4">Mis mascotas</Link>}
           {user && !staff && <Link href="/pedidos" className="rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover sm:px-4">Mis pedidos</Link>}
           {user ? <form action="/auth/salir" method="post"><button className="rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover sm:px-4">Salir</button></form>
             : <Link href="/login" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-fg sm:px-4">Ingresar</Link>}
@@ -79,6 +98,8 @@ export default async function Home() {
                         {ahorro > 0 && <s className="pb-1 text-sm tabular-nums opacity-70">{money(antes!)}</s>}
                       </div>
                       {ahorro > 0 && <p className="mt-1 text-sm font-medium opacity-90">Ahorrás {money(ahorro)}</p>}
+                      <BotonCompartirOferta id_producto={b.id_producto} nombre={b.nombre} precio={money(b.precio_oferta)}
+                        className="mt-4 border-white/40 bg-white/15 text-accent-fg backdrop-blur-sm hover:bg-white/25" />
                     </div>
                     {b.imagen_url && (
                       <div className="size-24 shrink-0 rotate-3 overflow-hidden rounded-2xl bg-white p-2 shadow-md transition-transform duration-300 group-hover:rotate-0 motion-reduce:transition-none sm:size-28">

@@ -10,7 +10,7 @@ const PATRONES: Record<Mascota, RegExp> = {
 
 export const esDe = (nombre: string, m: Mascota) => PATRONES[m].test(nombre);
 
-function Gatito() {
+export function Gatito() {
   return (
     <svg viewBox="0 0 120 100" aria-hidden className="h-20 w-24 sm:h-24 sm:w-28">
       <path className="cola cola-gato" d="M82 82 C104 82 110 62 99 50" fill="none" stroke="#e8893a" strokeWidth="8" strokeLinecap="round" />
@@ -37,7 +37,7 @@ function Gatito() {
   );
 }
 
-function Perrito() {
+export function Perrito() {
   return (
     <svg viewBox="0 0 120 100" aria-hidden className="h-20 w-24 sm:h-24 sm:w-28">
       <path className="cola cola-perro" d="M84 78 C98 74 102 62 98 54" fill="none" stroke="#b27a4f" strokeWidth="8" strokeLinecap="round" />
@@ -63,6 +63,15 @@ function Perrito() {
   );
 }
 
+// Huellita para la animación de "camina" cuando la mascota está elegida.
+function Huella({ demora }: { demora: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden style={{ animationDelay: `${demora}s` }}>
+      <ellipse cx="12" cy="16" rx="5" ry="4.2" /><circle cx="6" cy="10" r="2.2" /><circle cx="10" cy="6.5" r="2.2" /><circle cx="14" cy="6.5" r="2.2" /><circle cx="18" cy="10" r="2.2" />
+    </svg>
+  );
+}
+
 const OPCIONES: { m: Mascota; titulo: string; Dibujo: () => React.JSX.Element }[] = [
   { m: "gato", titulo: "Gatos", Dibujo: Gatito },
   { m: "perro", titulo: "Perros", Dibujo: Perrito },
@@ -77,12 +86,14 @@ export default function SelectorMascota({ valor, onChange, conteos }: {
     <div role="group" aria-label="Productos por mascota" className="mb-4 grid grid-cols-2 gap-3">
       {OPCIONES.map(({ m, titulo, Dibujo }) => {
         const activo = valor === m;
+        const otro = valor !== null && !activo;
         return (
           <button key={m} type="button" aria-pressed={activo} onClick={() => onChange(activo ? null : m)}
-            className={`mascota group flex flex-col items-center gap-1 overflow-hidden rounded-2xl border p-3 text-center transition-all duration-200 sm:flex-row sm:gap-4 sm:p-4 sm:text-left
+            className={`mascota group relative flex flex-col items-center gap-1 overflow-hidden rounded-2xl border p-3 text-center transition-all duration-200 sm:flex-row sm:gap-4 sm:p-4 sm:text-left
               hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent
-              ${activo ? "border-accent bg-accent/10 shadow-md" : "border-line bg-panel hover:border-accent/50"}`}>
-            <span className="shrink-0 transition-transform duration-200 group-hover:scale-105"><Dibujo /></span>
+              ${activo ? "border-accent bg-accent/10 shadow-md" : "border-line bg-panel hover:border-accent/50"} ${otro ? "opacity-60 saturate-50 hover:opacity-100 hover:saturate-100" : ""}`}>
+            <span className="shrink-0 transition-transform duration-200 group-hover:scale-105"><span className="dibujo block"><Dibujo /></span></span>
+            {activo && <span className="huellas">{[0, 1, 2, 3].map((i) => <Huella key={i} demora={i * 0.3} />)}</span>}
             <span className="min-w-0">
               <span className="block text-base font-bold sm:text-lg">{titulo}</span>
               <span className="block text-xs text-muted sm:text-sm">{conteos[m]} productos</span>

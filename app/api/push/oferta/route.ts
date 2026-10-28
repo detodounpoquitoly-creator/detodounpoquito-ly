@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   const res = await avisarATodos({
     titulo: "Nueva oferta en De Todo Un Poquito",
     cuerpo: `${prod?.nombre ?? "Producto"}: ${money(Number(of.precio_oferta))}`,
-    url: "/",
+    url: `/?p=${of.id_producto}`,
   });
   return Response.json(res);
 }

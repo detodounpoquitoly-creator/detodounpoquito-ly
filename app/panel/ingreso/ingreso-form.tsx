@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { coincidePalabras } from "@/components/panel/BuscadorProducto";
 export type P = { id_producto:number; codigo_interno:string; nombre:string; es_fraccion:boolean; tipo_fraccion:string|null; stock_actual:number };
 export default function IngresoForm({ productos }: { productos: P[] }) {
   const router = useRouter();
@@ -9,8 +10,7 @@ export default function IngresoForm({ productos }: { productos: P[] }) {
   const [cant, setCant] = useState(""); const [nota, setNota] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null); const [env, setEnv] = useState(false);
   const res = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    return t ? productos.filter((p) => `${p.nombre} ${p.codigo_interno}`.toLowerCase().includes(t)).slice(0, 8) : [];
+    return q.trim() ? productos.filter((p) => coincidePalabras(`${p.nombre} ${p.codigo_interno}`, q)).slice(0, 8) : [];
   }, [q, productos]);
   async function guardar() {
     if (!sel) return;

@@ -3,14 +3,18 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ShoppingCart, X, Trash2 } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import SelectorMascota, { esDe, type Mascota } from "@/components/mascotas";
+import SelectorMascota, { esDe, Perrito, type Mascota } from "@/components/mascotas";
+import ResumenCliente, { type Item } from "@/components/crecimiento/ResumenCliente";
+import CompartirReferido from "@/components/crecimiento/CompartirReferido";
+import BotonCompartirOferta from "@/components/crecimiento/BotonCompartirOferta";
+import { CARRITO_KEY, capturarRef, leerRef, registrarEvento } from "@/lib/crecimiento";
 
 export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null };
 export type Medio = { id_medio:number; nombre:string };
 const money = (n:number) => n.toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
 const precioDe = (p:Prod) => Number(p.precio_oferta ?? p.precio_publico ?? 0);
 const num = (s:string) => Number(s.replace(",", ".")) || 0;
-const KEY = "dtup-carrito";
+const KEY = CARRITO_KEY;
 
 // Foto del producto; si no tiene (o no carga), se muestra el logo del local.
 function Foto({ url, alt }: { url?: string | null; alt: string }) {
@@ -36,9 +40,38 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const [abierto, setAbierto] = useState(false);
   const [medio, setMedio] = useState(""); const [nota, setNota] = useState("");
   const [msg, setMsg] = useState<{ok:boolean;t:string}|null>(null); const [env, setEnv] = useState(false);
+  const [listo, setListo] = useState(false); // carrito leído del navegador: recién ahí se guarda
+  const [pedidoHecho, setPedidoHecho] = useState(false);
+  const [descuento, setDescuento] = useState<{ pct:number; motivo:string } | null>(null);
 
-  useEffect(() => { try { const s = localStorage.getItem(KEY); if (s) setCart(JSON.parse(s)); } catch {} }, []);
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch {} }, [cart]);
+  // Links que llegan a la tienda: ?ref= código de quien recomendó, ?p= producto compartido,
+  // ?repetir= producto del aviso de reposición, ?carrito=1 abre el carrito (después de "Repetir pedido").
+  useEffect(() => {
+    let inicial: Record<number,string> = {};
+    try { const s = localStorage.getItem(KEY); if (s) inicial = JSON.parse(s); } catch {}
+    const u = new URL(window.location.href);
+    capturarRef(u.searchParams.get("ref"));
+    const p = productos.find((x) => x.id_producto === Number(u.searchParams.get("p")));
+    if (p) setQ(p.nombre);
+    const rep = productos.find((x) => x.id_producto === Number(u.searchParams.get("repetir")));
+    if (rep) { registrarEvento("click_reposicion", rep.id_producto); inicial = { ...inicial, [rep.id_producto]: inicial[rep.id_producto] ?? "1" }; }
+    if (rep || u.searchParams.get("carrito")) {
+      setAbierto(true);
+      u.searchParams.delete("repetir"); u.searchParams.delete("carrito");
+      window.history.replaceState(null, "", u.pathname + u.search);
+    }
+    setCart(inicial); setListo(true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { if (listo) try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch {} }, [cart, listo]);
+  // Descuento por recomendación que tendría el próximo pedido (lo decide la base; acá solo se muestra).
+  useEffect(() => {
+    if (!logueado) return;
+    supabaseBrowser().rpc("descuento_pedido", { p_codigo: leerRef() }).then(({ data }) => {
+      const d = (data as { pct:number; motivo:string }[] | null)?.[0];
+      setDescuento(d ? { pct: Number(d.pct), motivo: d.motivo } : null);
+    }, () => {});
+  }, [logueado, pedidoHecho]);
   useEffect(() => { if (!medio && medios[0]) setMedio(String(medios[0].id_medio)); }, [medios, medio]);
 
   const cats = useMemo(() => ["Todas", ...Array.from(new Set(productos.map((p) => p.categoria))).sort()], [productos]);
@@ -55,21 +88,31 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
           (precioMax === null || precioDe(p) <= precioMax)
         );
   const lineas = productos.filter((p) => cart[p.id_producto] !== undefined);
-  const total = lineas.reduce((a, p) => a + precioDe(p) * num(cart[p.id_producto]), 0);
+  const subtotal = lineas.reduce((a, p) => a + precioDe(p) * num(cart[p.id_producto]), 0);
+  const montoDescuento = descuento ? Math.round(subtotal * descuento.pct) / 100 : 0;
+  const total = subtotal - montoDescuento;
   const cantidadTotal = lineas.length;
 
-  const agregar = (p:Prod) => { setCart((c) => (c[p.id_producto] !== undefined ? c : { ...c, [p.id_producto]: "1" })); setAbierto(true); setMsg(null); };
+  const agregar = (p:Prod) => { setCart((c) => (c[p.id_producto] !== undefined ? c : { ...c, [p.id_producto]: "1" })); setAbierto(true); setMsg(null); setPedidoHecho(false); };
+  // Varios productos de una vez (repetir pedido, reposición). Los que ya no se venden en la web quedan afuera.
+  const agregarVarios = (items: Item[]) => {
+    const ok = items.filter((i) => productos.some((p) => p.id_producto === i.id_producto && p.precio_publico != null));
+    const faltan = items.length - ok.length;
+    setCart((c) => { const n = { ...c }; for (const i of ok) n[i.id_producto] = String(i.cantidad); return n; });
+    setAbierto(true); setPedidoHecho(false);
+    setMsg(faltan ? { ok:false, t: faltan === 1 ? "1 producto ya no está disponible." : `${faltan} productos ya no están disponibles.` } : null);
+  };
   const quitar = (id:number) => setCart((c) => { const n = { ...c }; delete n[id]; return n; });
 
   async function confirmar() {
     const items = lineas.map((p) => ({ id_producto: p.id_producto, cantidad: num(cart[p.id_producto]) }));
     if (items.some((i) => !(i.cantidad > 0))) return setMsg({ ok:false, t:"Revisá las cantidades." });
     setEnv(true); setMsg(null);
-    const { data, error } = await supabaseBrowser().rpc("crear_pedido", { p_items: items, p_id_medio: Number(medio), p_nota: nota || null });
+    const { data, error } = await supabaseBrowser().rpc("crear_pedido", { p_items: items, p_id_medio: Number(medio), p_nota: nota || null, p_codigo_ref: leerRef() });
     setEnv(false);
     if (error) return setMsg({ ok:false, t:error.message });
     const nombre = medios.find((m) => String(m.id_medio) === medio)?.nombre ?? "";
-    setCart({}); setNota("");
+    setCart({}); setNota(""); setPedidoHecho(true);
     if (nombre.toLowerCase().includes("mercado")) {
       setMsg({ ok:true, t:`Pedido #${data} creado. Abriendo Mercado Pago…` });
       const r = await fetch("/api/mp/preferencia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id_venta: data }) });
@@ -109,26 +152,37 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                     )}
                   </div>
       </div>
+      {logueado && <ResumenCliente onAgregar={agregarVarios} premioPct={descuento?.motivo === "premio" ? descuento.pct : 0} />}
       <SelectorMascota valor={mascota} onChange={setMascota} conteos={conteos} />
       <div className="mb-4 flex items-center justify-between gap-3">
         {/* min-w-0: sin esto el contenedor toma el ancho de todos los chips y ensancha la página en el celular */}
         <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
           {cats.map((c) => (
-            <button key={c} onClick={() => setCat(c)} className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm ${cat === c ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>{c}</button>
+            <button key={c} onClick={() => setCat(c)} aria-pressed={cat === c}
+              className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm transition-colors duration-200 active:scale-95 ${cat === c ? "dtup-pop border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>{c}</button>
           ))}
         </div>
         <button onClick={() => setAbierto(true)} className="relative flex shrink-0 items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover">
-          <ShoppingCart size={16} />Carrito
-          {cantidadTotal > 0 && <span className="grid size-5 place-items-center rounded-full bg-accent text-xs text-accent-fg">{cantidadTotal}</span>}
+          {/* key: se vuelve a animar cada vez que cambia la cantidad */}
+          <ShoppingCart key={`c${cantidadTotal}`} size={16} className={cantidadTotal > 0 ? "dtup-meneo" : ""} />Carrito
+          {cantidadTotal > 0 && <span key={cantidadTotal} className="dtup-pop grid size-5 place-items-center rounded-full bg-accent text-xs text-accent-fg">{cantidadTotal}</span>}
         </button>
       </div>
 
       {msg?.ok && !abierto && <p className="mb-4 rounded-lg border border-line bg-panel p-3 text-sm">{msg.t}</p>}
+      {pedidoHecho && !abierto && <div className="mb-4"><CompartirReferido origen="compartir_compra" titulo="¡Gracias por tu compra! ¿Conocés a alguien con mascota?" /></div>}
 
-      {visibles.length === 0 ? <p className="mt-24 text-center text-muted">{productos.length === 0 ? "Todavía no hay productos publicados." : "No hay productos con esos filtros."}</p> : (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-          {visibles.map((p) => (
-            <article key={p.id_producto} className="flex flex-col rounded-xl border border-line bg-panel p-4">
+      {visibles.length === 0 ? (
+        <div className="dtup-aparecer mt-16 flex flex-col items-center gap-2 text-center text-muted">
+          <span className="mascota dtup-olfatear" data-activo><Perrito /></span>
+          <p>{productos.length === 0 ? "Todavía no hay productos publicados." : "Olfateamos todo y no encontramos productos con esos filtros."}</p>
+        </div>
+      ) : (
+        // key: al cambiar un filtro (no al tipear en el buscador) la grilla se arma de nuevo y las tarjetas entran escalonadas; las de más abajo, al llegar con el scroll.
+        <div key={`${cat}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+          {visibles.map((p, i) => (
+            <article key={p.id_producto} className={`flex flex-col rounded-xl border border-line bg-panel p-4 transition-shadow hover:shadow-md ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
+              style={i < 12 ? { animationDelay: `${i * 35}ms` } : undefined}>
               <Foto url={p.imagen_url} alt={p.nombre} />
               <p className="text-xs text-muted">{p.categoria}{p.marca ? ` · ${p.marca}` : ""}</p>
               <h2 className="mt-1 font-semibold leading-snug">{p.nombre}</h2>
@@ -138,9 +192,10 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                   ? <><span className="text-lg font-bold text-accent">{money(Number(p.precio_oferta))}</span><span className="text-sm text-muted line-through">{money(Number(p.precio_publico ?? 0))}</span></>
                   : <span className="text-lg font-bold">{p.precio_publico != null ? money(Number(p.precio_publico)) : "Consultar"}</span>}
               </div>
-              <button onClick={() => agregar(p)} disabled={p.precio_publico == null} className="mt-3 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
+              <button onClick={() => agregar(p)} disabled={p.precio_publico == null} className="mt-3 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg transition-transform hover:-translate-y-0.5 active:scale-95 disabled:opacity-40">
                 Agregar
               </button>
+              {p.precio_oferta != null && <BotonCompartirOferta id_producto={p.id_producto} nombre={p.nombre} precio={money(Number(p.precio_oferta))} className="mt-2 border-line hover:bg-hover" />}
             </article>
           ))}
         </div>
@@ -152,6 +207,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
             <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-bold">Tu pedido</h2><button aria-label="Cerrar" onClick={() => setAbierto(false)}><X size={20} /></button></div>
             <div className="flex-1 space-y-2 overflow-y-auto">
               {msg?.ok && <p className="rounded-lg border border-line bg-panel p-3 text-sm">{msg.t}</p>}
+              {pedidoHecho && <CompartirReferido origen="compartir_compra" titulo="¡Gracias por tu compra! ¿Conocés a alguien con mascota?" />}
+              {msg && !msg.ok && lineas.length === 0 && <p className="text-sm text-accent">{msg.t}</p>}
               {lineas.length === 0 && !msg?.ok && <p className="py-10 text-center text-sm text-muted">Tu carrito está vacío.</p>}
               {lineas.map((p) => (
                 <div key={p.id_producto} className="flex items-center gap-2 rounded-lg border border-line bg-panel p-3">
@@ -164,6 +221,10 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
             </div>
             {lineas.length > 0 && (
               <div className="space-y-3 border-t border-line pt-3">
+                {montoDescuento > 0 && <>
+                  <div className="flex justify-between text-sm"><span className="text-muted">Subtotal</span><span>{money(subtotal)}</span></div>
+                  <div className="flex justify-between text-sm text-accent"><span>{descuento?.motivo === "premio" ? "Premio por recomendar" : "Bienvenida por recomendación"} ({descuento?.pct}%)</span><span>−{money(montoDescuento)}</span></div>
+                </>}
                 <div className="flex items-baseline justify-between"><span className="text-muted">Total</span><span className="text-2xl font-bold">{money(total)}</span></div>
                 {!logueado ? (
                   <Link href="/login" className="block rounded-lg bg-accent py-3 text-center text-sm font-semibold text-accent-fg">Ingresá para hacer tu pedido</Link>
