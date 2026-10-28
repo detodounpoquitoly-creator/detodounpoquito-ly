@@ -50,6 +50,7 @@ const vacio: Form = {
 export type Filtro = "todos" | "revisar" | "lista" | "bajo" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
 const POR_PAGINA = 50;
 type Baja = { fuente: string; documento: string | null; proveedor: string | null; fecha: string; costo: number; variacion_pct: number };
+type Vinculo = { id_producto: number | null; id_proveedor: number | null };
 type DecisionBaja = "APLICADA" | "OFERTA" | "MANTENER" | "ERROR";
 const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
   { k: "todos", t: "Todos", f: () => true },
@@ -87,6 +88,12 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   // Bajas de costo sin decidir (v_costos_bajaron): no se aplican solas.
   const [bajas, setBajas] = useState<Map<number, Baja>>(new Map());
   const [yo, setYo] = useState("");
+  // Filtro por proveedor: productos vinculados por alias, compras (items_compra) o listas (historial_costos_producto).
+  const [proveedores, setProveedores] = useState<{ id: number; nombre: string }[]>([]);
+  const [provDe, setProvDe] = useState<Map<number, Set<number>>>(new Map());
+  const [prov, setProv] = useState(0);
+  // Modo conteo: stock y costo editables en la tabla (estoqueo o cambio de costos de un proveedor de corrido).
+  const [rapido, setRapido] = useState(false);
   const router = useRouter();
   // Sello de "última modificación": se agrega a cada cambio de producto hecho desde el panel.
   const sello = () => ({ fecha_actualizacion: new Date().toISOString(), usuario_actualizacion: yo || null });
@@ -134,8 +141,27 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       .select("id_producto,precio_unitario,fecha_documento").eq("tipo_fuente", "lista").order("fecha_documento", { ascending: false }).order("id_historial", { ascending: false }).range(a, b))
       .then((r) => { const m = new Map<number, { precio: number; fecha: string }>(); for (const x of r.data ?? []) if (!m.has(x.id_producto)) m.set(x.id_producto, { precio: Number(x.precio_unitario), fecha: x.fecha_documento }); setListas(m); });
     if (can("productos.costos")) cargarBajas();
+    cargarProveedores();
     if (can("productos.costos")) sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []).map((m: any) => ({ ...m, margen: Number(m.margen) }))));
   }, [acc]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function cargarProveedores() {
+    const [pv, al, ic, hc] = await Promise.all([
+      sb.from("proveedores").select("id_proveedor,razon_social").order("razon_social"),
+      traerTodo<Vinculo>((a, b) => sb.from("alias_producto_proveedor").select("id_producto,id_proveedor").order("id_alias").range(a, b)),
+      traerTodo<{ id_producto: number | null; comprobantes_compra: { id_proveedor: number | null }[] }>((a, b) => sb.from("items_compra").select("id_producto,comprobantes_compra!inner(id_proveedor)").not("id_producto", "is", null).order("id_item").range(a, b)),
+      traerTodo<Vinculo>((a, b) => sb.from("historial_costos_producto").select("id_producto,id_proveedor").not("id_proveedor", "is", null).order("id_historial").range(a, b)),
+    ]);
+    const m = new Map<number, Set<number>>();
+    const sumar = (idp: number | null, idv: number | null) => { if (idp && idv) { if (!m.has(idp)) m.set(idp, new Set()); m.get(idp)!.add(idv); } };
+    for (const x of al.data ?? []) sumar(x.id_producto, x.id_proveedor);
+    // El cliente sin tipos declara el embebido como arreglo; en la respuesta llega un objeto (un comprobante por ítem).
+    for (const x of ic.data ?? []) for (const c of [x.comprobantes_compra].flat()) sumar(x.id_producto, c?.id_proveedor ?? null);
+    for (const x of hc.data ?? []) sumar(x.id_producto, x.id_proveedor);
+    const usados = new Set([...m.values()].flatMap((v) => [...v]));
+    setProveedores((pv.data ?? []).filter((x) => usados.has(x.id_proveedor)).map((x) => ({ id: x.id_proveedor, nombre: x.razon_social })));
+    setProvDe(m);
+  }
 
   // Productos con el mismo nombre, marca y presentación que otro (lib/duplicados.ts).
   const duplicados = useMemo(() => gruposDuplicados(items), [items]);
@@ -148,9 +174,10 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = filtros.find((x) => x.k === filtro)!.f;
-    return items.filter((i) => f(i) && (!t || [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t)));
-  }, [items, q, filtro, filtros]);
-  const cuenta = useMemo(() => Object.fromEntries(filtros.map((x) => [x.k, items.filter(x.f).length])), [items, filtros]);
+    return items.filter((i) => f(i) && (!prov || !!provDe.get(i.id_producto!)?.has(prov)) && (!t || [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t)));
+  }, [items, q, filtro, filtros, prov, provDe]);
+  const delProv = useMemo(() => (prov ? items.filter((i) => !!provDe.get(i.id_producto!)?.has(prov)) : items), [items, prov, provDe]);
+  const cuenta = useMemo(() => Object.fromEntries(filtros.map((x) => [x.k, delProv.filter(x.f).length])), [delProv, filtros]);
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const pag = Math.min(pagina, paginas - 1);
   const visiblesPag = filtrados.slice(pag * POR_PAGINA, (pag + 1) * POR_PAGINA);
@@ -252,7 +279,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     if (can("productos.datos")) Object.assign(prod, {
       codigo_interno: f.codigo_interno, nombre: f.nombre, categoria: f.categoria,
       marca: f.marca || null, descripcion: f.descripcion || null, tiene_iva: f.tiene_iva,
-      es_fraccion: f.es_fraccion, tipo_fraccion: f.es_fraccion ? f.tipo_fraccion || null : null,
+      es_fraccion: f.es_fraccion, tipo_fraccion: f.tipo_fraccion || null, cantidad_fraccion: f.cantidad_fraccion || null,
     });
     if (can("productos.imagen")) prod.imagen_url = f.imagen_url || null;
     if (can("productos.stock")) prod.stock_minimo = f.stock_minimo;
@@ -310,6 +337,55 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
     cargar();
   }
 
+  // Borrado físico (solo administrador): la API lo bloquea si tiene stock, compras, ventas u otras referencias.
+  async function borrar(p: Form) {
+    if (!window.confirm(`¿Borrar definitivamente "${p.nombre}" (código ${p.codigo_interno})?
+
+Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tiene, desactivalo. No se puede deshacer.`)) return;
+    const r = await fetch("/api/admin/productos/eliminar", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id_producto: p.id_producto }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return setMsg(j.error ?? `Error ${r.status}`);
+    setMsg(`Producto borrado: ${p.nombre}.`);
+    cargar();
+  }
+
+  // Conteo real: deja el stock en lo contado y registra la diferencia (movimientos_stock, origen CONTEO_REAL).
+  async function contar(p: Form, v: string) {
+    const n = Number(v.replace(",", "."));
+    if (v.trim() === "" || n === p.stock_actual) return;
+    if (!Number.isFinite(n) || n < 0) return setMsg(`${p.nombre}: la cantidad contada no puede ser negativa.`);
+    const nota = ("Conteo panel" + (prov ? " · " + (proveedores.find((x) => x.id === prov)?.nombre ?? "") : "")).slice(0, 100);
+    const r = await sb.rpc("confirmar_stock_real", { p_id_producto: p.id_producto!, p_cantidad: n, p_nota: nota });
+    if (r.error) return setMsg(`${p.nombre}: ${r.error.message}`);
+    setItems((xs) => xs.map((x) => (x.id_producto === p.id_producto ? { ...x, stock_actual: n } : x)));
+    setMsg(`Stock de ${p.nombre}: ${p.stock_actual} → ${n}.`);
+  }
+  // Costo neto: el precio queda igual (se recalculan los márgenes); si conviene, "Aplicar precio sugerido".
+  async function cambiarCosto(p: Form, v: string) {
+    const c = Number(v.replace(",", "."));
+    if (v.trim() === "" || c === p.costo_unitario) return;
+    if (!Number.isFinite(c) || c < 0) return setMsg(`${p.nombre}: costo inválido.`);
+    const base = costoConImpuestos(c, p);
+    const precio = {
+      costo_unitario: c, fecha_actualizacion: new Date().toISOString(),
+      margen_publico: p.precio_publico > 0 ? Math.round(margenDe(p.precio_publico, base) * 100) / 100 : 0,
+      margen_reventa: p.precio_reventa > 0 ? Math.round(margenDe(p.precio_reventa, base) * 100) / 100 : 0,
+    };
+    const ex = await sb.from("precios").select("id_precio").eq("id_producto", p.id_producto!).limit(1);
+    const r = ex.data?.length
+      ? await sb.from("precios").update(precio).eq("id_producto", p.id_producto!)
+      : await sb.from("precios").insert({ ...precio, id_producto: p.id_producto! });
+    if (r.error) return setMsg(`${p.nombre}: ${r.error.message}`);
+    await sb.from("historial_costos").insert({
+      id_producto: p.id_producto!, costo_anterior: p.costo_unitario, costo_nuevo: c, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
+    });
+    if (c > 0 && p.precio_referencia) await sb.from("productos").update({ precio_referencia: false, ...sello() }).eq("id_producto", p.id_producto!);
+    setItems((xs) => xs.map((x) => (x.id_producto === p.id_producto ? { ...x, ...precio, precio_referencia: c > 0 ? false : x.precio_referencia } : x)));
+    setMsg(`Costo de ${p.nombre}: ${p.costo_unitario.toLocaleString("es-AR")} → ${c.toLocaleString("es-AR")}.`);
+  }
+
   async function alternarEstado(p: Form) {
     if (!can("productos.publicar")) return setMsg("No tenés permiso para activar o desactivar.");
     // No se borra: el producto puede tener ventas/compras asociadas. Se desactiva.
@@ -359,6 +435,9 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
     const v = Number(e.target.value);
     setForm((f) => (f ? recalc({ ...f, [k]: v }) : f));
   };
+  // Percepción y retención como casilleros: al tildar se propone 3% y 4% (los de la planilla) y se puede cambiar.
+  const alternarImpuesto = (k: "percepcion_pct" | "retencion_pct", on: boolean) =>
+    setForm((f) => (f ? recalc({ ...f, [k]: on ? (k === "percepcion_pct" ? 3 : 4) : 0 }) : f));
   const precioManual = (e: any) => {
     const v = Number(e.target.value);
     setForm((f) => (f ? { ...f, precio_publico: v, precio_reventa: precioReventa(v, aux.pct) } : f));
@@ -371,6 +450,18 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
         <h1 className="text-xl font-semibold">Productos</h1>
         <input className={input + " max-w-xs"} placeholder="Buscar nombre, código, marca…"
           value={q} onChange={(e) => { setQ(e.target.value); setPagina(0); }} />
+        {proveedores.length > 0 && (
+          <select className={input + " max-w-xs"} aria-label="Proveedor" value={prov} onChange={(e) => { setProv(Number(e.target.value)); setPagina(0); setSel(new Set()); }}>
+            <option value={0}>Todos los proveedores</option>
+            {proveedores.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+          </select>
+        )}
+        {(can("ingreso") || can("productos.costos")) && (
+          <button className={btn + (rapido ? " !border-accent !bg-accent !text-accent-fg" : "")} onClick={() => setRapido(!rapido)}
+            title="Stock y costo editables en la tabla: escribí y pasá al siguiente con Tab o Enter">
+            {rapido ? "Terminar conteo" : "Conteo / costos rápido"}
+          </button>
+        )}
         {can("productos.datos") && <button className={btn} onClick={() => setNuevo(true)}>+ Nuevo producto</button>}
         {msg && <span className="text-sm text-muted">{msg}</span>}
       </div>
@@ -402,24 +493,38 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
         </div>
       )}
 
+      {rapido && (
+        <p className="text-sm text-muted">
+          Modo conteo: escribí el stock contado {can("productos.costos") && "o el costo neto "}y pasá al siguiente con Tab o Enter; se guarda al salir de la celda.
+          El stock queda registrado como conteo real; al cambiar el costo el precio no se toca (después podés usar &quot;Aplicar precio sugerido&quot;).
+        </p>
+      )}
       <div className="overflow-x-auto rounded-md border border-line bg-panel">
         <table className="w-full text-sm">
           <thead className="text-left text-muted">
             <tr>
               <th className="p-2"><input type="checkbox" aria-label="Seleccionar página" checked={todosPag}
                 onChange={() => setSel((s) => { const n = new Set(s); visiblesPag.forEach((p) => todosPag ? n.delete(p.id_producto!) : n.add(p.id_producto!)); return n; })} /></th>
-              <th className="p-2">Código</th><th className="p-2">Nombre</th>
-              <th className="p-2">Categoría</th><th className="p-2 text-right">Stock</th>
-              <th className="p-2 text-right">P. público</th><th className="p-2">Web</th>
-              <th className="p-2">Estado</th><th className="p-2">Última modificación</th><th className="p-2"></th>
+              <th className="p-2">Nombre</th>
+              {can("productos.costos") && <th className="p-2 text-right">Costo neto</th>}
+              <th className="p-2 text-center">IVA</th>
+              {can("productos.costos") && <><th className="p-2 text-center">Percep.</th><th className="p-2 text-center">Reten.</th></>}
+              <th className="p-2">Categoría</th><th className="p-2">Fracción</th><th className="p-2 text-right">Cantidad</th>
+              <th className="p-2">Imagen</th><th className="p-2">Web</th>
+              <th className="p-2 text-right">P. público</th><th className="p-2 text-right">P. reventa</th>
+              <th className="p-2 text-right">Stock</th><th className="p-2"></th>
             </tr>
           </thead>
           <tbody>
             {visiblesPag.map((p) => (
-              <tr key={p.id_producto} className="border-t border-line">
+              <tr key={p.id_producto} className={"border-t border-line" + (p.estado !== "ACTIVO" ? " opacity-60" : "")}>
                 <td className="p-2"><input type="checkbox" aria-label="Seleccionar" checked={sel.has(p.id_producto!)} onChange={() => alternarSel(p.id_producto!)} /></td>
-                <td className="p-2">{p.codigo_interno}</td>
-                <td className="p-2">{p.nombre}{p.es_fraccion ? ` (${p.tipo_fraccion || "fracción"})` : ""}
+                <td className="min-w-56 p-2">{p.nombre}
+                  {p.estado !== "ACTIVO" && <span className="ml-1 rounded border border-line px-1 text-xs text-muted">{p.estado}</span>}
+                  <span className="block text-xs text-muted">
+                    Cód. {p.codigo_interno}
+                    {p.fecha_actualizacion && <> · mod. {new Date(p.fecha_actualizacion).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}{p.usuario_actualizacion ? ` · ${p.usuario_actualizacion}` : ""}</>}
+                  </span>
                   {can("productos.costos") && difiereDeLista(p.costo_unitario, listas.get(p.id_producto!)?.precio) && (
                     <span className="block text-xs text-amber-600">
                       costo ${p.costo_unitario.toLocaleString("es-AR")} · lista ${listas.get(p.id_producto!)!.precio.toLocaleString("es-AR")} ({new Date(listas.get(p.id_producto!)!.fecha + "T00:00").toLocaleDateString("es-AR")})
@@ -441,8 +546,32 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
                     );
                   })()}
                 </td>
+                {can("productos.costos") && (
+                  <td className="p-2 text-right">
+                    {rapido ? <Celda key={p.costo_unitario} valor={p.costo_unitario} etiqueta={`Costo de ${p.nombre}`} onGuardar={(v) => cambiarCosto(p, v)} />
+                      : p.costo_unitario > 0 ? "$" + p.costo_unitario.toLocaleString("es-AR") : <span className="text-accent">Sin costo</span>}
+                  </td>
+                )}
+                <td className="p-2 text-center">{p.tiene_iva ? "✓" : "—"}</td>
+                {can("productos.costos") && <>
+                  <td className="p-2 text-center">{p.percepcion_pct > 0 ? `${p.percepcion_pct}%` : "—"}</td>
+                  <td className="p-2 text-center">{p.retencion_pct > 0 ? `${p.retencion_pct}%` : "—"}</td>
+                </>}
                 <td className="p-2">{p.categoria}</td>
-                <td className={"p-2 text-right " + (p.stock_actual < 0 ? "font-semibold text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : "")}>{p.stock_actual}{p.stock_actual < 0 && " ⚠ revisar"}</td>
+                <td className="p-2">{p.tipo_fraccion || "—"}{p.es_fraccion && <span className="block text-xs text-muted">se fracciona</span>}</td>
+                <td className="p-2 text-right">{p.cantidad_fraccion ?? "—"}</td>
+                <td className="p-2">
+                  {p.imagen_url
+                    ? <a href={p.imagen_url} target="_blank" rel="noreferrer" title={p.imagen_url}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.imagen_url} alt="" loading="lazy" className="size-10 rounded border border-line object-contain" />
+                    </a>
+                    : <span className="text-xs text-muted">Sin imagen</span>}
+                </td>
+                <td className="p-2">
+                  <button disabled={!can("productos.publicar")} className={`rounded-full border px-2 py-0.5 text-xs ${p.visible_web ? "border-accent bg-accent text-accent-fg" : "border-line text-muted"}`}
+                    onClick={() => publicar([p.id_producto!], !p.visible_web)}>{p.visible_web ? "Publicado" : "Oculto"}</button>
+                </td>
                 <td className="p-2 text-right">{p.precio_publico > 0 ? "$" + p.precio_publico.toLocaleString("es-AR") : <span className="text-accent">Sin precio</span>}
                   {can("productos.costos") && aRevisar(p) && (
                     <span className="block text-xs text-red-500" title="Por debajo del costo con impuestos o del precio sugerido por la regla">
@@ -450,24 +579,25 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
                     </span>
                   )}
                   {p.precio_referencia && p.precio_publico > 0 && <span className="block text-xs text-muted">Ref. carga masiva</span>}</td>
+                <td className="p-2 text-right">{p.precio_reventa > 0 ? "$" + p.precio_reventa.toLocaleString("es-AR") : "—"}</td>
+                <td className={"p-2 text-right " + (p.stock_actual < 0 ? "font-semibold text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : "")}>
+                  {rapido && can("ingreso") ? <Celda key={p.stock_actual} valor={p.stock_actual} etiqueta={`Stock de ${p.nombre}`} onGuardar={(v) => contar(p, v)} />
+                    : <>{p.stock_actual}{p.stock_actual < 0 && " ⚠ revisar"}</>}
+                </td>
                 <td className="p-2">
-                  <button disabled={!can("productos.publicar")} className={`rounded-full border px-2 py-0.5 text-xs ${p.visible_web ? "border-accent bg-accent text-accent-fg" : "border-line text-muted"}`}
-                    onClick={() => publicar([p.id_producto!], !p.visible_web)}>{p.visible_web ? "Publicado" : "Oculto"}</button>
-                </td>
-                <td className="p-2">{p.estado}</td>
-                <td className="p-2 text-xs text-muted">
-                  {p.fecha_actualizacion ? new Date(p.fecha_actualizacion).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "—"}
-                  {p.usuario_actualizacion ? <><br />{p.usuario_actualizacion}</> : null}
-                </td>
-                <td className="flex gap-2 p-2">
-                  {puedeEditar && <button className={btn} onClick={() => setForm(p)}>Editar</button>}
-                  {can("productos.publicar") && <button className={btn} onClick={() => alternarEstado(p)}>
-                    {p.estado === "ACTIVO" ? "Desactivar" : "Activar"}
-                  </button>}
-                  {acc?.rol === "administrador" && duplicados.has(p.id_producto!) && (
-                    <button className={btn + " border-red-500/40 text-red-600 hover:bg-red-500/10"} onClick={() => eliminarDuplicado(p)}
-                      title={`Duplicado de ${duplicados.get(p.id_producto!)!.length} producto(s) más`}>Eliminar duplicado</button>
-                  )}
+                  <div className="flex gap-2">
+                    {puedeEditar && <button className={btn} onClick={() => setForm(p)}>Editar</button>}
+                    {can("productos.publicar") && <button className={btn} onClick={() => alternarEstado(p)}>
+                      {p.estado === "ACTIVO" ? "Desactivar" : "Activar"}
+                    </button>}
+                    {acc?.rol === "administrador" && (duplicados.has(p.id_producto!) ? (
+                      <button className={btn + " border-red-500/40 text-red-600 hover:bg-red-500/10"} onClick={() => eliminarDuplicado(p)}
+                        title={`Duplicado de ${duplicados.get(p.id_producto!)!.length} producto(s) más`}>Eliminar duplicado</button>
+                    ) : (
+                      <button className={btn + " border-red-500/40 text-red-600 hover:bg-red-500/10"} onClick={() => borrar(p)}
+                        title="Borra el producto si no tiene stock, compras ni ventas; si no, desactivalo">Borrar</button>
+                    ))}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -498,14 +628,9 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
           <div className="max-h-[90vh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-lg border border-line bg-panel p-4">
             <h2 className="text-lg font-semibold">Editar producto</h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="text-sm">Código interno*<input disabled={!can("productos.datos")} className={input} value={form.codigo_interno} onChange={(e) => set("codigo_interno", e.target.value)} /></label>
-              <label className="text-sm">Nombre*<input disabled={!can("productos.datos")} className={input} value={form.nombre} onChange={(e) => set("nombre", e.target.value)} /></label>
-              <label className="text-sm">Categoría*<input list="cats" disabled={!can("productos.datos")} className={input} value={form.categoria} onChange={(e) => set("categoria", e.target.value)} /></label>
-              <datalist id="cats"><option value="ALIMENTOS" /><option value="ARTÍCULOS" /><option value="QUÍMICOS" /></datalist>
-              <label className="text-sm">Marca<input disabled={!can("productos.datos")} className={input} value={form.marca} onChange={(e) => set("marca", e.target.value)} /></label>
+              <label className="text-sm sm:col-span-2">Nombre*<input disabled={!can("productos.datos")} className={input} value={form.nombre} onChange={(e) => set("nombre", e.target.value)} /></label>
               {can("productos.costos") && (
               <div className="space-y-2 sm:col-span-2">
-                <label className="text-sm"><input type="checkbox" checked={aux.conDesc} onChange={(e) => cambiaAux({ conDesc: e.target.checked, lista: form.costo_unitario })} /> Aplicar descuento</label>
                 {aux.conDesc ? (
                   <div className="grid grid-cols-3 gap-3">
                     <label className="text-sm">Costo de lista<input type="number" step="any" className={input} value={aux.lista} onChange={(e) => cambiaAux({ lista: Number(e.target.value) })} /></label>
@@ -515,14 +640,37 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
                 ) : (
                   <label className="block text-sm">Costo neto (sin IVA)<input type="number" step="any" className={input} value={form.costo_unitario} onChange={numCalc("costo_unitario")} /></label>
                 )}
-                <div className="grid grid-cols-3 gap-3">
-                  <label className="text-sm">Percepción %<input type="number" step="any" className={input} value={form.percepcion_pct} onChange={numCalc("percepcion_pct")} /></label>
-                  <label className="text-sm">Retención %<input type="number" step="any" className={input} value={form.retencion_pct} onChange={numCalc("retencion_pct")} /></label>
-                  <label className="text-sm">Costo con impuestos<input readOnly className={input + " opacity-70"} value={costoConImpuestos(form.costo_unitario, form)} /></label>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                  <label><input type="checkbox" disabled={!can("productos.datos")} checked={form.tiene_iva} onChange={(e) => set("tiene_iva", e.target.checked)} /> IVA {IVA_PCT}%</label>
+                  <span className="flex items-center gap-1">
+                    <label><input type="checkbox" checked={form.percepcion_pct > 0} onChange={(e) => alternarImpuesto("percepcion_pct", e.target.checked)} /> Percepción</label>
+                    {form.percepcion_pct > 0 && <input type="number" step="any" aria-label="Percepción %" className={input + " w-20 py-1"} value={form.percepcion_pct} onChange={numCalc("percepcion_pct")} />}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <label><input type="checkbox" checked={form.retencion_pct > 0} onChange={(e) => alternarImpuesto("retencion_pct", e.target.checked)} /> Retención</label>
+                    {form.retencion_pct > 0 && <input type="number" step="any" aria-label="Retención %" className={input + " w-20 py-1"} value={form.retencion_pct} onChange={numCalc("retencion_pct")} />}
+                  </span>
+                  <label><input type="checkbox" checked={aux.conDesc} onChange={(e) => cambiaAux({ conDesc: e.target.checked, lista: form.costo_unitario })} /> Descuento</label>
                 </div>
-                <p className="text-xs text-muted">El margen se aplica sobre el costo con IVA{form.tiene_iva ? ` (${IVA_PCT}%)` : " (sin IVA)"} + percepción + retención.</p>
+                <p className="text-xs text-muted">
+                  Costo con impuestos: <b>${costoConImpuestos(form.costo_unitario, form).toLocaleString("es-AR")}</b>. El margen se aplica sobre el costo con IVA{form.tiene_iva ? ` (${IVA_PCT}%)` : " (sin IVA)"} + percepción + retención.
+                </p>
               </div>
               )}
+              {!can("productos.costos") && (
+                <label className="text-sm sm:col-span-2"><input type="checkbox" disabled={!can("productos.datos")} checked={form.tiene_iva} onChange={(e) => set("tiene_iva", e.target.checked)} /> Tiene IVA</label>
+              )}
+              <label className="text-sm">Categoría*<input list="cats" disabled={!can("productos.datos")} className={input} value={form.categoria} onChange={(e) => set("categoria", e.target.value)} /></label>
+              <datalist id="cats"><option value="ALIMENTOS" /><option value="ARTÍCULOS" /><option value="QUÍMICOS" /></datalist>
+              <div className="text-sm">
+                <span className="flex items-center justify-between">Fracción
+                  <label className="text-xs"><input type="checkbox" disabled={!can("productos.datos")} checked={form.es_fraccion} onChange={(e) => set("es_fraccion", e.target.checked)} /> Se vende fraccionado</label>
+                </span>
+                <input disabled={!can("productos.datos")} className={input} placeholder="kg, litro, 250 cc…" value={form.tipo_fraccion} onChange={(e) => set("tipo_fraccion", e.target.value)} />
+              </div>
+              <label className="text-sm">Cantidad<input disabled={!can("productos.datos")} type="number" step="any" className={input} placeholder="ej: 15 (bolsa de 15 kg)" value={form.cantidad_fraccion ?? ""} onChange={(e) => set("cantidad_fraccion", e.target.value === "" ? null : Number(e.target.value))} /></label>
+              <label className="text-sm">URL de imagen<input disabled={!can("productos.imagen")} className={input} value={form.imagen_url} onChange={(e) => set("imagen_url", e.target.value)} /></label>
+              <label className="text-sm sm:col-span-2"><input type="checkbox" disabled={!can("productos.publicar")} checked={form.visible_web} onChange={(e) => set("visible_web", e.target.checked)} /> Visible en la web</label>
               <label className="text-sm">Precio público{form.precio_referencia && <span className="ml-1 text-xs text-muted">(referencia de carga masiva: se quita al cargar el costo)</span>}<input disabled={!can("productos.precios")} type="number" step="any" className={input} value={form.precio_publico} onChange={precioManual} /></label>
               <label className="text-sm">Precio reventa<input readOnly={!aux.verReventa || !can("productos.precios")} type="number" step="any" className={input + (aux.verReventa ? "" : " opacity-70")} value={form.precio_reventa} onChange={num("precio_reventa")} /></label>
               <div className="flex flex-wrap gap-4 text-sm sm:col-span-2">
@@ -535,18 +683,17 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
               {aux.verReventa && (
                 <label className="text-sm sm:col-span-2">Reventa como % del precio público<input type="number" step="any" className={input} value={aux.pct} onChange={(e) => cambiaAux({ pct: Number(e.target.value) })} /></label>
               )}
+              <label className="text-sm">Stock actual<input readOnly className={input + " opacity-70"} value={form.stock_actual} title="Se cambia con un conteo (botón Conteo / costos rápido) o con ingresos y ventas" /></label>
               <label className="text-sm">Stock mínimo<input disabled={!can("productos.stock")} type="number" step="any" className={input} value={form.stock_minimo} onChange={num("stock_minimo")} /></label>
-              <label className="text-sm">URL de imagen<input disabled={!can("productos.imagen")} className={input} value={form.imagen_url} onChange={(e) => set("imagen_url", e.target.value)} /></label>
             </div>
-            <label className="block text-sm">Descripción<textarea disabled={!can("productos.datos")} className={input} rows={2} value={form.descripcion} onChange={(e) => set("descripcion", e.target.value)} /></label>
-            <div className="flex flex-wrap items-center gap-4 text-sm">
-              <label><input type="checkbox" disabled={!can("productos.datos")} checked={form.tiene_iva} onChange={(e) => set("tiene_iva", e.target.checked)} /> Tiene IVA</label>
-              <label><input type="checkbox" disabled={!can("productos.publicar")} checked={form.visible_web} onChange={(e) => set("visible_web", e.target.checked)} /> Visible en la web</label>
-              <label><input type="checkbox" disabled={!can("productos.datos")} checked={form.es_fraccion} onChange={(e) => set("es_fraccion", e.target.checked)} /> Se vende fraccionado</label>
-              {form.es_fraccion && (
-                <input disabled={!can("productos.datos")} className={input + " max-w-[10rem]"} placeholder="kg, litro…" value={form.tipo_fraccion} onChange={(e) => set("tipo_fraccion", e.target.value)} />
-              )}
-            </div>
+            <details className="rounded-md border border-line p-2 text-sm">
+              <summary className="cursor-pointer text-muted">Otros datos: código, marca y descripción</summary>
+              <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="text-sm">Código interno*<input disabled={!can("productos.datos")} className={input} value={form.codigo_interno} onChange={(e) => set("codigo_interno", e.target.value)} /></label>
+                <label className="text-sm">Marca<input disabled={!can("productos.datos")} className={input} value={form.marca} onChange={(e) => set("marca", e.target.value)} /></label>
+                <label className="text-sm sm:col-span-2">Descripción<textarea disabled={!can("productos.datos")} className={input} rows={2} value={form.descripcion} onChange={(e) => set("descripcion", e.target.value)} /></label>
+              </div>
+            </details>
             <div className="flex justify-end gap-2">
               <button className={btn} onClick={() => setForm(null)}>Cancelar</button>
               <button className={btn} onClick={() => guardar(true)}>Guardar y siguiente</button>
@@ -556,5 +703,22 @@ Sus compras pasan al que se conserva. No se puede deshacer.`)) return;
         </div>
       )}
     </div>
+  );
+}
+
+// Celda del modo conteo (con key = valor guardado, se reinicia al cambiar): guarda al salir (Tab o clic afuera); Enter pasa a la celda de abajo; Escape descarta.
+function Celda({ valor, etiqueta, onGuardar }: { valor: number; etiqueta: string; onGuardar: (v: string) => void }) {
+  const [v, setV] = useState(String(valor));
+  return (
+    <input inputMode="decimal" aria-label={etiqueta} className="w-24 rounded-md border border-line bg-panel px-2 py-1 text-right text-sm outline-none focus:border-accent"
+      value={v} onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value)} onBlur={() => onGuardar(v)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { setV(String(valor)); return; }
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        const td = e.currentTarget.closest("td"), tr = td?.closest("tr");
+        const sig = tr?.nextElementSibling?.children[td!.cellIndex]?.querySelector("input");
+        if (sig) sig.focus(); else e.currentTarget.blur();
+      }} />
   );
 }
