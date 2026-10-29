@@ -1,0 +1,104 @@
+import { createClient } from '@supabase/supabase-js';
+import { NextRequest, NextResponse } from 'next/server';
+import { usuarioActual } from '@/lib/supabase/server';
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+);
+
+// GET: comprobante completo con ítems, nombre de producto y costo actual
+export async function GET(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { user, rol } = await usuarioActual();
+    if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    if (rol !== 'administrador') return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+
+    const { id } = await params;
+    const idComp = parseInt(id);
+    if (!idComp) return NextResponse.json({ error: 'Comprobante inválido' }, { status: 400 });
+
+    const [comp, items] = await Promise.all([
+      supabase
+        .from('comprobantes_compra')
+        .select('id_comprobante,id_proveedor,tipo_comprobante,numero_comprobante,fecha_comprobante,subtotal,total_iva,total_percepciones,total_comprobante,estado,imputa_cta_cte,imputa_stock,nota_revision')
+        .eq('id_comprobante', idComp)
+        .single(),
+      supabase
+        .from('items_compra')
+        .select('id_item,id_producto,codigo_proveedor,descripcion_original,cantidad,precio_unitario,descuento_pct,importe_total,estado_coincidencia,factor_unidad,accion')
+        .eq('id_comprobante', idComp)
+        .order('id_item'),
+    ]);
+
+    if (comp.error) throw comp.error;
+    if (!comp.data) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
+    if (items.error) throw items.error;
+
+    // Traer nombre y costo actual de los productos vinculados
+    const productIds = [...new Set((items.data ?? []).filter(i => i.id_producto).map(i => i.id_producto as number))];
+    const productosMap: Record<number, { nombre: string; costo_actual: number | null }> = {};
+
+    if (productIds.length > 0) {
+      const [prodRes, precRes] = await Promise.all([
+        supabase.from('productos').select('id_producto,nombre').in('id_producto', productIds),
+        supabase.from('precios').select('id_producto,costo_unitario').in('id_producto', productIds),
+      ]);
+      const precMap = new Map((precRes.data ?? []).map(p => [p.id_producto, Number(p.costo_unitario)]));
+      for (const p of prodRes.data ?? []) {
+        productosMap[p.id_producto] = { nombre: p.nombre, costo_actual: precMap.get(p.id_producto) ?? null };
+      }
+    }
+
+    const itemsEnriquecidos = (items.data ?? []).map(item => ({
+      ...item,
+      nombre_producto: item.id_producto ? (productosMap[item.id_producto]?.nombre ?? null) : null,
+      costo_actual: item.id_producto ? (productosMap[item.id_producto]?.costo_actual ?? null) : null,
+    }));
+
+    return NextResponse.json({ ...comp.data, items: itemsEnriquecidos });
+  } catch (error) {
+    console.error('Error obteniendo comprobante:', error);
+    return NextResponse.json({ error: 'Error al obtener comprobante' }, { status: 500 });
+  }
+}
+
+// PUT: editar campos del comprobante (imputa_cta_cte, fechas, totales, estado)
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { user, rol } = await usuarioActual();
+    if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    if (rol !== 'administrador') return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+
+    const { id } = await params;
+    const idComp = parseInt(id);
+    if (!idComp) return NextResponse.json({ error: 'Comprobante inválido' }, { status: 400 });
+
+    const body = await request.json();
+    const upd: Record<string, unknown> = {};
+    const campos = ['fecha_comprobante','tipo_comprobante','numero_comprobante','subtotal','total_iva','total_percepciones','total_comprobante','imputa_cta_cte','imputa_stock','estado','nota_revision'] as const;
+    for (const c of campos) if (body[c] !== undefined) upd[c] = body[c];
+
+    if (Object.keys(upd).length === 0) return NextResponse.json({ error: 'Nada para guardar' }, { status: 400 });
+
+    const { data, error } = await supabase
+      .from('comprobantes_compra')
+      .update(upd)
+      .eq('id_comprobante', idComp)
+      .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte')
+      .single();
+
+    if (error) throw error;
+    if (!data) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
+    return NextResponse.json(data);
+  } catch (error) {
+    console.error('Error actualizando comprobante:', error);
+    return NextResponse.json({ error: 'Error al actualizar comprobante' }, { status: 500 });
+  }
+}

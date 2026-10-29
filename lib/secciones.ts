@@ -8,7 +8,7 @@ export const SECCIONES = [
   { k: "pedidos", href: "/panel/pedidos", label: "Pedidos web" },
   { k: "ofertas", href: "/panel/ofertas", label: "Ofertas" },
   { k: "ingreso", href: "/panel/ingreso", label: "Ingreso de mercadería" },
-  { k: "compras", href: "/panel/compras", label: "Compras" },
+  { k: "compras", href: "/panel/compras", label: "Comprobantes" },
   { k: "proveedores", href: "/panel/proveedores", label: "Proveedores" },
   { k: "propuestas", href: "/panel/propuestas", label: "Propuestas de compra" },
 ] as const;
