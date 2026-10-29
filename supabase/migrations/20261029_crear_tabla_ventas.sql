@@ -1,4 +1,7 @@
 -- Tabla de pedidos web (ventas)
+-- Dropear tabla vieja si existe (con todas sus dependencias)
+DROP TABLE IF EXISTS ventas CASCADE;
+
 CREATE TABLE IF NOT EXISTS ventas (
   id_venta SERIAL PRIMARY KEY,
   id_usuario UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
