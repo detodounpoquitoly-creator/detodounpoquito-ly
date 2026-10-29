@@ -108,19 +108,53 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     const items = lineas.map((p) => ({ id_producto: p.id_producto, cantidad: num(cart[p.id_producto]) }));
     if (items.some((i) => !(i.cantidad > 0))) return setMsg({ ok:false, t:"Revisá las cantidades." });
     setEnv(true); setMsg(null);
-    const { data, error } = await supabaseBrowser().rpc("crear_pedido", { p_items: items, p_id_medio: Number(medio), p_nota: nota || null, p_codigo_ref: leerRef() });
-    setEnv(false);
-    if (error) return setMsg({ ok:false, t:error.message });
-    const nombre = medios.find((m) => String(m.id_medio) === medio)?.nombre ?? "";
-    setCart({}); setNota(""); setPedidoHecho(true);
-    if (nombre.toLowerCase().includes("mercado")) {
-      setMsg({ ok:true, t:`Pedido #${data} creado. Abriendo Mercado Pago…` });
-      const r = await fetch("/api/mp/preferencia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id_venta: data }) });
-      const j = await r.json().catch(() => ({}));
-      if (r.ok && j.url) { window.location.href = j.url; return; }
-      return setMsg({ ok:false, t:`Pedido #${data} creado, pero no pudimos abrir Mercado Pago. Pagalo desde "Mis pedidos".` });
+
+    try {
+      // 1. Crear pedido en BD
+      const res = await fetch("/api/ventas/crear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: items.map(i => ({
+            id_producto: i.id_producto,
+            cantidad: i.cantidad,
+            precio_unitario: precioDe(lineas.find(p => p.id_producto === i.id_producto)!),
+          })),
+          medio_pago: Number(medio),
+          direccion: "A definir",
+          notas: nota || null,
+        }),
+      }).then(r => r.json());
+
+      if (res.error) {
+        setEnv(false);
+        return setMsg({ ok:false, t: res.error });
+      }
+
+      const nombreMedio = medios.find(m => m.id_medio === Number(medio))?.nombre || "Mercado Pago";
+
+      // 2. Si es Mercado Pago, redirigir a checkout
+      if (nombreMedio.toLowerCase().includes("mercado")) {
+        const mpRes = await fetch("/api/mp/preferencia", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id_venta: res.id_venta }),
+        }).then(r => r.json());
+
+        if (mpRes.url) {
+          window.location.href = mpRes.url;
+          return;
+        }
+      }
+
+      // 3. Otros medios: mostrar confirmación
+      setMsg({ ok:true, t:`¡Pedido #${res.id_venta} recibido! Pagás con ${nombreMedio.toLowerCase()} al retirar o recibir. Podés seguirlo en "Mis pedidos".` });
+      setCart({});
+      setPedidoHecho(true);
+    } catch (e) {
+      setMsg({ ok:false, t: String(e) });
     }
-    setMsg({ ok:true, t:`¡Pedido #${data} recibido! ${nombre.toLowerCase().includes("mercado") ? "Coordinamos el pago con Mercado Pago con vos." : `Pagás con ${nombre.toLowerCase()} al retirar o recibir.`} Podés seguirlo en "Mis pedidos".` });
+    setEnv(false);
   }
 
   const campo = "w-full rounded-lg border border-line bg-panel px-3 py-2.5 text-sm outline-none focus:border-accent";
