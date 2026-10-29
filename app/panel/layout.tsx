@@ -24,6 +24,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     ...(rol === "administrador" ? [{ href: "/panel/mapeo", label: "Mapeo de ítems", icon: ClipboardList }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/revision", label: "Revisión de comprobantes", icon: AlertCircle }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift }] : []),
+    ...(rol === "administrador" ? [{ href: "/admin/ventas", label: "Pedidos Web", icon: ShoppingCart }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/apariencia", label: "Apariencia", icon: Palette }] : []),
   ];
