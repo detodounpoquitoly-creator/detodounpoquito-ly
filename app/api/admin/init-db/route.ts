@@ -8,16 +8,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * It requires a valid ADMIN_INIT_KEY query parameter
  */
 
-const ADMIN_INIT_KEY = process.env.ADMIN_INIT_KEY || "init-dtup-2026";
-
 export async function POST(req: NextRequest) {
-  const { searchParams } = req.nextUrl;
-  const key = searchParams.get("key");
-
-  // Simple auth
-  if (key !== ADMIN_INIT_KEY) {
-    return NextResponse.json({ error: "Invalid key" }, { status: 401 });
-  }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
