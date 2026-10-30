@@ -31,6 +31,64 @@ function detectar(texto: string) {
   return ([";", "\t", "|"].find((s) => n(s) >= 2) ?? (/\S {2,}\S/.test(l) ? "espacios" : ","));
 }
 
+// Buscador de producto para una fila: escribís parte del nombre (palabras sueltas, sin importar acentos ni mayúsculas).
+const sinAcentos = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+function BuscarProducto({ sugeridas, catalogo, valorActual, disabled, onElegir }: {
+  sugeridas: { id_producto: number; producto: string; score: number }[];
+  catalogo: { id_producto: number; nombre: string }[];
+  valorActual: number | undefined; disabled: boolean; onElegir: (id: number | null) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [abierto, setAbierto] = useState(false);
+  const palabras = sinAcentos(q).split(/\s+/).filter(Boolean);
+  const nombreActual = valorActual ? catalogo.find((p) => p.id_producto === valorActual)?.nombre : null;
+  const coincidencias = palabras.length
+    ? catalogo.filter((p) => palabras.every((w) => sinAcentos(p.nombre).includes(w))).slice(0, 15)
+    : sugeridas.length ? [] : catalogo.slice(0, 15);
+  return (
+    <div className="relative min-w-72">
+      <input
+        className={inputCls + " text-xs py-1"}
+        disabled={disabled}
+        placeholder={nombreActual ?? "Buscar producto (escribí parte del nombre)"}
+        value={q}
+        onFocus={() => setAbierto(true)}
+        onBlur={() => setAbierto(false)}
+        onChange={(e) => { setQ(e.target.value); setAbierto(true); }}
+      />
+      {abierto && (
+        <div className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-md border border-line bg-panel shadow-lg">
+          {!q && sugeridas.length > 0 && (
+            <div className="px-2 pt-1 text-[11px] uppercase text-muted">Parecidos</div>
+          )}
+          {!q && sugeridas.map((s) => (
+            <button key={`s${s.id_producto}`} onMouseDown={(e) => { e.preventDefault(); onElegir(s.id_producto); setQ(""); }}
+              className="block w-full px-2 py-1.5 text-left text-xs hover:bg-hover">
+              {s.producto} <span className="text-muted">({Math.round(s.score * 100)}%)</span>
+            </button>
+          ))}
+          {!q && sugeridas.length > 0 && <div className="px-2 pt-1 text-[11px] uppercase text-muted">Todos</div>}
+          {coincidencias.map((p) => (
+            <button key={p.id_producto} onMouseDown={(e) => { e.preventDefault(); onElegir(p.id_producto); setQ(""); }}
+              className="block w-full px-2 py-1.5 text-left text-xs hover:bg-hover">
+              {p.nombre}
+            </button>
+          ))}
+          {palabras.length > 0 && coincidencias.length === 0 && (
+            <div className="px-2 py-1.5 text-xs text-muted">Sin resultados para &quot;{q}&quot;</div>
+          )}
+          {valorActual && (
+            <button onMouseDown={(e) => { e.preventDefault(); onElegir(null); setQ(""); }}
+              className="block w-full border-t border-line px-2 py-1.5 text-left text-xs text-red-500 hover:bg-hover">
+              Quitar vínculo
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CargarLista({ proveedor, onCerrar, onListo }: {
   proveedor: { id_proveedor: number; razon_social: string }; onCerrar: () => void; onListo: () => void;
 }) {
@@ -89,7 +147,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
   );
 
   return (
-    <Modal titulo={`Cargar lista · ${proveedor.razon_social}`} subtitulo="Pegá la lista en texto o elegí un .txt / .csv. Primero se simula; nada se escribe hasta Aplicar." onCerrar={onCerrar} ancho="max-w-5xl">
+    <Modal titulo={`Cargar lista · ${proveedor.razon_social}`} subtitulo="Pegá la lista en texto o elegí un .txt / .csv. Primero se simula; nada se escribe hasta Aplicar." onCerrar={onCerrar} ancho="max-w-7xl">
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="sm:col-span-2"><span className={etiqueta}>Nombre de la lista</span><input className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
@@ -122,7 +180,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
                 </button>
               ))}
             </div>
-            <div className="max-h-80 overflow-auto rounded-md border border-line">
+            <div className="max-h-[55vh] overflow-auto rounded-md border border-line">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-hover"><tr>
                   {["Fila", "Descripción en la lista", "Producto", "Costo", "Público", "Estado"].map((h) => <th key={h} className="px-2 py-1.5 text-left font-semibold text-muted">{h}</th>)}
@@ -140,17 +198,13 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
                               Confirmar
                             </button>
                           )}
-                          <select className={inputCls + " text-xs py-1"} value={vinculos[f.fila] ?? ""} disabled={busy} onChange={(e) => elegir(f.fila, e.target.value)}>
-                            <option value="">— elegir producto —</option>
-                            {f.sugerencias?.length ? (
-                              <optgroup label="Parecidos">
-                                {f.sugerencias.map((s) => <option key={s.id_producto} value={s.id_producto}>{s.producto} ({Math.round(s.score * 100)}%)</option>)}
-                              </optgroup>
-                            ) : null}
-                            <optgroup label="Todos los productos">
-                              {(res.catalogo ?? []).map((p) => <option key={p.id_producto} value={p.id_producto}>{p.nombre}</option>)}
-                            </optgroup>
-                          </select>
+                          <BuscarProducto
+                            sugeridas={f.sugerencias ?? []}
+                            catalogo={res.catalogo ?? []}
+                            valorActual={vinculos[f.fila]}
+                            disabled={busy}
+                            onElegir={(id) => elegir(f.fila, id ? String(id) : "")}
+                          />
                           </div>
                         ) : (
                           <>{f.producto ?? "—"}{f.vinculo === "codigo_comprobante" ? " (por código)" : ""}{f.vinculo === "manual" ? " (a mano)" : ""}</>
