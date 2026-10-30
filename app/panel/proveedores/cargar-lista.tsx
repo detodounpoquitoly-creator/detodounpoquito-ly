@@ -1,6 +1,7 @@
 "use client";
 // Carga de una lista de precios en texto (pegada o desde archivo .txt/.csv). Primero simula con las reglas de
-// precios; recién con "Aplicar" escribe. Las filas se vinculan por alias del proveedor o por código de sus comprobantes.
+// precios; recién con "Aplicar" escribe. Las filas se vinculan por alias, por código o por elección manual.
+// Si no hay vínculo exacto, se sugieren productos parecidos y la persona confirma o elige otro en la fila.
 import { useState } from "react";
 import type { FilaLista, ResultadoLista } from "@/lib/scripts/importar-lista";
 import { Aviso, Modal, btn, btnPrimary, etiqueta, hoy, inputCls, money } from "./ui";
@@ -8,7 +9,7 @@ import { Aviso, Modal, btn, btnPrimary, etiqueta, hoy, inputCls, money } from ".
 const SEPARADORES: [string, string][] = [["auto", "Detectar"], [";", "Punto y coma"], [",", "Coma"], ["\t", "Tabulación"], ["|", "Barra |"], ["espacios", "2 o más espacios"]];
 const ESTADOS: Record<string, string> = {
   aplicar: "Se actualiza", aplicado: "Actualizado", sin_cambio: "Sin cambio", baja: "Bajó (a confirmar)", sin_vincular: "Sin vincular",
-  sospechosa: "Revisar (+50%)", sin_margen: "Sin margen", invalida: "Inválida", error: "Error",
+  sugerida: "Confirmar vínculo", sospechosa: "Revisar (+50%)", sin_margen: "Sin margen", invalida: "Inválida", error: "Error",
 };
 
 function detectar(texto: string) {
@@ -29,14 +30,23 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
   const [res, setRes] = useState<ResultadoLista | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [vinculos, setVinculos] = useState<Record<number, number>>({}); // nº de fila → id_producto elegido a mano
 
   async function leerArchivo(f: File | undefined) {
     if (!f) return;
     if (f.size > 5_000_000) return setError("El archivo pesa más de 5 MB");
-    setTexto(await f.text()); setRes(null);
+    setTexto(await f.text()); setRes(null); setVinculos({});
   }
 
-  async function enviar(aplicar: boolean) {
+  // Elegir (o quitar) un producto en una fila vuelve a simular, para que la fila pase a "Se actualiza" o vuelva a pendiente.
+  function elegir(fila: number, valor: string) {
+    const nuevo = { ...vinculos };
+    if (valor) nuevo[fila] = Number(valor); else delete nuevo[fila];
+    setVinculos(nuevo);
+    enviar(false, nuevo);
+  }
+
+  async function enviar(aplicar: boolean, vin: Record<number, number> = vinculos) {
     setBusy(true); setError(null);
     const s = sep === "auto" ? detectar(texto) : sep;
     // "2 o más espacios": se pasa a tabulaciones para el lector CSV.
@@ -49,7 +59,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
     try {
       const r = await fetch("/api/admin/listas/importar", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar }),
+        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar, vinculos_confirmados: vin }),
       });
       const j = await r.json();
       if (!r.ok) setError(j.errores?.join(" · ") || j.error || `Error ${r.status}`);
@@ -71,7 +81,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
           <label className="sm:col-span-2"><span className={etiqueta}>Nombre de la lista</span><input className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
           <label><span className={etiqueta}>Fecha de la lista</span><input type="date" className={inputCls} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
         </div>
-        <textarea rows={8} className={inputCls + " font-mono text-xs"} value={texto} onChange={(e) => { setTexto(e.target.value); setRes(null); }}
+        <textarea rows={8} className={inputCls + " font-mono text-xs"} value={texto} onChange={(e) => { setTexto(e.target.value); setRes(null); setVinculos({}); }}
           placeholder={"Cat Chow Adulto Carne 15kg;45000\nDog Chow Cachorro 21kg;52300,50"} />
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-sm"><span className={etiqueta}>Archivo</span><input type="file" accept=".txt,.csv,text/plain,text/csv" onChange={(e) => leerArchivo(e.target.files?.[0])} className="text-sm" /></label>
@@ -101,7 +111,23 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
                     <tr key={f.fila} title={f.detalle}>
                       <td className="px-2 py-1 text-muted">{f.fila}</td>
                       <td className="px-2 py-1">{f.descripcion}</td>
-                      <td className="px-2 py-1">{f.producto ?? "—"}{f.vinculo === "codigo_comprobante" ? " (por código)" : ""}</td>
+                      <td className="px-2 py-1 min-w-48">
+                        {f.estado === "sugerida" || f.estado === "sin_vincular" ? (
+                          <select className={inputCls + " text-xs py-1"} value={vinculos[f.fila] ?? ""} disabled={busy} onChange={(e) => elegir(f.fila, e.target.value)}>
+                            <option value="">— elegir producto —</option>
+                            {f.sugerencias?.length ? (
+                              <optgroup label="Parecidos">
+                                {f.sugerencias.map((s) => <option key={s.id_producto} value={s.id_producto}>{s.producto} ({Math.round(s.score * 100)}%)</option>)}
+                              </optgroup>
+                            ) : null}
+                            <optgroup label="Todos los productos">
+                              {(res.catalogo ?? []).map((p) => <option key={p.id_producto} value={p.id_producto}>{p.nombre}</option>)}
+                            </optgroup>
+                          </select>
+                        ) : (
+                          <>{f.producto ?? "—"}{f.vinculo === "codigo_comprobante" ? " (por código)" : ""}{f.vinculo === "manual" ? " (a mano)" : ""}</>
+                        )}
+                      </td>
                       <td className="px-2 py-1 whitespace-nowrap">{f.costo_nuevo != null ? `${money(f.costo_anterior ?? 0)} → ${money(f.costo_nuevo)}` : "—"}</td>
                       <td className="px-2 py-1 whitespace-nowrap">{f.precio_publico_nuevo != null ? `${money(f.precio_publico_anterior ?? 0)} → ${money(f.precio_publico_nuevo)}` : "—"}</td>
                       <td className="px-2 py-1 whitespace-nowrap">{ESTADOS[f.estado] ?? f.estado}{f.estado !== "aplicar" && f.estado !== "aplicado" ? <span className="block text-muted">{f.detalle}</span> : null}</td>
@@ -110,8 +136,8 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
                 </tbody>
               </table>
             </div>
-            {res.filas.some((f) => f.estado === "sin_vincular") && (
-              <p className="text-xs text-muted">Las filas sin vincular no tienen alias con este proveedor: vinculalas una vez desde Mapeo de ítems (al cargar sus comprobantes) y la próxima lista las toma.</p>
+            {res.filas.some((f) => f.estado === "sugerida" || f.estado === "sin_vincular") && (
+              <p className="text-xs text-muted">Las filas con &quot;Confirmar vínculo&quot; son parecidas, no iguales: elegí el producto correcto en la columna Producto. Al aplicar, cada vínculo elegido queda guardado como alias y la próxima lista lo toma sola.</p>
             )}
           </>
         )}
