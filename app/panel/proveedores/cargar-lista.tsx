@@ -12,6 +12,19 @@ const ESTADOS: Record<string, string> = {
   sugerida: "Confirmar vínculo", sospechosa: "Revisar (+50%)", sin_margen: "Sin margen", invalida: "Inválida", error: "Error",
 };
 
+// Cada fila cae en un grupo: ya vinculada (alias, código o a mano), sugerida (hay que confirmarla) o sin vincular.
+type Vista = "todas" | "vinculadas" | "sugeridas" | "sin_vincular";
+const VISTAS: Record<Vista, string> = { todas: "Todas", vinculadas: "Vinculadas", sugeridas: "Sugeridas", sin_vincular: "Sin vincular" };
+function grupoDe(f: FilaLista): Exclude<Vista, "todas"> | "otras" {
+  if (f.vinculo) return "vinculadas";
+  if (f.estado === "sugerida") return "sugeridas";
+  if (f.estado === "sin_vincular") return "sin_vincular";
+  return "otras";
+}
+function contar(filas: FilaLista[], v: Vista) {
+  return v === "todas" ? filas.length : filas.filter((f) => grupoDe(f) === v).length;
+}
+
 function detectar(texto: string) {
   const l = texto.split(/\r?\n/).slice(0, 10).join("\n");
   const n = (s: string) => (l.match(new RegExp(s === "|" ? "\\|" : s, "g")) || []).length;
@@ -31,6 +44,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [vinculos, setVinculos] = useState<Record<number, number>>({}); // nº de fila → id_producto elegido a mano
+  const [vista, setVista] = useState<Vista>("todas");
 
   async function leerArchivo(f: File | undefined) {
     if (!f) return;
@@ -101,18 +115,31 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
         {res && (
           <>
             <Aviso ok>{res.estado === "simulado" ? "Simulación" : "Aplicado"}: {Object.entries(res.resumen).map(([k, n]) => `${n} ${ESTADOS[k] ?? k}`).join(" · ")}</Aviso>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(VISTAS) as Vista[]).map((v) => (
+                <button key={v} onClick={() => setVista(v)} className={btn + " text-xs py-1" + (vista === v ? " ring-1 ring-accent" : "")}>
+                  {VISTAS[v]} ({contar(res.filas, v)})
+                </button>
+              ))}
+            </div>
             <div className="max-h-80 overflow-auto rounded-md border border-line">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-hover"><tr>
                   {["Fila", "Descripción en la lista", "Producto", "Costo", "Público", "Estado"].map((h) => <th key={h} className="px-2 py-1.5 text-left font-semibold text-muted">{h}</th>)}
                 </tr></thead>
                 <tbody className="divide-y divide-line">
-                  {res.filas.map((f: FilaLista) => (
+                  {res.filas.filter((f) => vista === "todas" || grupoDe(f) === vista).map((f: FilaLista) => (
                     <tr key={f.fila} title={f.detalle}>
                       <td className="px-2 py-1 text-muted">{f.fila}</td>
                       <td className="px-2 py-1">{f.descripcion}</td>
                       <td className="px-2 py-1 min-w-48">
                         {f.estado === "sugerida" || f.estado === "sin_vincular" ? (
+                          <div className="flex items-center gap-1">
+                          {f.estado === "sugerida" && f.sugerencias?.[0] && (
+                            <button disabled={busy} onClick={() => elegir(f.fila, String(f.sugerencias![0].id_producto))} className={btn + " text-xs py-1 whitespace-nowrap"}>
+                              Confirmar
+                            </button>
+                          )}
                           <select className={inputCls + " text-xs py-1"} value={vinculos[f.fila] ?? ""} disabled={busy} onChange={(e) => elegir(f.fila, e.target.value)}>
                             <option value="">— elegir producto —</option>
                             {f.sugerencias?.length ? (
@@ -124,6 +151,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
                               {(res.catalogo ?? []).map((p) => <option key={p.id_producto} value={p.id_producto}>{p.nombre}</option>)}
                             </optgroup>
                           </select>
+                          </div>
                         ) : (
                           <>{f.producto ?? "—"}{f.vinculo === "codigo_comprobante" ? " (por código)" : ""}{f.vinculo === "manual" ? " (a mano)" : ""}</>
                         )}
@@ -137,7 +165,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
               </table>
             </div>
             {res.filas.some((f) => f.estado === "sugerida" || f.estado === "sin_vincular") && (
-              <p className="text-xs text-muted">Las filas con &quot;Confirmar vínculo&quot; son parecidas, no iguales: elegí el producto correcto en la columna Producto. Al aplicar, cada vínculo elegido queda guardado como alias y la próxima lista lo toma sola.</p>
+              <p className="text-xs text-muted">Sugeridas: son parecidas, no iguales. Confirmá la sugerencia o elegí otro producto. Al aplicar, cada vínculo confirmado queda guardado como alias y la próxima lista lo toma sola.</p>
             )}
           </>
         )}
