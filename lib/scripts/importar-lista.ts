@@ -1,7 +1,9 @@
 // Importador de listas de precios de proveedor (CSV). No usa tablas ni columnas nuevas:
 // - Formato del archivo: configuraciones_mapeo (por id_mapeo, o el mismo objeto enviado en el pedido).
-// - Vínculo fila → producto: alias_producto_proveedor (descripción exacta, normalizada como en la Edge Function)
-//   y, si no hay alias, el código del proveedor ya vinculado en items_compra de sus comprobantes.
+// - Vínculo fila → producto: alias_producto_proveedor (descripción exacta, normalizada como en la Edge Function),
+//   si no hay alias, el código del proveedor ya vinculado en items_compra de sus comprobantes, y si tampoco,
+//   el vínculo que confirmó una persona (vinculos_confirmados). Sin vínculo exacto, se sugieren productos parecidos
+//   (estado "sugerida"): no se aplican solos. Al aplicar, un vínculo confirmado se guarda como alias.
 // - Reglas: lib/reglas-precios.ts (margenes_categoria sobre costo con IVA + percepción + retención, redondeo a la
 //   centena, reventa 87% en ARTÍCULOS y 93% en el resto) y el umbral de 50%
 //   de diferencia "sospechosa" de CostosComprobantes. tipo_cambio según el check de historial_precios:
@@ -25,11 +27,16 @@ export type EntradaLista = {
   id_mapeo?: number;
   mapeo?: Mapeo;
   usuario?: string;
+  // Vínculos confirmados a mano en la pantalla: número de fila → id_producto. Al aplicar, quedan como alias.
+  vinculos_confirmados?: Record<number, number>;
 };
 
 // baja: el costo de la lista es menor al actual. No se aplica: queda para confirmar en Productos (filtro "Costo bajó",
 // vista v_costos_bajaron), que lee el precio de la lista de historial_costos_producto.
-export type EstadoFila = "aplicar" | "aplicado" | "sin_cambio" | "baja" | "sin_vincular" | "sospechosa" | "sin_margen" | "invalida" | "error";
+// sugerida: no hay alias ni código, pero hay productos parecidos. No se aplica hasta que alguien lo confirme a mano.
+export type EstadoFila = "aplicar" | "aplicado" | "sin_cambio" | "baja" | "sin_vincular" | "sugerida" | "sospechosa" | "sin_margen" | "invalida" | "error";
+
+export type Sugerencia = { id_producto: number; producto: string; score: number };
 
 export type FilaLista = {
   fila: number;
@@ -39,7 +46,8 @@ export type FilaLista = {
   descuento_pct: number;
   id_producto: number | null;
   producto: string | null;
-  vinculo: "alias" | "codigo_comprobante" | null;
+  vinculo: "alias" | "codigo_comprobante" | "manual" | null;
+  sugerencias?: Sugerencia[];
   costo_anterior: number | null;
   costo_nuevo: number | null;
   variacion_costo_pct: number | null;
@@ -58,7 +66,83 @@ export type ResultadoLista = {
   resumen: Partial<Record<EstadoFila, number>>;
   filas: FilaLista[];
   errores: string[];
+  // Productos activos para elegir a mano un vínculo (solo si hay filas sin vincular o sugeridas).
+  catalogo?: { id_producto: number; nombre: string }[];
 };
+
+// --- Semejanza entre descripciones ---------------------------------------------------------------------
+// Compara la descripción de la lista con nombres de producto y con alias del proveedor. Es una sugerencia:
+// nunca vincula sola; la confirma una persona en la pantalla.
+
+const PALABRAS_VACIAS = new Set(["de", "del", "la", "el", "p", "para", "y", "x", "con", "en"]);
+const SINONIMOS: Record<string, string> = {
+  lts: "l", lt: "l", litro: "l", litros: "l", ml: "ml", cc: "ml", gr: "g", grs: "g", gramo: "g", gramos: "g",
+  kgs: "kg", kilo: "kg", kilos: "kg", un: "u", unidad: "u", unidades: "u", rep: "repuesto", repuesto: "repuesto",
+};
+
+// Pasa a minúsculas sin acentos, separa número+unidad ("100gr" → "100 gr"), unifica sinónimos y saca palabras vacías.
+export function normalizarTexto(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/(\d)[,.](\d)/g, "$1#$2") // decimales (3,2 / 3.2) protegidos; el resto de los signos se borra
+    .replace(/(\d)\s*(gr|grs|g|kg|kgs|ml|cc|lts|lt|l)\b/g, "$1 $2")
+    .replace(/[^a-z0-9#% ]+/g, " ")
+    .replace(/#/g, ".")
+    .split(/\s+/)
+    .map((t) => SINONIMOS[t] ?? t)
+    .filter((t) => t && !PALABRAS_VACIAS.has(t))
+    .join(" ");
+}
+
+function trigramas(s: string): Map<string, number> {
+  const t = ` ${s} `;
+  const m = new Map<string, number>();
+  for (let i = 0; i < t.length - 2; i++) {
+    const g = t.slice(i, i + 3);
+    m.set(g, (m.get(g) ?? 0) + 1);
+  }
+  return m;
+}
+
+// Coeficiente de Dice sobre trigramas: tolera errores de tipeo y plurales ("Gamuzo" ~ "Gamuza").
+type Huella = { n: string; t: Map<string, number>; tam: number; medidas: string };
+const huella = (s: string): Huella => {
+  const n = normalizarTexto(s);
+  const t = trigramas(n);
+  let tam = 0;
+  for (const v of t.values()) tam += v;
+  return { n, t, tam, medidas: (n.match(/\d+(\.\d+)?/g) ?? []).join(" ") };
+};
+
+function puntaje(a: Huella, b: Huella): number {
+  if (!a.n || !b.n) return 0;
+  if (a.n === b.n) return 1;
+  let inter = 0;
+  for (const [g, v] of a.t) inter += Math.min(v, b.t.get(g) ?? 0);
+  let score = a.tam + b.tam ? (2 * inter) / (a.tam + b.tam) : 0;
+  // Si ambas traen medidas y no coinciden (250 cc vs 500 cc), no es el mismo producto.
+  if (a.medidas && b.medidas && a.medidas !== b.medidas) score *= 0.7;
+  return Math.round(score * 1000) / 1000;
+}
+
+export function similitud(a: string, b: string): number {
+  return puntaje(huella(a), huella(b));
+}
+
+// Devuelve hasta `max` candidatos con puntaje ≥ `minimo`, sin repetir producto (se queda con el mejor).
+const cacheHuella = new WeakMap<object, Huella>(); // el catálogo se procesa una sola vez, no por cada fila
+export function sugerir(descripcion: string, candidatos: { id_producto: number; nombre: string }[], max = 3, minimo = 0.5): Sugerencia[] {
+  const d = huella(descripcion);
+  const mejor = new Map<number, Sugerencia>();
+  for (const c of candidatos) {
+    let hc = cacheHuella.get(c);
+    if (!hc) { hc = huella(c.nombre); cacheHuella.set(c, hc); }
+    const score = puntaje(d, hc);
+    if (score < minimo) continue;
+    const prev = mejor.get(c.id_producto);
+    if (!prev || score > prev.score) mejor.set(c.id_producto, { id_producto: c.id_producto, producto: c.nombre, score });
+  }
+  return [...mejor.values()].sort((x, y) => y.score - x.score).slice(0, max);
+}
 
 export const UMBRAL_SOSPECHOSA = 50; // % de cambio de costo (mismo criterio que CostosComprobantes)
 const MAX_FILAS = 5000;
@@ -196,6 +280,18 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (r.data.length < 1000) break;
   }
 
+  // Candidatos para sugerir: alias del proveedor (su descripción) y catálogo de productos activos (su nombre).
+  const catalogo: { id_producto: number; nombre: string }[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const r = await sb.from("productos").select("id_producto, nombre").eq("estado", "ACTIVO").order("id_producto").range(desde, desde + 999);
+    if (r.error) return fin("invalido", [], [r.error.message]);
+    catalogo.push(...r.data.map((p) => ({ id_producto: p.id_producto, nombre: p.nombre })));
+    if (r.data.length < 1000) break;
+  }
+  const pool = [...alias.data.map((a) => ({ id_producto: a.id_producto, nombre: a.descripcion_original })), ...catalogo];
+  const nombrePorId = new Map(catalogo.map((p) => [p.id_producto, p.nombre]));
+  const confirmados = e.vinculos_confirmados ?? {};
+
   // 3. Filas → producto.
   const filas: FilaLista[] = datos.map(({ n, f }) => {
     const codigo = col.codigo >= 0 ? (f[col.codigo] ?? "").trim() || null : null;
@@ -215,7 +311,11 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (idAlias) return { ...base, id_producto: idAlias, vinculo: "alias", estado: "aplicar" };
     const cods = codigo ? porCodigo.get(codigo.toLowerCase()) : undefined;
     if (cods?.size === 1) return { ...base, id_producto: [...cods][0], vinculo: "codigo_comprobante", estado: "aplicar" };
-    return { ...base, estado: "sin_vincular", detalle: cods && cods.size > 1 ? `El código ${codigo} está vinculado a ${cods.size} productos distintos` : "Sin alias ni código vinculado para este proveedor" };
+    const confirmado = confirmados[n];
+    if (confirmado && nombrePorId.has(confirmado)) return { ...base, id_producto: confirmado, vinculo: "manual", estado: "aplicar" };
+    const sug = sugerir(descripcion, pool);
+    if (sug.length) return { ...base, sugerencias: sug, estado: "sugerida", detalle: `Parecido a "${sug[0].producto}" (${Math.round(sug[0].score * 100)}%): confirmalo o elegí otro` };
+    return { ...base, estado: "sin_vincular", detalle: cods && cods.size > 1 ? `El código ${codigo} está vinculado a ${cods.size} productos distintos` : "Sin alias, código ni parecido en el catálogo" };
   });
 
   const vistos = new Map<number, number>();
@@ -276,7 +376,10 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     f.detalle = `Costo ${f.costo_anterior} → ${f.costo_nuevo}; público ${f.precio_publico_anterior} → ${f.precio_publico_nuevo} (margen ${f.margen}% ${f.margen_origen === "actual" ? "del producto" : "de la categoría"})`;
   }
 
-  if (!op.aplicar) return fin("simulado", filas);
+  if (!op.aplicar) {
+    const pendientes = filas.some((f) => f.estado === "sugerida" || f.estado === "sin_vincular");
+    return { ...fin("simulado", filas), catalogo: pendientes ? catalogo : undefined };
+  }
 
   // 6. Escritura por producto (cada paso informa su error en la fila).
   const usuario = (e.usuario?.trim() || "importador-listas").slice(0, 150);
@@ -295,6 +398,13 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     }
     if (f.estado !== "aplicar") continue;
     const id = f.id_producto!, costo = f.costo_nuevo!, pub = f.precio_publico_nuevo!, rev = f.precio_reventa_nuevo!;
+    // Vínculo confirmado a mano: queda como alias para que la próxima lista lo tome sola.
+    if (f.vinculo === "manual" && !alias.data.some((a) => a.id_producto === id && normDesc(a.descripcion_original) === normDesc(f.descripcion))) {
+      const al = await sb.from("alias_producto_proveedor").insert({ id_proveedor: e.id_proveedor, descripcion_original: f.descripcion, id_producto: id, usuario_responsable: (e.usuario?.trim() || "importador-listas").slice(0, 100) });
+      if (al.error) { f.estado = "error"; f.detalle = "alias_producto_proveedor: " + al.error.message; fallas++; continue; }
+      alias.data.push({ descripcion_original: f.descripcion, id_producto: id });
+      conAlias.add(id);
+    }
     const pr = precioPorId.get(id);
     const base = costoConImpuestos(costo, prodPorId.get(id)!);
     const valores = {
