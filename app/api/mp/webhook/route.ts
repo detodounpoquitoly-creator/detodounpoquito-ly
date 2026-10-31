@@ -1,27 +1,37 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { supabaseServer } from "@/lib/supabase/server";
 
-// Mercado Pago avisa acá. No confiamos en el aviso: consultamos el pago a MP y recién ahí confirmamos.
-async function procesar(req: NextRequest) {
+export async function POST(req: NextRequest) {
+  const { action, data } = await req.json();
+  
+  if (action !== "payment.created") return NextResponse.json({ ok: true });
+
+  const sb = await supabaseServer();
+  const { id: payment_id } = data;
+
   const token = process.env.MP_ACCESS_TOKEN;
-  if (!token || !process.env.SUPABASE_SERVICE_ROLE_KEY) return NextResponse.json({ error: "config" }, { status: 503 });
-  const url = req.nextUrl;
-  let body: any = null;
-  try { body = await req.json(); } catch {}
-  const tipo = body?.type ?? url.searchParams.get("type") ?? url.searchParams.get("topic");
-  const id = body?.data?.id ?? url.searchParams.get("data.id") ?? url.searchParams.get("id");
-  if (tipo !== "payment" || !id) return NextResponse.json({ ok: true });
+  if (!token) return NextResponse.json({ error: "No token" }, { status: 500 });
 
-  const r = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(String(id))}`, { headers: { Authorization: `Bearer ${token}` } });
-  if (!r.ok) return NextResponse.json({ error: "mp" }, { status: 502 }); // MP reintenta
-  const pago = await r.json();
-  if (pago.status !== "approved") return NextResponse.json({ ok: true });
-  const idVenta = Number(pago.external_reference);
-  if (!Number.isInteger(idVenta)) return NextResponse.json({ ok: true });
+  const res = await fetch(`https://api.mercadopago.com/v1/payments/${payment_id}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const pago = await res.json();
 
-  const { error } = await supabaseAdmin().rpc("confirmar_pago_web", { p_id_venta: idVenta, p_mp_payment_id: String(pago.id), p_monto: Number(pago.transaction_amount) });
-  if (error) return NextResponse.json({ error: "db" }, { status: 500 }); // MP reintenta
+  if (pago.status === "approved") {
+    const id_venta = Number(pago.external_reference);
+    
+    await sb.from("ventas").update({
+      estado: "PAGADA",
+      updated_at: new Date().toISOString(),
+    }).eq("id_venta", id_venta);
+
+    await sb.from("mp_transacciones").insert({
+      id_venta,
+      payment_id,
+      status: "approved",
+      amount: pago.transaction_amount,
+    });
+  }
+
   return NextResponse.json({ ok: true });
 }
-export const POST = procesar;
-export const GET = procesar;
