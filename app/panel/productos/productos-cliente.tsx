@@ -47,12 +47,13 @@ const vacio: Form = {
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
 
-export type Filtro = "todos" | "revisar" | "lista" | "bajo" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
+export type Filtro = "todos" | "alza" | "revisar" | "lista" | "bajo" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
 const POR_PAGINA = 50;
 type Baja = { fuente: string; documento: string | null; proveedor: string | null; fecha: string; costo: number; variacion_pct: number };
 type Vinculo = { id_producto: number | null; id_proveedor: number | null };
 type DecisionBaja = "APLICADA" | "OFERTA" | "MANTENER" | "ERROR";
 const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
+  { k: "alza", t: "⚠ Costo web más bajo", f: () => false }, // último comprobante o lista MÁS CARO que el costo registrado (v_costos_subieron): prioridad máxima
   { k: "todos", t: "Todos", f: () => true },
   { k: "revisar", t: "Precio a revisar", f: () => false },
   { k: "lista", t: "Costo ≠ lista", f: () => false }, // con el último precio de lista (historial_costos_producto) // con los márgenes (precioARevisar en lib/reglas-precios.ts)
@@ -87,6 +88,9 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const [listas, setListas] = useState<Map<number, { precio: number; fecha: string }>>(new Map());
   // Bajas de costo sin decidir (v_costos_bajaron): no se aplican solas.
   const [bajas, setBajas] = useState<Map<number, Baja>>(new Map());
+  const [alzas, setAlzas] = useState<Map<number, Baja>>(new Map());
+  const [cambios, setCambios] = useState<{ fecha: string; id_producto: number; texto: string; usuario: string }[]>([]);
+  const [verCambios, setVerCambios] = useState(false);
   const [yo, setYo] = useState("");
   // Filtro por proveedor: productos vinculados por alias, compras (items_compra) o listas (historial_costos_producto).
   const [proveedores, setProveedores] = useState<{ id: number; nombre: string }[]>([]);
@@ -140,7 +144,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     if (can("productos.costos")) traerTodo<{ id_producto: number; precio_unitario: number; fecha_documento: string }>((a, b) => sb.from("historial_costos_producto")
       .select("id_producto,precio_unitario,fecha_documento").eq("tipo_fuente", "lista").order("fecha_documento", { ascending: false }).order("id_historial", { ascending: false }).range(a, b))
       .then((r) => { const m = new Map<number, { precio: number; fecha: string }>(); for (const x of r.data ?? []) if (!m.has(x.id_producto)) m.set(x.id_producto, { precio: Number(x.precio_unitario), fecha: x.fecha_documento }); setListas(m); });
-    if (can("productos.costos")) cargarBajas();
+    if (can("productos.costos")) { cargarBajas(); cargarAlzas(); cargarCambios(); }
     cargarProveedores();
     if (can("productos.costos")) sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []).map((m: any) => ({ ...m, margen: Number(m.margen) }))));
   }, [acc]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -170,12 +174,15 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const filtros = useMemo(() => FILTROS.map((x) => (x.k === "duplicados" ? { ...x, f: (i: Form) => duplicados.has(i.id_producto!) }
     : x.k === "revisar" ? { ...x, f: (i: Form) => precioARevisar(margenes, i) }
     : x.k === "lista" ? { ...x, f: (i: Form) => difiereDeLista(i.costo_unitario, listas.get(i.id_producto!)?.precio) }
-    : x.k === "bajo" ? { ...x, f: (i: Form) => bajas.has(i.id_producto!) } : x)), [duplicados, margenes, listas, bajas]);
+    : x.k === "alza" ? { ...x, f: (i: Form) => alzas.has(i.id_producto!) }
+    : x.k === "bajo" ? { ...x, f: (i: Form) => bajas.has(i.id_producto!) } : x)), [duplicados, margenes, listas, bajas, alzas]);
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = filtros.find((x) => x.k === filtro)!.f;
-    return items.filter((i) => f(i) && (!prov || !!provDe.get(i.id_producto!)?.has(prov)) && (!t || [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t)));
-  }, [items, q, filtro, filtros, prov, provDe]);
+    const r = items.filter((i) => f(i) && (!prov || !!provDe.get(i.id_producto!)?.has(prov)) && (!t || [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t)));
+    // Los de costo web más bajo que el real van siempre arriba de todo.
+    return alzas.size ? [...r.filter((i) => alzas.has(i.id_producto!)), ...r.filter((i) => !alzas.has(i.id_producto!))] : r;
+  }, [items, q, filtro, filtros, prov, provDe, alzas]);
   const delProv = useMemo(() => (prov ? items.filter((i) => !!provDe.get(i.id_producto!)?.has(prov)) : items), [items, prov, provDe]);
   const cuenta = useMemo(() => Object.fromEntries(filtros.map((x) => [x.k, delProv.filter(x.f).length])), [delProv, filtros]);
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
@@ -226,6 +233,59 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     }
     setSel(new Set()); if (hechos === lista.length) setMsg(`Precio sugerido aplicado a ${hechos} productos.`); cargar();
   }
+  async function cargarAlzas() {
+    const r = await traerTodo((a, b) => sb.from("v_costos_subieron").select("*").order("id_producto").range(a, b));
+    const m = new Map<number, Baja>();
+    for (const x of r.data ?? []) if (!esDiferenciaIVA(Number(x.costo), Number(x.costo_actual))) m.set(x.id_producto!, {
+      fuente: x.fuente ?? "", documento: x.documento, proveedor: x.proveedor, fecha: x.fecha ?? "",
+      costo: Number(x.costo), variacion_pct: Number(x.variacion_pct),
+    });
+    setAlzas(m);
+  }
+  // Últimas modificaciones de costo: cambios aplicados (historial_costos) y decisiones (costos_baja_decision).
+  async function cargarCambios() {
+    const [h, d] = await Promise.all([
+      sb.from("historial_costos").select("id_producto,costo_anterior,costo_nuevo,origen_cambio,usuario_responsable,fecha_registro").order("fecha_registro", { ascending: false }).limit(30),
+      sb.from("costos_baja_decision").select("id_producto,decision,costo_fuente,costo_actual,usuario,fecha,nota").neq("decision", "APLICADA").order("fecha", { ascending: false }).limit(30),
+    ]);
+    const L = (n: unknown) => "$" + Number(n).toLocaleString("es-AR");
+    const todos = [
+      ...(h.data ?? []).map((x: any) => ({ fecha: x.fecha_registro as string, id_producto: x.id_producto as number, usuario: x.usuario_responsable ?? "", texto: `Costo ${L(x.costo_anterior)} → ${L(x.costo_nuevo)} (${x.origen_cambio ?? "cambio"})` })),
+      ...(d.data ?? []).map((x: any) => ({ fecha: x.fecha as string, id_producto: x.id_producto as number, usuario: x.usuario ?? "", texto: `${({ OFERTA: "Oferta", MANTENER: "Se mantuvo el costo", ERROR: "Marcado como error" } as Record<string, string>)[x.decision] ?? x.decision} (${L(x.costo_actual)} vs ${L(x.costo_fuente)})${x.nota ? " · " + x.nota : ""}` })),
+    ].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 30);
+    setCambios(todos);
+  }
+  async function decidirAlza(p: Form, decision: DecisionBaja | "AJUSTAR") {
+    const b = alzas.get(p.id_producto!);
+    if (!b) return;
+    const usuario = (yo || "panel").slice(0, 100);
+    let nota: string | null = null;
+    if (decision === "ERROR") { nota = window.prompt("¿Qué está mal? (opcional)"); if (nota === null) return; }
+    if (decision === "AJUSTAR") {
+      const base = costoConImpuestos(b.costo, p);
+      const margenP = p.margen_publico > 0 ? p.margen_publico : null;
+      const pub = margenP != null ? precioPublico(base, margenP) : p.precio_publico;
+      const rev = p.precio_reventa > 0 ? precioReventa(pub, pctReventa(p.categoria)) : p.precio_reventa;
+      if (!window.confirm(`${p.nombre}\nCosto: $${p.costo_unitario.toLocaleString("es-AR")} → $${b.costo.toLocaleString("es-AR")}\nPrecio público: $${p.precio_publico.toLocaleString("es-AR")} → $${pub.toLocaleString("es-AR")}\n¿Aplicar?`)) return;
+      const r = await sb.from("precios").update({
+        costo_unitario: b.costo, precio_publico: pub, precio_reventa: rev, fecha_actualizacion: new Date().toISOString(),
+        ...(pub > 0 ? { margen_publico: Math.round(margenDe(pub, base) * 100) / 100 } : {}),
+        ...(rev > 0 ? { margen_reventa: Math.round(margenDe(rev, base) * 100) / 100 } : {}),
+      }).eq("id_producto", p.id_producto!);
+      if (r.error) return setMsg(`No se pudo ajustar: ${r.error.message}`);
+      await sb.from("historial_costos").insert({
+        id_producto: p.id_producto!, costo_anterior: p.costo_unitario, costo_nuevo: b.costo,
+        origen_cambio: `ALZA ${b.fuente === "lista" ? "LISTA" : "COMPRA"} ${b.documento ?? ""}`.trim().slice(0, 50), usuario_responsable: usuario,
+      });
+    }
+    const d = await sb.from("costos_baja_decision").insert({
+      id_producto: p.id_producto!, fuente: b.fuente, documento: b.documento, fecha_fuente: b.fecha,
+      costo_fuente: b.costo, costo_actual: p.costo_unitario, decision: decision === "AJUSTAR" ? "APLICADA" : decision, nota: nota?.trim() || null, usuario,
+    });
+    if (d.error) return setMsg(`No se guardó la decisión: ${d.error.message}`);
+    setMsg({ AJUSTAR: "Costo y precio ajustados", MANTENER: "Se mantiene el costo", ERROR: "Marcado como error", APLICADA: "", OFERTA: "" }[decision] + `: ${p.nombre}.`);
+    cargarAlzas(); cargarCambios(); if (decision === "AJUSTAR") cargar();
+  }
   async function cargarBajas() {
     const r = await traerTodo((a, b) => sb.from("v_costos_bajaron").select("*").order("id_producto").range(a, b));
     const m = new Map<number, Baja>();
@@ -264,7 +324,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     if (d.error) return setMsg(`No se guardó la decisión: ${d.error.message}`);
     if (decision === "OFERTA") return router.push(`/panel/ofertas?producto=${p.id_producto}`);
     setMsg({ APLICADA: "Costo bajado", MANTENER: "Se mantiene el costo", ERROR: "Marcado como error", OFERTA: "" }[decision] + `: ${p.nombre}.`);
-    cargarBajas(); if (decision === "APLICADA") cargar();
+    cargarBajas(); cargarCambios(); if (decision === "APLICADA") cargar();
   }
   const alternarSel = (id: number) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const todosPag = visiblesPag.length > 0 && visiblesPag.every((p) => sel.has(p.id_producto!));
@@ -466,10 +526,30 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
         {msg && <span className="text-sm text-muted">{msg}</span>}
       </div>
 
+      {can("productos.costos") && (
+        <div className="rounded-lg border border-line">
+          <button className="flex w-full items-center justify-between p-3 text-left text-sm font-medium" onClick={() => setVerCambios((v) => !v)}>
+            <span>Últimas modificaciones de costo ({cambios.length})</span><span>{verCambios ? "▲" : "▼"}</span>
+          </button>
+          {verCambios && (
+            <ul className="max-h-80 divide-y divide-line overflow-auto border-t border-line text-sm">
+              {cambios.length === 0 && <li className="p-3 text-muted">Todavía no hay modificaciones.</li>}
+              {cambios.map((c, k) => (
+                <li key={k} className="p-3">
+                  <b>{items.find((i) => i.id_producto === c.id_producto)?.nombre ?? `Producto ${c.id_producto}`}</b>
+                  <span className="block">{c.texto}</span>
+                  <span className="block text-xs text-muted">{new Date(c.fecha.endsWith("Z") || c.fecha.includes("+") ? c.fecha : c.fecha + "Z").toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · {c.usuario}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
-        {filtros.filter((x) => (!["sincosto", "revisar", "lista", "bajo"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
+        {filtros.filter((x) => (!["sincosto", "revisar", "lista", "bajo", "alza"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
           <button key={x.k} onClick={() => { setFiltro(x.k); setPagina(0); setSel(new Set()); }}
-            className={`rounded-full border px-3 py-1 text-sm ${filtro === x.k ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
+            className={`rounded-full border px-4 py-2 text-sm ${x.k === "alza" ? (filtro === x.k ? "border-red-600 bg-red-600 font-semibold text-white" : "border-red-500 font-semibold text-red-600 hover:bg-red-50") : filtro === x.k ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
             {x.t} ({cuenta[x.k] ?? 0})
           </button>
         ))}
@@ -525,6 +605,22 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     Cód. {p.codigo_interno}
                     {p.fecha_actualizacion && <> · mod. {new Date(p.fecha_actualizacion).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}{p.usuario_actualizacion ? ` · ${p.usuario_actualizacion}` : ""}</>}
                   </span>
+                  {can("productos.costos") && alzas.has(p.id_producto!) && (() => {
+                    const b = alzas.get(p.id_producto!)!;
+                    const bt = "min-h-11 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium hover:bg-red-100 dark:bg-transparent dark:hover:bg-red-900/40";
+                    return (
+                      <span className="mt-2 block rounded-lg border-l-4 border-red-600 bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950/40 dark:text-red-200">
+                        <b>⚠ Costo registrado MÁS BAJO: te sale +{b.variacion_pct}%</b>
+                        <span className="mt-1 block">${p.costo_unitario.toLocaleString("es-AR")} → <b>${b.costo.toLocaleString("es-AR")}</b></span>
+                        <span className="block text-xs opacity-80">{b.fuente === "lista" ? "Lista" : "Comprobante"} {b.documento ?? ""} · {b.proveedor ?? ""} · {new Date(b.fecha + "T00:00").toLocaleDateString("es-AR")}</span>
+                        <span className="mt-3 flex flex-wrap gap-2">
+                          <button className={bt + " bg-red-600 text-white hover:bg-red-700 dark:bg-red-700"} onClick={() => decidirAlza(p, "AJUSTAR")}>Ajustar costo y precio</button>
+                          <button className={bt} onClick={() => decidirAlza(p, "MANTENER")}>Mantener (ej. descuento)</button>
+                          <button className={bt} onClick={() => decidirAlza(p, "ERROR")}>Es un error</button>
+                        </span>
+                      </span>
+                    );
+                  })()}
                   {can("productos.costos") && difiereDeLista(p.costo_unitario, listas.get(p.id_producto!)?.precio) && (() => {
                     const l = listas.get(p.id_producto!)!;
                     const sube = l.precio > p.costo_unitario;
