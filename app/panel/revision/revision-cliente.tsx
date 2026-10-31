@@ -14,6 +14,7 @@ type Archivo = {
   id_proveedor: number | null;
   id_comprobante: number | null;
   fecha_registro: string | null;
+  confianza?: number | null;
 };
 type Prov = { id_proveedor: number; razon_social: string; cuit: string };
 
@@ -32,6 +33,8 @@ export default function RevisionCliente({ archivos: init, proveedores }: { archi
   const [msg, setMsg] = useState<Record<string, string>>({});
   const [editProv, setEditProv] = useState<Record<string, number>>({});
   const [nuevoCuit, setNuevoCuit] = useState<Record<string, string>>({});
+  const [nuevaRazon, setNuevaRazon] = useState<Record<string, string>>({});
+  const [provs, setProvs] = useState(proveedores);
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState<string | null>(null);
 
@@ -73,19 +76,24 @@ export default function RevisionCliente({ archivos: init, proveedores }: { archi
     setArchivos((a) => a.map((x) => x.id_archivo_drive === archivo.id_archivo_drive ? { ...x, id_proveedor: idProv } : x));
   }
 
-  async function crearYAsignar(archivo: Archivo, razonSocial: string) {
-    const cuit = (nuevoCuit[archivo.id_archivo_drive] ?? "").replace(/\D/g, "");
-    if (cuit.length !== 11) return setM(archivo.id_archivo_drive, "CUIT debe tener 11 dígitos.");
-    setBusy(archivo.id_archivo_drive);
-    const r = await sb.from("proveedores").insert({ razon_social: razonSocial.trim(), cuit, estado: "ACTIVO" }).select("id_proveedor").single();
-    if (r.error) { setBusy(null); return setM(archivo.id_archivo_drive, r.error.message); }
-    const { error } = await sb.from("archivos_procesados")
-      .update({ id_proveedor: r.data.id_proveedor })
-      .eq("id_archivo_drive", archivo.id_archivo_drive);
+  async function crearYAsignar(archivo: Archivo) {
+    const id = archivo.id_archivo_drive;
+    const razon = (nuevaRazon[id] ?? "").trim();
+    const cuit = (nuevoCuit[id] ?? "").replace(/\D/g, "");
+    if (razon.length < 2) return setM(id, "Escribí la razón social.");
+    if (cuit.length !== 11) return setM(id, "CUIT debe tener 11 dígitos.");
+    setBusy(id);
+    const res = await fetch("/api/revision/proveedor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_archivo_drive: id, razon_social: razon, cuit }),
+    });
+    const j = await res.json().catch(() => ({}));
     setBusy(null);
-    if (error) return setM(archivo.id_archivo_drive, error.message);
-    setM(archivo.id_archivo_drive, `Proveedor creado (ID ${r.data.id_proveedor}) y asignado.`);
-    setArchivos((a) => a.map((x) => x.id_archivo_drive === archivo.id_archivo_drive ? { ...x, id_proveedor: r.data.id_proveedor } : x));
+    if (!res.ok) return setM(id, j.error ?? "No se pudo crear el proveedor.");
+    setProvs((p) => [...p, { id_proveedor: j.id_proveedor, razon_social: razon, cuit: j.cuit }].sort((a, b) => a.razon_social.localeCompare(b.razon_social)));
+    setM(id, `Proveedor creado (ID ${j.id_proveedor}) y asignado.`);
+    setArchivos((a) => a.map((x) => x.id_archivo_drive === id ? { ...x, id_proveedor: j.id_proveedor } : x));
   }
 
   const header = (
@@ -126,7 +134,7 @@ export default function RevisionCliente({ archivos: init, proveedores }: { archi
 
       <div className="space-y-3">
         {archivos.map((a) => {
-          const provAsig = proveedores.find((p) => p.id_proveedor === a.id_proveedor);
+          const provAsig = provs.find((p) => p.id_proveedor === a.id_proveedor);
           return (
             <div key={a.id_archivo_drive} className="rounded-md border border-line bg-panel p-3 space-y-3">
               {/* Encabezado */}
@@ -139,6 +147,14 @@ export default function RevisionCliente({ archivos: init, proveedores }: { archi
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
+                  {a.confianza != null && (
+                    <span
+                      title="Seguridad del reconocimiento automático"
+                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${a.confianza >= 0.8 ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" : a.confianza >= 0.6 ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200" : "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"}`}
+                    >
+                      Reconocimiento {Math.round(Number(a.confianza) * 100)}%
+                    </span>
+                  )}
                   {a.tipo_documento && (
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TIPO_BADGE[a.tipo_documento] ?? "bg-gray-100 text-gray-700"}`}>
                       {a.tipo_documento}
@@ -171,7 +187,7 @@ export default function RevisionCliente({ archivos: init, proveedores }: { archi
                     onChange={(e) => setEditProv((p) => ({ ...p, [a.id_archivo_drive]: Number(e.target.value) }))}
                   >
                     <option value="">Asignar proveedor…</option>
-                    {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
+                    {provs.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
                   </select>
                   <button
                     className={btn}
@@ -183,19 +199,21 @@ export default function RevisionCliente({ archivos: init, proveedores }: { archi
                 {/* Crear proveedor nuevo */}
                 <div className="flex gap-2 items-center">
                   <input
+                    className={input + " w-44"}
+                    placeholder="Razón social nueva"
+                    value={nuevaRazon[a.id_archivo_drive] ?? ""}
+                    onChange={(e) => setNuevaRazon((c) => ({ ...c, [a.id_archivo_drive]: e.target.value }))}
+                  />
+                  <input
                     className={input + " w-36"}
-                    placeholder="CUIT nuevo (11 dígitos)"
+                    placeholder="CUIT (11 dígitos)"
                     value={nuevoCuit[a.id_archivo_drive] ?? ""}
                     onChange={(e) => setNuevoCuit((c) => ({ ...c, [a.id_archivo_drive]: e.target.value }))}
                   />
                   <button
                     className={btn}
-                    disabled={busy === a.id_archivo_drive || !(nuevoCuit[a.id_archivo_drive]?.replace(/\D/g,"").length === 11)}
-                    onClick={() => {
-                      const nombre = a.nombre.replace(/Archivo_escaneado.*/, "").trim() || "PROVEEDOR";
-                      const razon = window.prompt("Razón social del nuevo proveedor:", "DY LAN") ?? "";
-                      if (razon.trim().length >= 2) crearYAsignar(a, razon);
-                    }}
+                    disabled={busy === a.id_archivo_drive || (nuevaRazon[a.id_archivo_drive] ?? "").trim().length < 2 || (nuevoCuit[a.id_archivo_drive]?.replace(/\D/g, "").length !== 11)}
+                    onClick={() => crearYAsignar(a)}
                   >Crear y asignar</button>
                 </div>
 

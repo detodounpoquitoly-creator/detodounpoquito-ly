@@ -145,7 +145,7 @@ Deno.serve(async (req) => {
 
   if (base.tipo_documento !== "factura" || !base.numero_comprobante || !base.fecha_documento ||
       !(x.proveedor?.razon_social || cuit) || confianza < 0.6) {
-    await registrarArchivo({ ...base, estado: "revision" });
+    await registrarArchivo({ ...base, estado: "revision", confianza });
     return json({ estado: "revision", extraido: x, confianza });
   }
 
@@ -176,7 +176,7 @@ Deno.serve(async (req) => {
   const { data: dup } = await db.from("comprobantes_compra").select("id_comprobante")
     .eq("id_proveedor", idProv).eq("tipo_comprobante", tipo).eq("numero_comprobante", base.numero_comprobante).maybeSingle();
   if (dup) {
-    await registrarArchivo({ ...base, estado: "revision", id_proveedor: idProv, id_comprobante: dup.id_comprobante });
+    await registrarArchivo({ ...base, estado: "revision", id_proveedor: idProv, id_comprobante: dup.id_comprobante, confianza });
     return json({ estado: "duplicado", id_comprobante: dup.id_comprobante });
   }
 
@@ -223,7 +223,7 @@ Deno.serve(async (req) => {
     await db.from("comprobantes_compra").update({ estado: "REVISAR" }).eq("id_comprobante", comp.id_comprobante);
   }
 
-  await registrarArchivo({ ...base, estado: "procesado", id_proveedor: idProv, id_comprobante: comp.id_comprobante });
+  await registrarArchivo({ ...base, estado: "procesado", id_proveedor: idProv, id_comprobante: comp.id_comprobante, confianza });
   return json({
     estado: "procesado",
     id_comprobante: comp.id_comprobante,

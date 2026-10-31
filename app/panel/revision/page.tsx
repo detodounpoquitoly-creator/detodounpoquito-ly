@@ -12,14 +12,14 @@ export default async function RevisionPage() {
 
   const { data: archivos } = await sb
     .from("archivos_procesados")
-    .select("id_archivo_drive, nombre, tipo_documento, numero_comprobante, fecha_documento, estado, id_proveedor, id_comprobante, fecha_registro")
+    .select("id_archivo_drive, nombre, tipo_documento, numero_comprobante, fecha_documento, estado, id_proveedor, id_comprobante, fecha_registro, confianza")
     .eq("estado", "revision")
     .order("fecha_registro", { ascending: false });
 
   const { data: proveedores } = await sb
     .from("proveedores")
     .select("id_proveedor, razon_social, cuit")
-    .eq("estado", "ACTIVO")
+    .ilike("estado", "activo")
     .order("razon_social");
 
   // Comprobantes cargados (estado CARGADO) con sus ítems. Si la columna nota_revision
