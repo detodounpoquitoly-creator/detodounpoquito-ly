@@ -102,3 +102,26 @@ export async function PUT(
     return NextResponse.json({ error: 'Error al actualizar comprobante' }, { status: 500 });
   }
 }
+
+// DELETE: borra el comprobante, sus ítems y su movimiento de cuenta corriente (ajusta el saldo). Función borrar_comprobante.
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { user, rol } = await usuarioActual();
+    if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    if (rol !== 'administrador') return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+
+    const { id } = await params;
+    const idComp = parseInt(id);
+    if (!idComp) return NextResponse.json({ error: 'Comprobante inválido' }, { status: 400 });
+
+    const { data, error } = await supabase.rpc('borrar_comprobante', { p_id: idComp, p_usuario: user.email ?? user.id });
+    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json(data);
+  } catch (error) {
+    console.error('Error borrando comprobante:', error);
+    return NextResponse.json({ error: 'Error al borrar comprobante' }, { status: 500 });
+  }
+}

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import EditarComprobante from "@/app/panel/proveedores/editar-comprobante";
+import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type TipoComp = { id: number; nombre: string; movimiento: "debe" | "haber" | "neutral"; es_custom: boolean };
@@ -596,7 +597,10 @@ export default function ComprobantesPage() {
                   <td className="p-2 text-center">{c.imputa_stock ? "✓" : "—"}</td>
                   <td className="p-2 text-right">{money(Number(c.total_comprobante))}</td>
                   <td className="p-2">
-                    <button className={BTN + " text-xs"} onClick={() => setEditandoComp(c.id_comprobante)}>Editar</button>
+                    <span className="inline-flex items-start gap-1">
+                      <button className={BTN + " text-xs"} onClick={() => setEditandoComp(c.id_comprobante)}>Editar</button>
+                      <BorrarComprobante id={c.id_comprobante} onListo={cargar} />
+                    </span>
                   </td>
                 </tr>
               ))}
