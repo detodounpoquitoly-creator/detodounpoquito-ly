@@ -7,6 +7,7 @@ import { btn, btnPrimary, fechaCorta, inputCls } from "./ui";
 import ComprobanteManual from "./comprobante-manual";
 import CargarLista from "./cargar-lista";
 import EditarComprobante from "./editar-comprobante";
+import BorrarComprobante from "./borrar-comprobante";
 
 interface Proveedor {
   id_proveedor: number;
@@ -29,6 +30,9 @@ interface FilaCuenta {
 
 interface CuentaResponse {
   saldo_final: number;
+  saldo_guardado?: number | null;
+  ajuste?: number;
+  ajuste_confirmado?: boolean;
   total: number;
   filas: FilaCuenta[];
 }
@@ -196,6 +200,17 @@ export default function ProveedoresPage() {
       setBorrarError(err instanceof Error ? err.message : "Error al borrar");
     } finally {
       setBorrarLoading(false);
+    }
+  };
+
+  const confirmarAjuste = async () => {
+    if (!cuentaProv) return;
+    try {
+      const res = await fetch(`/api/admin/proveedores/${cuentaProv.id_proveedor}/ajuste`, { method: "POST" });
+      if (!res.ok) throw new Error(`Error ${res.status}`);
+      await abrirCuenta(cuentaProv);
+    } catch (err) {
+      setCuentaError(err instanceof Error ? err.message : "No se pudo confirmar el ajuste");
     }
   };
 
@@ -446,10 +461,24 @@ export default function ProveedoresPage() {
                 <h2 className="text-lg font-bold">Cuenta · {cuentaProv.razon_social}</h2>
                 {cuenta && (
                   <p className="text-sm text-muted mt-0.5">
-                    {cuenta.total} comprobantes · Saldo:{" "}
+                    {cuenta.total} comprobantes · Saldo del libro:{" "}
                     <span className={`font-bold ${cuenta.saldo_final > 0 ? "text-red-600" : "text-green-600 dark:text-green-400"}`}>
                       {money(cuenta.saldo_final)}
                     </span>
+                  </p>
+                )}
+                {cuenta && cuenta.saldo_guardado != null && (
+                  <p className="text-sm text-muted mt-0.5">
+                    Saldo guardado (con tus ajustes): <span className="font-bold">{money(cuenta.saldo_guardado)}</span>
+                    {" · "}Ajuste: <span className="font-bold">{money(cuenta.ajuste ?? 0)}</span>
+                    {Math.abs(cuenta.ajuste ?? 0) >= 0.5 && (
+                      cuenta.ajuste_confirmado
+                        ? <span className="ml-2 rounded-full bg-green-500/10 px-2 py-0.5 text-xs text-green-600 dark:text-green-400">confirmado</span>
+                        : <>
+                            <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600">a confirmar</span>
+                            <button onClick={confirmarAjuste} className={btn + " ml-2 text-xs"}>Confirmar ajuste</button>
+                          </>
+                    )}
                   </p>
                 )}
               </div>
@@ -490,12 +519,15 @@ export default function ProveedoresPage() {
                         </td>
                         <td className="px-3 py-2 text-right">
                           {f.id_comprobante && (
-                            <button
-                              onClick={() => setEditandoComprobante(f.id_comprobante!)}
-                              className={btn + " text-xs"}
-                            >
-                              Editar
-                            </button>
+                            <span className="inline-flex items-start justify-end gap-1">
+                              <button
+                                onClick={() => setEditandoComprobante(f.id_comprobante!)}
+                                className={btn + " text-xs"}
+                              >
+                                Editar
+                              </button>
+                              <BorrarComprobante id={f.id_comprobante} onListo={() => { abrirCuenta(cuentaProv!); recargar(); }} />
+                            </span>
                           )}
                         </td>
                       </tr>

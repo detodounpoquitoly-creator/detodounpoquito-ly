@@ -2,8 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
 import { importarLista, type EntradaLista } from '@/lib/scripts/importar-lista';
 
-// POST { id_proveedor, contenido (texto CSV), nombre_lista, fecha_lista, id_mapeo? | mapeo?, aplicar? }
+// POST { id_proveedor, contenido (texto CSV), nombre_lista, fecha_lista, id_mapeo? | mapeo?, vinculos_confirmados?, aplicar? }
 // Por defecto simula y devuelve fila por fila lo que cambiaría; con aplicar=true escribe precios e historiales.
+// vinculos_confirmados: { "<nº de fila>": id_producto } elegidos a mano en la pantalla.
+function vinculosDe(v: unknown): Record<number, number> | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const out: Record<number, number> = {};
+  for (const [fila, id] of Object.entries(v as Record<string, unknown>)) {
+    const f = Number(fila), p = Number(id);
+    if (Number.isInteger(f) && f > 0 && Number.isInteger(p) && p > 0) out[f] = p;
+  }
+  return out;
+}
+
 export async function POST(request: NextRequest) {
   const { sb, user, rol, nombre } = await usuarioActual();
   if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
@@ -27,6 +38,7 @@ export async function POST(request: NextRequest) {
     id_mapeo: body.id_mapeo ? Number(body.id_mapeo) : undefined,
     mapeo: body.mapeo,
     usuario: nombre || user.email || 'admin',
+    vinculos_confirmados: vinculosDe(body.vinculos_confirmados),
   }, { aplicar: body.aplicar === true });
 
   const status = { invalido: 400, sin_permiso: 403 }[res.estado as string] ?? 200;

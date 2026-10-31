@@ -1,6 +1,7 @@
 "use client";
 // Carga de una lista de precios en texto (pegada o desde archivo .txt/.csv). Primero simula con las reglas de
-// precios; recién con "Aplicar" escribe. Las filas se vinculan por alias del proveedor o por código de sus comprobantes.
+// precios; recién con "Aplicar" escribe. Las filas se vinculan por alias, por código o por elección manual.
+// Si no hay vínculo exacto, se sugieren productos parecidos y la persona confirma o elige otro en la fila.
 import { useState } from "react";
 import type { FilaLista, ResultadoLista } from "@/lib/scripts/importar-lista";
 import { Aviso, Modal, btn, btnPrimary, etiqueta, hoy, inputCls, money } from "./ui";
@@ -8,13 +9,84 @@ import { Aviso, Modal, btn, btnPrimary, etiqueta, hoy, inputCls, money } from ".
 const SEPARADORES: [string, string][] = [["auto", "Detectar"], [";", "Punto y coma"], [",", "Coma"], ["\t", "Tabulación"], ["|", "Barra |"], ["espacios", "2 o más espacios"]];
 const ESTADOS: Record<string, string> = {
   aplicar: "Se actualiza", aplicado: "Actualizado", sin_cambio: "Sin cambio", baja: "Bajó (a confirmar)", sin_vincular: "Sin vincular",
-  sospechosa: "Revisar (+50%)", sin_margen: "Sin margen", invalida: "Inválida", error: "Error",
+  sugerida: "Confirmar vínculo", sospechosa: "Revisar (+50%)", sin_margen: "Sin margen", invalida: "Inválida", error: "Error",
 };
+
+// Cada fila cae en un grupo: ya vinculada (alias, código o a mano), sugerida (hay que confirmarla) o sin vincular.
+type Vista = "todas" | "vinculadas" | "sugeridas" | "sin_vincular";
+const VISTAS: Record<Vista, string> = { todas: "Todas", vinculadas: "Vinculadas", sugeridas: "Sugeridas", sin_vincular: "Sin vincular" };
+function grupoDe(f: FilaLista): Exclude<Vista, "todas"> | "otras" {
+  if (f.vinculo) return "vinculadas";
+  if (f.estado === "sugerida") return "sugeridas";
+  if (f.estado === "sin_vincular") return "sin_vincular";
+  return "otras";
+}
+function contar(filas: FilaLista[], v: Vista) {
+  return v === "todas" ? filas.length : filas.filter((f) => grupoDe(f) === v).length;
+}
 
 function detectar(texto: string) {
   const l = texto.split(/\r?\n/).slice(0, 10).join("\n");
   const n = (s: string) => (l.match(new RegExp(s === "|" ? "\\|" : s, "g")) || []).length;
   return ([";", "\t", "|"].find((s) => n(s) >= 2) ?? (/\S {2,}\S/.test(l) ? "espacios" : ","));
+}
+
+// Buscador de producto para una fila: escribís parte del nombre (palabras sueltas, sin importar acentos ni mayúsculas).
+const sinAcentos = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+function BuscarProducto({ sugeridas, catalogo, valorActual, disabled, onElegir }: {
+  sugeridas: { id_producto: number; producto: string; score: number }[];
+  catalogo: { id_producto: number; nombre: string }[];
+  valorActual: number | undefined; disabled: boolean; onElegir: (id: number | null) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [abierto, setAbierto] = useState(false);
+  const palabras = sinAcentos(q).split(/\s+/).filter(Boolean);
+  const nombreActual = valorActual ? catalogo.find((p) => p.id_producto === valorActual)?.nombre : null;
+  const coincidencias = palabras.length
+    ? catalogo.filter((p) => palabras.every((w) => sinAcentos(p.nombre).includes(w))).slice(0, 15)
+    : sugeridas.length ? [] : catalogo.slice(0, 15);
+  return (
+    <div className="relative min-w-72">
+      <input
+        className={inputCls + " text-xs py-1"}
+        disabled={disabled}
+        placeholder={nombreActual ?? "Buscar producto (escribí parte del nombre)"}
+        value={q}
+        onFocus={() => setAbierto(true)}
+        onBlur={() => setAbierto(false)}
+        onChange={(e) => { setQ(e.target.value); setAbierto(true); }}
+      />
+      {abierto && (
+        <div className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-md border border-line bg-panel shadow-lg">
+          {!q && sugeridas.length > 0 && (
+            <div className="px-2 pt-1 text-[11px] uppercase text-muted">Parecidos</div>
+          )}
+          {!q && sugeridas.map((s) => (
+            <button key={`s${s.id_producto}`} onMouseDown={(e) => { e.preventDefault(); onElegir(s.id_producto); setQ(""); }}
+              className="block w-full px-2 py-1.5 text-left text-xs hover:bg-hover">
+              {s.producto} <span className="text-muted">({Math.round(s.score * 100)}%)</span>
+            </button>
+          ))}
+          {!q && sugeridas.length > 0 && <div className="px-2 pt-1 text-[11px] uppercase text-muted">Todos</div>}
+          {coincidencias.map((p) => (
+            <button key={p.id_producto} onMouseDown={(e) => { e.preventDefault(); onElegir(p.id_producto); setQ(""); }}
+              className="block w-full px-2 py-1.5 text-left text-xs hover:bg-hover">
+              {p.nombre}
+            </button>
+          ))}
+          {palabras.length > 0 && coincidencias.length === 0 && (
+            <div className="px-2 py-1.5 text-xs text-muted">Sin resultados para &quot;{q}&quot;</div>
+          )}
+          {valorActual && (
+            <button onMouseDown={(e) => { e.preventDefault(); onElegir(null); setQ(""); }}
+              className="block w-full border-t border-line px-2 py-1.5 text-left text-xs text-red-500 hover:bg-hover">
+              Quitar vínculo
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function CargarLista({ proveedor, onCerrar, onListo }: {
@@ -29,14 +101,24 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
   const [res, setRes] = useState<ResultadoLista | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [vinculos, setVinculos] = useState<Record<number, number>>({}); // nº de fila → id_producto elegido a mano
+  const [vista, setVista] = useState<Vista>("todas");
 
   async function leerArchivo(f: File | undefined) {
     if (!f) return;
     if (f.size > 5_000_000) return setError("El archivo pesa más de 5 MB");
-    setTexto(await f.text()); setRes(null);
+    setTexto(await f.text()); setRes(null); setVinculos({});
   }
 
-  async function enviar(aplicar: boolean) {
+  // Elegir (o quitar) un producto en una fila vuelve a simular, para que la fila pase a "Se actualiza" o vuelva a pendiente.
+  function elegir(fila: number, valor: string) {
+    const nuevo = { ...vinculos };
+    if (valor) nuevo[fila] = Number(valor); else delete nuevo[fila];
+    setVinculos(nuevo);
+    enviar(false, nuevo);
+  }
+
+  async function enviar(aplicar: boolean, vin: Record<number, number> = vinculos) {
     setBusy(true); setError(null);
     const s = sep === "auto" ? detectar(texto) : sep;
     // "2 o más espacios": se pasa a tabulaciones para el lector CSV.
@@ -49,7 +131,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
     try {
       const r = await fetch("/api/admin/listas/importar", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar }),
+        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar, vinculos_confirmados: vin }),
       });
       const j = await r.json();
       if (!r.ok) setError(j.errores?.join(" · ") || j.error || `Error ${r.status}`);
@@ -65,13 +147,13 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
   );
 
   return (
-    <Modal titulo={`Cargar lista · ${proveedor.razon_social}`} subtitulo="Pegá la lista en texto o elegí un .txt / .csv. Primero se simula; nada se escribe hasta Aplicar." onCerrar={onCerrar} ancho="max-w-5xl">
+    <Modal titulo={`Cargar lista · ${proveedor.razon_social}`} subtitulo="Pegá la lista en texto o elegí un .txt / .csv. Primero se simula; nada se escribe hasta Aplicar." onCerrar={onCerrar} ancho="max-w-7xl">
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="sm:col-span-2"><span className={etiqueta}>Nombre de la lista</span><input className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
           <label><span className={etiqueta}>Fecha de la lista</span><input type="date" className={inputCls} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
         </div>
-        <textarea rows={8} className={inputCls + " font-mono text-xs"} value={texto} onChange={(e) => { setTexto(e.target.value); setRes(null); }}
+        <textarea rows={8} className={inputCls + " font-mono text-xs"} value={texto} onChange={(e) => { setTexto(e.target.value); setRes(null); setVinculos({}); }}
           placeholder={"Cat Chow Adulto Carne 15kg;45000\nDog Chow Cachorro 21kg;52300,50"} />
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-sm"><span className={etiqueta}>Archivo</span><input type="file" accept=".txt,.csv,text/plain,text/csv" onChange={(e) => leerArchivo(e.target.files?.[0])} className="text-sm" /></label>
@@ -91,17 +173,43 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
         {res && (
           <>
             <Aviso ok>{res.estado === "simulado" ? "Simulación" : "Aplicado"}: {Object.entries(res.resumen).map(([k, n]) => `${n} ${ESTADOS[k] ?? k}`).join(" · ")}</Aviso>
-            <div className="max-h-80 overflow-auto rounded-md border border-line">
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(VISTAS) as Vista[]).map((v) => (
+                <button key={v} onClick={() => setVista(v)} className={btn + " text-xs py-1" + (vista === v ? " ring-1 ring-accent" : "")}>
+                  {VISTAS[v]} ({contar(res.filas, v)})
+                </button>
+              ))}
+            </div>
+            <div className="max-h-[55vh] overflow-auto rounded-md border border-line">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-hover"><tr>
                   {["Fila", "Descripción en la lista", "Producto", "Costo", "Público", "Estado"].map((h) => <th key={h} className="px-2 py-1.5 text-left font-semibold text-muted">{h}</th>)}
                 </tr></thead>
                 <tbody className="divide-y divide-line">
-                  {res.filas.map((f: FilaLista) => (
+                  {res.filas.filter((f) => vista === "todas" || grupoDe(f) === vista).map((f: FilaLista) => (
                     <tr key={f.fila} title={f.detalle}>
                       <td className="px-2 py-1 text-muted">{f.fila}</td>
                       <td className="px-2 py-1">{f.descripcion}</td>
-                      <td className="px-2 py-1">{f.producto ?? "—"}{f.vinculo === "codigo_comprobante" ? " (por código)" : ""}</td>
+                      <td className="px-2 py-1 min-w-48">
+                        {f.estado === "sugerida" || f.estado === "sin_vincular" ? (
+                          <div className="flex items-center gap-1">
+                          {f.estado === "sugerida" && f.sugerencias?.[0] && (
+                            <button disabled={busy} onClick={() => elegir(f.fila, String(f.sugerencias![0].id_producto))} className={btn + " text-xs py-1 whitespace-nowrap"}>
+                              Confirmar
+                            </button>
+                          )}
+                          <BuscarProducto
+                            sugeridas={f.sugerencias ?? []}
+                            catalogo={res.catalogo ?? []}
+                            valorActual={vinculos[f.fila]}
+                            disabled={busy}
+                            onElegir={(id) => elegir(f.fila, id ? String(id) : "")}
+                          />
+                          </div>
+                        ) : (
+                          <>{f.producto ?? "—"}{f.vinculo === "codigo_comprobante" ? " (por código)" : ""}{f.vinculo === "manual" ? " (a mano)" : ""}</>
+                        )}
+                      </td>
                       <td className="px-2 py-1 whitespace-nowrap">{f.costo_nuevo != null ? `${money(f.costo_anterior ?? 0)} → ${money(f.costo_nuevo)}` : "—"}</td>
                       <td className="px-2 py-1 whitespace-nowrap">{f.precio_publico_nuevo != null ? `${money(f.precio_publico_anterior ?? 0)} → ${money(f.precio_publico_nuevo)}` : "—"}</td>
                       <td className="px-2 py-1 whitespace-nowrap">{ESTADOS[f.estado] ?? f.estado}{f.estado !== "aplicar" && f.estado !== "aplicado" ? <span className="block text-muted">{f.detalle}</span> : null}</td>
@@ -110,8 +218,8 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
                 </tbody>
               </table>
             </div>
-            {res.filas.some((f) => f.estado === "sin_vincular") && (
-              <p className="text-xs text-muted">Las filas sin vincular no tienen alias con este proveedor: vinculalas una vez desde Mapeo de ítems (al cargar sus comprobantes) y la próxima lista las toma.</p>
+            {res.filas.some((f) => f.estado === "sugerida" || f.estado === "sin_vincular") && (
+              <p className="text-xs text-muted">Sugeridas: son parecidas, no iguales. Confirmá la sugerencia o elegí otro producto. Al aplicar, cada vínculo confirmado queda guardado como alias y la próxima lista lo toma sola.</p>
             )}
           </>
         )}

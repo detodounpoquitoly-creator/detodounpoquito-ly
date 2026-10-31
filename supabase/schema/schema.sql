@@ -558,7 +558,7 @@ CREATE TABLE public.ventas (
   id_cliente integer,
   fecha_venta timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
   subtotal numeric(14,2) DEFAULT 0.00 NOT NULL,
-  descuento_global numeric(5,2) DEFAULT 0.00 NOT NULL,
+  descuento_global numeric(14,2) DEFAULT 0.00 NOT NULL, -- monto en pesos (crear_pedido); era (5,2) y desbordaba con descuentos > 999,99
   total numeric(14,2) DEFAULT 0.00 NOT NULL,
   estado character varying(20) DEFAULT 'CONFIRMADA'::character varying NOT NULL,
   motivo_anulacion text,

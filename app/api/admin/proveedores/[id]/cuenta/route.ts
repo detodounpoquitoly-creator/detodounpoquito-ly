@@ -92,7 +92,19 @@ export async function GET(
       return { ...i, saldo };
     });
 
-    return NextResponse.json({ id_proveedor: idProv, saldo_final: saldo, total: filas.length, filas });
+    // Saldo guardado (el que quedó con los ajustes manuales) vs saldo del libro; la diferencia es el ajuste a confirmar.
+    const [cta, conf] = await Promise.all([
+      supabase.from('cuentas_proveedor').select('saldo_deuda').eq('id_proveedor', idProv).maybeSingle(),
+      supabase.from('ajustes_saldo_proveedor').select('importe_confirmado,confirmado_en').eq('id_proveedor', idProv).maybeSingle(),
+    ]);
+    const saldoGuardado = cta.data ? Number(cta.data.saldo_deuda) : null;
+    const ajuste = saldoGuardado === null ? 0 : Math.round((saldoGuardado - saldo) * 100) / 100;
+    const confirmado = !conf.error && conf.data ? Math.abs(Number(conf.data.importe_confirmado) - ajuste) < 0.5 : Math.abs(ajuste) < 0.5;
+
+    return NextResponse.json({
+      id_proveedor: idProv, saldo_final: saldo, total: filas.length, filas,
+      saldo_guardado: saldoGuardado, ajuste, ajuste_confirmado: confirmado,
+    });
   } catch (error) {
     console.error('Error obteniendo cuenta:', error);
     return NextResponse.json({ error: 'Error al obtener la cuenta' }, { status: 500 });
