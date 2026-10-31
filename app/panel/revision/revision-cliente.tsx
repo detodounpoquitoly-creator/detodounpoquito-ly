@@ -32,8 +32,25 @@ export default function RevisionCliente({ archivos: init, proveedores }: { archi
   const [msg, setMsg] = useState<Record<string, string>>({});
   const [editProv, setEditProv] = useState<Record<string, number>>({});
   const [nuevoCuit, setNuevoCuit] = useState<Record<string, string>>({});
+  const [scanning, setScanning] = useState(false);
+  const [scanMsg, setScanMsg] = useState<string | null>(null);
 
   function setM(id: string, t: string) { setMsg((m) => ({ ...m, [id]: t })); }
+
+  async function escanearDrive() {
+    setScanning(true);
+    setScanMsg(null);
+    try {
+      const res = await fetch("/api/admin/ciclo/fire", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) setScanMsg("⚠ " + (data.error ?? "Error desconocido"));
+      else setScanMsg("✓ " + (data.mensaje ?? "Ciclo iniciado."));
+    } catch {
+      setScanMsg("⚠ No se pudo conectar con el servidor.");
+    } finally {
+      setScanning(false);
+    }
+  }
 
   async function marcarProcesado(id: string) {
     setBusy(id);
@@ -71,19 +88,41 @@ export default function RevisionCliente({ archivos: init, proveedores }: { archi
     setArchivos((a) => a.map((x) => x.id_archivo_drive === archivo.id_archivo_drive ? { ...x, id_proveedor: r.data.id_proveedor } : x));
   }
 
+  const header = (
+    <div className="flex items-center justify-between gap-3">
+      <div>
+        <h1 className="text-xl font-semibold">Revisión de comprobantes</h1>
+        {archivos.length > 0 && (
+          <p className="text-xs text-muted mt-0.5">{archivos.length} pendiente{archivos.length !== 1 ? "s" : ""}</p>
+        )}
+      </div>
+      <div className="flex flex-col items-end gap-1">
+        <button
+          className={btn + " border-accent font-semibold flex items-center gap-1.5"}
+          onClick={escanearDrive}
+          disabled={scanning}
+        >
+          {scanning ? (
+            <><span className="animate-spin">⟳</span> Escaneando…</>
+          ) : (
+            <>⟳ Escanear Drive</>
+          )}
+        </button>
+        {scanMsg && <p className="text-xs text-muted max-w-xs text-right">{scanMsg}</p>}
+      </div>
+    </div>
+  );
+
   if (!archivos.length) return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Revisión de comprobantes</h1>
+      {header}
       <p className="text-muted text-sm">No hay archivos pendientes de revisión. 🎉</p>
     </div>
   );
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Revisión de comprobantes</h1>
-        <span className="text-sm text-muted">{archivos.length} pendiente{archivos.length !== 1 ? "s" : ""}</span>
-      </div>
+      {header}
 
       <div className="space-y-3">
         {archivos.map((a) => {
