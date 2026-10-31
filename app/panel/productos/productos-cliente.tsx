@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
-import { costoConDescuento, costoConImpuestos, difiereDeLista, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, PCT_REVENTA } from "@/lib/reglas-precios";
+import { costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, PCT_REVENTA } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
 import { traerTodo } from "@/lib/supabase/todo";
 
@@ -229,7 +229,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   async function cargarBajas() {
     const r = await traerTodo((a, b) => sb.from("v_costos_bajaron").select("*").order("id_producto").range(a, b));
     const m = new Map<number, Baja>();
-    for (const x of r.data ?? []) m.set(x.id_producto!, {
+    for (const x of r.data ?? []) if (!esDiferenciaIVA(Number(x.costo), Number(x.costo_actual))) m.set(x.id_producto!, {
       fuente: x.fuente ?? "", documento: x.documento, proveedor: x.proveedor, fecha: x.fecha ?? "",
       costo: Number(x.costo), variacion_pct: Number(x.variacion_pct),
     });
@@ -525,22 +525,36 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     Cód. {p.codigo_interno}
                     {p.fecha_actualizacion && <> · mod. {new Date(p.fecha_actualizacion).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}{p.usuario_actualizacion ? ` · ${p.usuario_actualizacion}` : ""}</>}
                   </span>
-                  {can("productos.costos") && difiereDeLista(p.costo_unitario, listas.get(p.id_producto!)?.precio) && (
-                    <span className="block text-xs text-amber-600">
-                      costo ${p.costo_unitario.toLocaleString("es-AR")} · lista ${listas.get(p.id_producto!)!.precio.toLocaleString("es-AR")} ({new Date(listas.get(p.id_producto!)!.fecha + "T00:00").toLocaleDateString("es-AR")})
-                    </span>
-                  )}
+                  {can("productos.costos") && difiereDeLista(p.costo_unitario, listas.get(p.id_producto!)?.precio) && (() => {
+                    const l = listas.get(p.id_producto!)!;
+                    const sube = l.precio > p.costo_unitario;
+                    return (
+                      <span className="mt-2 block rounded-lg border-l-4 border-orange-500 bg-orange-50 p-3 text-sm text-orange-900 dark:bg-orange-950/40 dark:text-orange-200">
+                        <b>{sube ? "Lista más alta que el costo" : "Lista más baja que el costo"}</b>
+                        <span className="mt-1 block">
+                          Costo <b>${p.costo_unitario.toLocaleString("es-AR")}</b> · Lista <b>${l.precio.toLocaleString("es-AR")}</b>
+                          {" "}({new Date(l.fecha + "T00:00").toLocaleDateString("es-AR")}) · {((l.precio / p.costo_unitario - 1) * 100).toFixed(1)}%
+                        </span>
+                      </span>
+                    );
+                  })()}
                   {can("productos.costos") && bajas.has(p.id_producto!) && (() => {
                     const b = bajas.get(p.id_producto!)!;
+                    const bt = "min-h-11 rounded-lg border border-sky-300 bg-white px-4 py-2 text-sm font-medium hover:bg-sky-100 dark:bg-transparent dark:hover:bg-sky-900/40";
                     return (
-                      <span className="mt-1 block text-xs text-sky-600">
-                        Costo bajó {b.variacion_pct}%: ${p.costo_unitario.toLocaleString("es-AR")} → ${b.costo.toLocaleString("es-AR")}
-                        {" "}({b.fuente === "lista" ? "lista" : "comprobante"} {b.documento ?? ""} · {b.proveedor ?? ""} · {new Date(b.fecha + "T00:00").toLocaleDateString("es-AR")})
-                        <span className="mt-1 flex flex-wrap gap-1">
-                          <button className="rounded border border-line px-2 py-0.5 hover:bg-hover" onClick={() => decidirBaja(p, "APLICADA")}>Aplicar baja</button>
-                          <button className="rounded border border-line px-2 py-0.5 hover:bg-hover" onClick={() => decidirBaja(p, "OFERTA")}>Hacer oferta</button>
-                          <button className="rounded border border-line px-2 py-0.5 hover:bg-hover" onClick={() => decidirBaja(p, "MANTENER")}>Mantener costo</button>
-                          <button className="rounded border border-line px-2 py-0.5 hover:bg-hover" onClick={() => decidirBaja(p, "ERROR")}>Es un error</button>
+                      <span className="mt-2 block rounded-lg border-l-4 border-sky-500 bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
+                        <b>Costo bajó {b.variacion_pct}%</b>
+                        <span className="mt-1 block">
+                          ${p.costo_unitario.toLocaleString("es-AR")} → <b>${b.costo.toLocaleString("es-AR")}</b>
+                        </span>
+                        <span className="block text-xs opacity-80">
+                          {b.fuente === "lista" ? "Lista" : "Comprobante"} {b.documento ?? ""} · {b.proveedor ?? ""} · {new Date(b.fecha + "T00:00").toLocaleDateString("es-AR")}
+                        </span>
+                        <span className="mt-3 flex flex-wrap gap-2">
+                          <button className={bt} onClick={() => decidirBaja(p, "APLICADA")}>Aplicar baja</button>
+                          <button className={bt} onClick={() => decidirBaja(p, "OFERTA")}>Hacer oferta</button>
+                          <button className={bt} onClick={() => decidirBaja(p, "MANTENER")}>Mantener costo</button>
+                          <button className={bt + " border-red-300 text-red-700"} onClick={() => decidirBaja(p, "ERROR")}>Es un error</button>
                         </span>
                       </span>
                     );

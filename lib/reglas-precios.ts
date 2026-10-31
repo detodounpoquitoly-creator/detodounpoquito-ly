@@ -73,5 +73,11 @@ export function precioARevisar(margenes: MargenCategoria[], p: ProductoPrecio) {
 // precio de lista guardado (historial_costos_producto, tipo_fuente 'lista') se avisa para controlarla. Menos de 0,1%
 // es redondeo (descuentos e IVA calculados con centavos), no un cambio de precio.
 export const TOLERANCIA_LISTA = 0.001;
+// Misma cifra con y sin IVA (×1,21 o ÷1,21): es un tema de base de la lista, no un cambio de precio.
+export const esDiferenciaIVA = (a: number, b: number) => {
+  if (!(a > 0 && b > 0)) return false;
+  const r = a / b;
+  return Math.abs(r - 1 - IVA_PCT / 100) < 0.005 || Math.abs(r - 1 / (1 + IVA_PCT / 100)) < 0.005;
+};
 export const difiereDeLista = (costo: number, lista: number | null | undefined) =>
-  lista != null && lista > 0 && costo > 0 && Math.abs(costo - lista) / lista >= TOLERANCIA_LISTA;
+  lista != null && lista > 0 && costo > 0 && Math.abs(costo - lista) / lista >= TOLERANCIA_LISTA && !esDiferenciaIVA(costo, lista);
