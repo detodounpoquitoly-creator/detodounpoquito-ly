@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
 
-// Asistente del administrador (solo lectura y orientativo).
-// Ya no depende de APIs externas para responder consultas básicas sobre el estado del negocio.
+// Asistente del administrador.
+// Implementa una capa de inteligencia con Groq LLM para interpretar intenciones,
+// manteniendo un fallback local basado en reglas para garantizar disponibilidad total.
 const MAX_MENSAJES = 6;
 const MAX_CHARS = 1000;
 
@@ -24,9 +25,56 @@ export async function POST(req: NextRequest) {
 
   const ultimoMensaje = messages[messages.length - 1].content.toLowerCase();
 
-  // 1. LÓGICA INTERNA DE RESPUESTA (SIN API EXTERNA)
-  // Manejamos consultas comunes de estado directamente desde la base de datos.
+  // 1. INTENTO DE PROCESAMIENTO CON GROQ (LLM)
+  const groqKey = process.env.GROQ_API_KEY || process.env.Grock_API_Key;
 
+  if (groqKey) {
+    try {
+      const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${groqKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: "llama-3.1-8b-instant",
+          messages: [
+            {
+              role: "system",
+              content: "Sos un intérprete de comandos operativos para un Pet Shop. Tu única tarea es convertir el texto del usuario en un JSON estrictamente válido. " +
+                       "Si el usuario quiere vender, ingresar mercadería, actualizar costo o buscar, devolvé este formato: " +
+                       '{"accion": "vender" | "ingresar" | "actualizar_costo" | "buscar", "producto": "nombre", "cantidad": numero, "precio": numero}. ' +
+                       "Si la intención no la es operativa, devolvé un JSON con { \"accion\": \"chat\", \"texto\": \"tu respuesta corta en español rioplatense\" }."
+            },
+            ...messages
+          ],
+          response_format: { type: "json_object" },
+          temperature: 0.1,
+        }),
+      });
+
+      if (groqRes.ok) {
+        const groqData = await groqRes.json();
+        const content = JSON.parse(groqData.choices[0].message.content);
+
+        if (content.accion === "chat") {
+          return NextResponse.json({ texto: content.texto });
+        }
+
+        return NextResponse.json({
+          accion: content.accion,
+          producto: content.producto,
+          cantidad: content.cantidad,
+          precio: content.precio,
+          texto: `Entendido. Voy a procesar la acción de ${content.accion} para ${content.producto}.`
+        });
+      }
+    } catch (e) {
+      console.error("Groq API Error:", e);
+    }
+  }
+
+  // 2. FALLBACK: PROCESAMIENTO INTERNO Y LOCAL
   const cnt = (q: PromiseLike<{ count: number | null }>) => q.then((r) => r.count ?? 0);
   const [pedidos, propuestas, inactivos, ofertasVencidas, negativos] = await Promise.all([
     cnt(sb.from("ventas").select("*", { count: "exact", head: true }).eq("canal", "WEB").eq("estado", "PENDIENTE")),
@@ -38,7 +86,6 @@ export async function POST(req: NextRequest) {
   const { data: prods } = await sb.from("productos").select("stock_actual,stock_minimo").eq("estado", "ACTIVO").gt("stock_minimo", 0).limit(2000);
   const bajoStock = (prods ?? []).filter((p) => Number(p.stock_actual) <= Number(p.stock_minimo)).length;
 
-  // Respuesta automática basada en palabras clave
   if (ultimoMensaje.includes("pendientes") || ultimoMensaje.includes("qué hacer") || ultimoMensaje.includes("resumen")) {
     const respuesta = `Acá tenés el resumen de hoy: ${pedidos} pedidos web pendientes, ${bajoStock} productos con stock bajo, ${propuestas} propuestas de compra, ${ofertasVencidas} ofertas vencidas y ${negativos} productos con stock negativo.`;
     return NextResponse.json({ texto: respuesta });
@@ -52,7 +99,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ texto: "Para buscar un producto o realizar una acción operativa (vender, ingresar mercadería), utilizá el micrófono del asistente de voz para ejecutar el comando directo." });
   }
 
-  // Respuesta genérica si no coincide con ninguna regla interna
   return NextResponse.json({
     texto: "Soy el asistente interno. Para ejecutar acciones como 'Vendí X producto' o 'Ingresaron X cantidad', utilizá la función de voz. Para consultas de estado, preguntame por los 'pendientes' o el 'stock'."
   });
