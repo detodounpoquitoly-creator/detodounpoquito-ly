@@ -44,13 +44,15 @@ export default function VoiceAssistant() {
     setError("");
 
     try {
+      let accionRealizada = "";
+      let resultadoTexto = "";
+
       // 1. "Vendí [cantidad] [producto]"
       const ventaMatch = texto.match(/vendí\s+(\d+([.,]\d+)?)\s+(.+)/);
       if (ventaMatch) {
         const cantidad = Number(ventaMatch[1].replace(",", "."));
         const productoNombre = ventaMatch[3].trim();
 
-        // Buscar producto por nombre
         const { data: prods, error: pErr } = await supabaseBrowser()
           .from("productos")
           .select("id_producto, nombre")
@@ -60,19 +62,18 @@ export default function VoiceAssistant() {
 
         if (pErr || !prods) throw new Error(`No encontré el producto "${productoNombre}"`);
 
-        // Para simplificar la venta por voz, usamos un cliente genérico o el primero encontrado
-        // En un sistema real, preguntaríamos "¿A qué cliente?". Aquí simulamos una venta rápida.
         const { data: cliente } = await supabaseBrowser().from("clientes").select("id_cliente").limit(1).single();
 
         const items = [{ id_producto: prods.id_producto, cantidad }];
         const { data: ventaId, error: vErr } = await supabaseBrowser().rpc("crear_venta", {
           p_id_cliente: cliente?.id_cliente || null,
           p_items: items,
-          p_pagos: [] // Venta pendiente de pago o pago en efectivo simplificado
+          p_pagos: []
         });
 
         if (vErr) throw vErr;
-        setMsgs([...nuevos, { rol: "model", texto: `✅ Registrada venta de ${cantidad} ${prods.nombre}.` }]);
+        accionRealizada = "REGISTRAR_VENTA";
+        resultadoTexto = `✅ Registrada venta de ${cantidad} ${prods.nombre}.`;
       }
       // 2. "Ingresaron [cantidad] [producto]"
       else if (texto.match(/ingresaron\s+(\d+([.,]\d+)?)\s+(.+)/)) {
@@ -96,7 +97,8 @@ export default function VoiceAssistant() {
         });
 
         if (iErr) throw iErr;
-        setMsgs([...nuevos, { rol: "model", texto: `✅ Ingresadas ${cantidad} unidades de ${prod.nombre}. Stock actual: ${nuevoStock}.` }]);
+        accionRealizada = "INGRESAR_STOCK";
+        resultadoTexto = `✅ Ingresadas ${cantidad} unidades de ${prod.nombre}. Stock actual: ${nuevoStock}.`;
       }
       // 3. "Actualizar costo de [producto] a [precio]"
       else if (texto.match(/actualizar costo de\s+(.+)\s+a\s+(\d+([.,]\d+)?)/)) {
@@ -113,16 +115,31 @@ export default function VoiceAssistant() {
 
         if (pErr || !prod) throw new Error(`No encontré el producto "${productoNombre}"`);
 
-        // Nota: guardar_precio_venta actualiza precio_publico y precio_reventa.
-        // Para costo unitario, el sistema usa historial_costos y la tabla precios.
-        // Usamos rpc si existe o actualizamos tabla precios directamente vía Supabase si hay permisos.
         const { error: uErr } = await supabaseBrowser()
           .from("precios")
           .update({ costo_unitario: precio, fecha_actualizacion: new Date().toISOString() })
           .eq("id_producto", prod.id_producto);
 
         if (uErr) throw uErr;
-        setMsgs([...nuevos, { rol: "model", texto: `✅ Costo de ${prod.nombre} actualizado a $${precio}.` }]);
+        accionRealizada = "ACTUALIZAR_COSTO";
+        resultadoTexto = `✅ Costo de ${prod.nombre} actualizado a $${precio}.`;
+      }
+      // 4. "Buscar [producto]"
+      else if (texto.match(/buscar\s+(.+)/)) {
+        const match = texto.match(/buscar\s+(.+)/);
+        const productoNombre = match![1].trim();
+
+        const { data: prods, error: pErr } = await supabaseBrowser()
+          .from("productos")
+          .select("nombre, stock_actual, stock_minimo")
+          .ilike("nombre", `%${productoNombre}%`)
+          .limit(5);
+
+        if (pErr || !prods || prods.length === 0) throw new Error(`No encontré resultados para "${productoNombre}"`);
+
+        accionRealizada = "BUSCAR_PRODUCTO";
+        const lista = prods.map(p => `${p.nombre} (Stock: ${p.stock_actual}/${p.stock_minimo})`).join(", ");
+        resultadoTexto = `🔍 Resultados para ${productoNombre}: ${lista}`;
       }
       else {
         // Fallback al chat de IA existente si no es un comando operativo
@@ -134,7 +151,20 @@ export default function VoiceAssistant() {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error ?? "Error en el asistente.");
         setMsgs([...nuevos, { rol: "model", texto: j.texto }]);
+        setCargando(false);
+        return;
       }
+
+      // REGISTRO DE AUDITORÍA: Guardar el comando ejecutado exitosamente
+      await supabaseBrowser().from("auditoria").insert({
+        modulo: "ASISTENTE_VOZ",
+        accion: accionRealizada,
+        descripcion: `Comando de voz ejecutado: "${comando}"`,
+        usuario_responsable: "Sistema de Voz (Admin)",
+        datos_nuevos: { comando: comando, resultado: resultadoTexto }
+      });
+
+      setMsgs([...nuevos, { rol: "model", texto: resultadoTexto }]);
     } catch (e: any) {
       setError(e.message);
       setMsgs([...nuevos, { rol: "model", texto: `❌ Error: ${e.message}` }]);
