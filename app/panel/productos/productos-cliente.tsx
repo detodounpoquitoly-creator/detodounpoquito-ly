@@ -524,6 +524,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
         )}
         {can("productos.datos") && <button className={btn} onClick={() => setNuevo(true)}>+ Nuevo producto</button>}
         <button className={btn} onClick={() => router.push("/panel/etiquetas")}>🏷 Etiquetas</button>
+        <button className={btn} onClick={() => router.push("/panel/catalogo")}>📤 Catálogo</button>
         {msg && <span className="text-sm text-muted">{msg}</span>}
       </div>
 
