@@ -1099,6 +1099,19 @@ begin
     if not found then raise exception 'Un producto del carrito ya no está disponible'; end if;
     if v_cant is null or v_cant <= 0 then raise exception 'Cantidad inválida en %', prod.nombre; end if;
     if not prod.es_fraccion and v_cant <> trunc(v_cant) then raise exception '% se vende por unidad entera', prod.nombre; end if;
+
+    -- OVERSELLING LOGIC:
+    -- Check if overselling is disabled in configuration.
+    -- If disabled and stock is insufficient, throw error.
+    declare
+      v_allow_overselling boolean;
+    begin
+      select coalesce(valor::boolean, true) into v_allow_overselling from public.configuracion where clave = 'allow_overselling';
+      if not v_allow_overselling and prod.stock_actual < v_cant then
+        raise exception 'Stock insuficiente para % (Disponible: %)', prod.nombre, prod.stock_actual;
+      end if;
+    end;
+
     select coalesce(
       (select o.precio_oferta from public.ofertas o where o.id_producto = prod.id_producto and o.activa and o.desde <= now() and (o.hasta is null or o.hasta > now()) order by o.desde desc limit 1),
       (select pr.precio_publico from public.precios pr where pr.id_producto = prod.id_producto)) into v_precio;
@@ -1144,6 +1157,16 @@ begin
     if not found then raise exception 'Producto inexistente o inactivo'; end if;
     if v_cant is null or v_cant <= 0 then raise exception 'Cantidad inválida en %', prod.nombre; end if;
     if not prod.es_fraccion and v_cant <> trunc(v_cant) then raise exception '% se vende por unidad entera', prod.nombre; end if;
+
+    -- OVERSELLING LOGIC:
+    declare
+      v_allow_overselling boolean;
+    begin
+      select coalesce(valor::boolean, true) into v_allow_overselling from public.configuracion where clave = 'allow_overselling';
+      if not v_allow_overselling and prod.stock_actual < v_cant then
+        raise exception 'Stock insuficiente para % (Disponible: %)', prod.nombre, prod.stock_actual;
+      end if;
+    end;
 
     select coalesce(
       (select o.precio_oferta from public.ofertas o where o.id_producto = prod.id_producto and o.activa and o.desde <= now()

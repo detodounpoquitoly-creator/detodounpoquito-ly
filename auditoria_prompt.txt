@@ -1,0 +1,16 @@
+Actúa como un Auditor Técnico de Sistemas y E-commerce de nivel experto. Tu tarea es realizar una REVISIÓN ABSOLUTA, CEGA Y PROFUNDA de todo el código fuente, estructura de archivos y base de datos de esta plataforma web (alojada en Vercel y controlada mediante Git) de un Pet Shop y Artículos de Jardín.
+
+No des nada por sentado. Analiza cada archivo, componente, ruta, base de datos y configuración que tengas a la vista, sin requerir información previa. Detalla con total precisión TODO lo que encuentres.
+
+Tu informe final debe estructurarse obligatoriamente en estas tres secciones:
+
+1. LO QUE VEO Y FUNCIONA (Inventario Completo):
+   - Detalla absolutamente todo lo que está construido y operativo en el sistema (ej. catálogo de balanceados, fraccionados de 1kg/3kg/5kg, accesorios, artículos de jardín, carritos, pasarelas de pago, bases de datos, etc.).
+
+2. FALTANTES URGENTES Y CRÍTICOS (Bloqueantes para el Lanzamiento):
+   - Lista minuciosamente qué errores, baches, funciones a medias o configuraciones ausentes ponen en riesgo el lanzamiento inmediato de la web.
+
+3. RECOMENDACIONES Y MEJORAS A FUTURO:
+   - Propón de forma clara y estructurada qué optimizaciones, automatizaciones o nuevas funciones se pueden agregar en una segunda etapa post-lanzamiento.
+
+Proceda a escanear todo el proyecto y entrega el reporte completo y detallado.

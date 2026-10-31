@@ -1,0 +1,28 @@
+Actúa como Arquitecto de Software Senior para nuestro sistema de Pet Shop y Jardín. Con base en los ajustes comerciales definidos, actualiza la planificación y requerimientos técnicos con los siguientes criterios:
+
+1. CONTROL DE STOCK Y SOBREVENTA (Urgente):
+   - Modifica la lógica de creación de pedidos web y de mostrador para que **permita la sobreventa** (se puede vender aunque el stock sea 0 o insuficiente), ya que el inventario actual no es 100% confiable. Deja preparado el código para que en el futuro se active el bloqueo por falta de stock.
+   - Asegura que los pedidos descuenten el stock disponible cuando corresponda y guarden correctamente la relación en la base de datos (tabla items_venta).
+
+2. ALERTAS DE STOCK BAJO AL INICIO DE SESIÓN:
+   - Elimina las alertas por correo electrónico. En su lugar, programa un componente o consulta que detecte cuando un producto alcance o baje del stock mínimo (stock_actual <= stock_minimo) y muestre un panel de alerta destacado **directamente en la pantalla de inicio de sesión del Administrador**.
+
+3. VELOCIDAD DE BÚSQUEDA DEL PANEL:
+   - Optimiza las consultas SQL o la interfaz para acelerar la búsqueda de productos y clientes en el panel de administración.
+
+4. NUEVAS FUNCIONALIDADES (Fase 2):
+   - Generador automático de propuestas de compra a proveedores cuando los productos alcancen el stock mínimo.
+   - Sistema de programa de puntos para clientes frecuentes basado en su historial de compras.
+   - (Descartados por ahora: gráficos analíticos complejos y soporte multidepósitos).
+
+Por favor, confirma que comprendes estas reglas actualizadas y muéstrame cómo estructuraremos la implementación de la sobreventa y las alertas de login.
+
+
+Protocolo de Seguridad para los Cambios
+Para garantizar que tu código actual en Vercel y Supabase no sufra ningún contratiempo, aplicaremos la metodología de ampliación sin reemplazo destructivo:
+
+Principio de Preservación: Todo bloque de código existente que ya esté verificado y funcionando se mantiene intacto.
+
+Modificación Quirúrgica (Permitir Sobreventa): En lugar de cambiar la función estricta que frena las ventas por falta de stock, simplemente eliminaremos o comentaremos la validación condicional que bloquea la orden, permitiendo que la venta avance aunque el stock baje a cero o negativo.
+
+Módulo de Alertas en Login: Se añadirá como un componente visual independiente en la pantalla de bienvenida del administrador, sin tocar las consultas ni las rutas de ventas que ya operan con normalidad.

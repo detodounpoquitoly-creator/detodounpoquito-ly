@@ -1,0 +1,14 @@
+Actúa como un Auditor de Calidad de Software Senior. Tu única tarea actual es VERIFICAR si los siguientes 3 errores críticos detectados previamente en el sistema de la web (Vercel + Supabase) ya fueron corregidos en el código fuente actual. 
+
+Revisa exclusivamente estos tres puntos y dame el estado exacto ("CORREGIDO" o "PENDIENTE") junto con una breve explicación de lo que encontraste en el código:
+
+1. INCONSISTENCIA EN CREACIÓN DE VENTAS:
+   - Verifica si la ruta API de creación de ventas (ej: /api/ventas/crear o similar) ya utiliza la tabla relacional correcta (items_venta o la función de base de datos correspondiente) en lugar de insertar los ítems como un array de texto suelto en la tabla principal.
+
+2. DESAJUSTE DE ESTADOS DE MERCADO PAGO:
+   - Verifica si el webhook de pago (ej: ruta de Mercado Pago) utiliza exactamente el mismo texto de estado que espera la base de datos y el panel de administración (revisa si hay conflicto entre "PAGADO" y "PAGADA").
+
+3. VALIDACIÓN DE STOCK ONLINE:
+   - Verifica si la API que recibe el pedido web comprueba que hay suficiente stock físico actual antes de confirmar y guardar la venta.
+
+Por favor, audita el código y preséntame un resumen claro con el estado de cada uno de estos 3 puntos.
