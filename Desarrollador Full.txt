@@ -1,0 +1,18 @@
+Actúa como Arquitecto de Software y Desarrollador Full Stack. Tenemos que auditar el "asistente web" actual de la plataforma, verificar si funciona correctamente o si está obsoleto, y reemplazarlo/transformarlo por el nuevo sistema de comandos de voz.
+
+Sigue rigurosamente estos pasos:
+
+1. AUDITORÍA DEL ASISTENTE ACTUAL:
+   - Localiza los archivos del asistente web actual (componentes, rutas o integraciones de IA).
+   - Evalúa si está operativo o si presenta fallos estructurales. Si no funciona o no aporta valor real, procede a aislarlo o retirarlo limpiamente sin romper ninguna otra parte de la interfaz.
+
+2. INTEGRACIÓN DEL SISTEMA DE GESTIÓN POR VOZ:
+   - Implementa el componente de comandos de voz (aprovechando la interfaz de dictado que tenemos diseñada).
+   - Configura el intérprete (parser) para que reconozca los comandos operativos (ej. "vendí X producto", "ingresaron X cantidad", actualización de costos/stock por voz).
+   - Conéctalo de manera segura con las funciones RPC de la base de datos ya validadas.
+
+3. PRUEBA Y SIMULACIÓN LOCAL:
+   - Realiza un testeo local simulando el uso de los comandos de voz y verifica que las acciones se reflejen correctamente en el sistema sin generar errores de compilación ni excepciones.
+
+4. PREPARACIÓN PARA PRODUCCIÓN:
+   - Con la absoluta certeza de que todo funciona de manera estable y limpia, deja el código listo para ser desplegado en Vercel. Entrégame el reporte final detallado.

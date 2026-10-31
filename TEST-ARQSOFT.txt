@@ -1,0 +1,15 @@
+Actúa como un Ingeniero de QA y Pruebas de Software. Ya se han aplicado las correcciones previas y las nuevas modificaciones (permitir sobreventa flexible y alertas de stock bajo en el inicio de sesión del administrador). 
+
+Tu tarea es realizar una SIMULACIÓN Y TESTEO LOCAL estricto para confirmar que todo funciona correctamente bajo el principio de "cero roturas":
+
+1. TESTEO DE SOBREVENTA FLEXIBLE:
+   - Simula una compra web o de mostrador con un producto que tenga stock 0 o menor al solicitado.
+   - Verifica que el sistema **permita completar y guardar la venta** sin bloquear la transacción, registrándola correctamente en la base de datos.
+
+2. TESTEO DE ALERTAS EN EL LOGIN:
+   - Simula el inicio de sesión con una cuenta de Administrador y verifica que el sistema detecte los productos con stock bajo y muestre el panel o aviso destacado directamente en la pantalla de bienvenida.
+
+3. VERIFICACIÓN DE ESTABILIDAD GENERAL:
+   - Comprueba que las rutas de facturación, el webhook de Mercado Pago y el resto de los módulos sigan respondiendo sin errores (código HTTP 200 / sin excepciones en consola).
+
+Ejecuta estas pruebas en el entorno local y entrégame un reporte detallado confirmando que todo está 100% operativo y listo para producción.

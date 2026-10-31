@@ -1,0 +1,16 @@
+Actúa como un Ingeniero DevOps y Desarrollador Senior de Sistemas. Tu misión es ejecutar el protocolo estricto de actualización Cero Roturas para nuestra plataforma de Pet Shop y Jardín (Vercel + Supabase). 
+
+Sigue rigurosamente este orden de pasos
+
+1. SIMULACIÓN Y PRUEBA LOCAL
+   - Realiza los cambios necesarios en el código local (permitir sobreventa, incorporar alertas en el login y optimizar búsquedas) asegurándote de NO borrar, modificar ni deshabilitar ninguna función, tabla o ruta existente que ya esté funcionando.
+   - Ejecuta un entorno de prueba local (o simulación de compilación) para verificar que el código compila sin errores, que las rutas responden correctamente y que no hay conflictos de tipos ni de base de datos.
+
+2. VERIFICACIÓN DE INTEGRIDAD
+   - Comprueba expresamente que la sobreventa esté permitida (permitiendo registrar ventas aunque el stock sea menor o igual a cero), que las alertas aparezcan en el panel de inicio de sesión del administrador y que el sistema mantenga su estabilidad.
+
+3. DESPLIEGUE A PRODUCCIÓN (VERCEL)
+   - Una vez superada la simulación local y con la absoluta seguridad de que nada se rompe, procede a subir los cambios al repositorio y desplegarlos en la plataforma web (Vercel).
+
+4. INFORME DE CONFIRMACIÓN
+   - Devuélveme un reporte claro confirmando que la simulación fue exitosa, que las pruebas pasaron sin errores y que los cambios ya se encuentran subidos y funcionando en la página web.
