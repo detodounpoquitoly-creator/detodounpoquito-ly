@@ -32,6 +32,8 @@ type Props = {
   // Con callbacks (modal) no navega: avisa al terminar o cancelar.
   onListo?: (idProducto: number) => void;
   onCancelar?: () => void;
+  // Porcentajes de margen: solo administrador. Sin la prop, no se muestran (privacidad comercial).
+  verMargenes?: boolean;
 };
 
 type ProductoCreado = { id_producto: number; nombre: string; costo_unitario: number; cantidad_fraccion: number; tipo_fraccion: string };
@@ -145,7 +147,7 @@ function FilaFraccion({ frac, idProductoPadre, sug, onGuardar, onEliminar }: {
 }
 
 // ─── Formulario ───────────────────────────────────────────────────────────────
-export default function ProductoForm({ vista = "stock", idItem, nombreInicial = "", marcaInicial = "", costoInicial, puede = () => true, onListo, onCancelar }: Props) {
+export default function ProductoForm({ vista = "stock", idItem, nombreInicial = "", marcaInicial = "", costoInicial, puede = () => true, onListo, onCancelar, verMargenes = false }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const gestion = vista === "gestion";
@@ -194,6 +196,16 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
     });
   }
   const margenCategoria = d.categoria ? margenSugerido(margenes, { categoria: d.categoria, es_fraccion: false, tipo_fraccion: null }) : null;
+  // Presentaciones x1, x3, x5 del producto principal: costo por unidad = costo ÷ contenido, y precio con el margen de
+  // fracción de la categoría. Se recalculan en cada tecla (costo, contenido, categoría, nombre).
+  const presentaciones = [1, 3, 5].map((n) => {
+    const pres = Number(d.presentacion) || 0;
+    const ok = pres > 0 && costo > 0;
+    const c = ok ? Math.round((costo / pres) * n * 100) / 100 : 0;
+    const m = d.categoria && ok ? margenSugerido(margenes, { categoria: d.categoria, es_fraccion: true, tipo_fraccion: d.tipoFraccion, cantidad_fraccion: n }) : null;
+    const pub = m != null ? calcPublico(costoConImpuestos(c, base), m) : 0;
+    return { n, nombre: `${d.nombre.trim() || "Producto"} — x${n} ${d.tipoFraccion}`, costo: c, pub, rev: pub ? calcReventa(pub, pctReventa(d.categoria)) : 0 };
+  });
 
   function salir(id?: number) {
     if (id != null && onListo) return onListo(id);
@@ -301,10 +313,14 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
               </select>
             </Campo>
             <div className="col-span-2 p-2 bg-panel rounded border border-line">
-              <p className="text-xs font-medium text-muted mb-2">Presentaciones sugeridas:</p>
-              <div className="flex gap-2">
-                {["x1", "x3", "x5"].map(s => (
-                  <span key={s} className="px-2 py-1 bg-hover rounded text-xs font-mono">{s} {d.tipoFraccion}</span>
+              <p className="text-xs font-medium text-muted mb-2">Presentaciones (se calculan con el costo y el contenido):</p>
+              <div className="space-y-1">
+                {presentaciones.map((p) => (
+                  <div key={p.n} className="grid grid-cols-[1fr_auto_auto] gap-3 text-xs">
+                    <span className="truncate font-medium">{p.nombre}</span>
+                    {verCostos && <span className="font-mono text-muted">costo {p.costo > 0 ? `$${p.costo.toLocaleString("es-AR")}` : "—"}</span>}
+                    {verPrecios && <span className="font-mono">{p.pub > 0 ? `$${p.pub.toLocaleString("es-AR")} · reventa $${p.rev.toLocaleString("es-AR")}` : "—"}</span>}
+                  </div>
                 ))}
               </div>
             </div>
@@ -338,18 +354,18 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 mt-4">
             <Campo titulo="Precio público">
               <input className={inputCls} type="number" min="0" step="0.01" value={d.precioPublico} onChange={(e) => set("precioPublico", e.target.value)} placeholder="0.00" />
-              {verCostos && <span className="mt-1 block text-xs text-muted">Margen {margenTexto(Number(d.precioPublico), costo, base)}</span>}
+              {verCostos && verMargenes && <span className="mt-1 block text-xs text-muted">Margen {margenTexto(Number(d.precioPublico), costo, base)}</span>}
             </Campo>
             <Campo titulo="Precio reventa">
               <input className={inputCls} type="number" min="0" step="0.01" value={d.precioReventa} onChange={(e) => set("precioReventa", e.target.value)} placeholder="0.00" />
-              {verCostos && <span className="mt-1 block text-xs text-muted">Margen {margenTexto(Number(d.precioReventa), costo, base)}</span>}
+              {verCostos && verMargenes && <span className="mt-1 block text-xs text-muted">Margen {margenTexto(Number(d.precioReventa), costo, base)}</span>}
             </Campo>
           </div>
           {verCostos && (
             <p className="text-xs text-muted mt-2">
               {!d.categoria ? "Elegí la categoría para calcular el precio automáticamente."
                 : margenCategoria == null ? `No hay margen cargado para ${d.categoria}: cargá los precios a mano.`
-                : `Calculados automáticamente con el margen de ${d.categoria} (${margenCategoria}%) sobre el costo con impuestos y reventa al ${pctReventa(d.categoria)}% del público.`}
+                : `Calculados automáticamente según ${d.categoria}${verMargenes ? ` (margen ${margenCategoria}%)` : ""} sobre el costo con impuestos; reventa al ${pctReventa(d.categoria)}% del público.`}
             </p>
           )}
         </section>

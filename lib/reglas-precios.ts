@@ -37,7 +37,8 @@ export const costoSinImpuestos = (conImpuestos: number, p: Impuestos) =>
   Math.round(conImpuestos / (1 + ((p.tiene_iva ? IVA_PCT : 0) + Number(p.percepcion_pct ?? 0) + Number(p.retencion_pct ?? 0)) / 100) * 100) / 100;
 
 // Precio público = costo con impuestos × (1 + margen/100), redondeado hacia arriba a la centena.
-export const precioPublico = (costoBase: number, margen: number) => Math.ceil((costoBase * (1 + margen / 100)) / 100) * 100;
+// Se redondea a 6 decimales antes del ceil: sin eso, 3000 × 1,10 = 3300,0000000000005 (coma flotante) subía a 3400.
+export const precioPublico = (costoBase: number, margen: number) => Math.ceil(Math.round(costoBase * (1 + margen / 100) * 1e6) / 1e6 / 100) * 100;
 
 export const precioReventa = (publico: number, pct = PCT_REVENTA) => (publico > 0 ? Math.round((publico * pct) / 100) : 0);
 

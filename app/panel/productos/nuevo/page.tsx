@@ -33,6 +33,7 @@ export default async function NuevoProductoPage({
         nombreInicial={nombre ?? ""}
         marcaInicial={marca ?? ""}
         costoInicial={costoInicial}
+        verMargenes={rol === "administrador"}
       />
     </div>
   );

@@ -114,6 +114,8 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
 
   // Administrador: todo. Vendedor: solo los casilleros tildados en Usuarios y permisos.
   const can = (k: string) => !!acc && (acc.rol === "administrador" || acc.permisos.includes(k));
+  // Márgenes (porcentajes de ganancia): solo administrador, en la grilla y en el modal.
+  const esAdmin = acc?.rol === "administrador";
   // Con solo el permiso "stock" la vista es de consulta.
   const puedeEditar = ["productos.datos", "productos.imagen", "productos.stock", "productos.publicar", "productos.precios", "productos.costos"].some(can);
 
@@ -661,7 +663,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                       <CeldaEditable valor={p.costo_unitario} onGuardar={(v) => actualizarCostoRapido(p, "costo_unitario", Number(v))} />
                     </td>
                     <td className="p-2 text-center">
-                      <CeldaEditable valor={0} onGuardar={() => {}} /> {/* Descuento not currently in Form, would need update */}
+                      {/* El descuento del proveedor no se guarda como campo: ya está aplicado en el costo neto. */}
+                      <span className="text-muted" title="Ya aplicado en el costo neto">—</span>
                     </td>
                     <td className="p-2 text-center">
                       <CeldaEditable valor={p.percepcion_pct} onGuardar={(v) => actualizarCostoRapido(p, "percepcion_pct", Number(v))} />
@@ -706,7 +709,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-lg border border-line bg-panel p-4">
             <h2 className="text-lg font-semibold">Nuevo producto</h2>
-            <ProductoForm vista="gestion" puede={can}
+            <ProductoForm vista="gestion" puede={can} verMargenes={esAdmin}
               onCancelar={() => setNuevo(false)}
               onListo={() => { setNuevo(false); setMsg("Producto creado."); cargar(); }} />
           </div>
@@ -764,10 +767,10 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
               <label className="text-sm">Precio público{form.precio_referencia && <span className="ml-1 text-xs text-muted">(referencia de carga masiva: se quita al cargar el costo)</span>}<input disabled={!can("productos.precios")} type="number" step="any" className={input} value={form.precio_publico} onChange={precioManual} /></label>
               <label className="text-sm">Precio reventa<input readOnly={!aux.verReventa || !can("productos.precios")} type="number" step="any" className={input + (aux.verReventa ? "" : " opacity-70")} value={form.precio_reventa} onChange={num("precio_reventa")} /></label>
               <div className="flex flex-wrap gap-4 text-sm sm:col-span-2">
-                {can("productos.costos") && <label><input type="checkbox" checked={aux.verMargen} onChange={(e) => cambiaAux({ verMargen: e.target.checked })} /> Mostrar / editar margen</label>}
+                {esAdmin && can("productos.costos") && <label><input type="checkbox" checked={aux.verMargen} onChange={(e) => cambiaAux({ verMargen: e.target.checked })} /> Mostrar / editar margen</label>}
                 {can("productos.precios") && <label><input type="checkbox" checked={aux.verReventa} onChange={(e) => cambiaAux({ verReventa: e.target.checked })} /> Editar precio de reventa</label>}
               </div>
-              {aux.verMargen && can("productos.costos") && (
+              {aux.verMargen && esAdmin && can("productos.costos") && (
                 <label className="text-sm sm:col-span-2">Margen público % (sugerido según categoría)<input type="number" step="any" className={input} value={form.margen_publico} onChange={numCalc("margen_publico")} /></label>
               )}
               {aux.verReventa && (
