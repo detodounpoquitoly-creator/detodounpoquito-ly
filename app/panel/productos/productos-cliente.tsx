@@ -647,7 +647,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                 <td className="p-2">
                   <div className="flex items-center justify-center gap-2">
                     <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, -1)}>-</button>
-                    <span className={`w-12 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</button>
+                    <span className={`w-12 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
                     <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)}>+</button>
                   </div>
                 </td>

@@ -134,12 +134,12 @@ function FilaFraccion({ frac, idProductoPadre, sug, onGuardar, onEliminar }: {
         <Campo titulo="Costo"><input className={inputCls} type="number" min="0" step="0.01" value={f.costo} onChange={num("costo")} /></Campo>
         <Campo titulo="Precio público"><input className={inputCls} type="number" min="0" step="0.01" value={f.precioPublico} onChange={num("precioPublico")} /></Campo>
         <Campo titulo="Precio reventa"><input className={inputCls} type="number" min="0" step="0.01" value={f.precioReventa} onChange={num("precioReventa")} /></Campo>
-      </div}
-      {err && <p className="text-xs text-red-500">{err}</p>}
+      </div>
+      {err &&<p className="text-xs text-red-500">{err}</p>}
       <div className="flex gap-2">
         <button className="rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:bg-accent/90 disabled:opacity-40" onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : "Guardar fracción"}</button>
         <button className="rounded-md border border-line px-4 py-1.5 text-xs hover:bg-hover" onClick={() => onEliminar(frac.id)}>Quitar</button>
-      </div}
+      </div>
     </div>
   );
 }
@@ -246,7 +246,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
               onClick={() => setFracciones((p) => [...p, { id: Math.random().toString(36).slice(2), nombre: `${creado.nombre} — ${creado.tipo_fraccion}`, cantidad: "", costo: "", precioPublico: "", precioReventa: "", guardada: false }])}>
               + Agregar fracción
             </button>
-          </div}
+          </div>
           {fracciones.length === 0 && <p className="text-sm text-muted">Todavía no hay fracciones. Agregá la primera (1 {creado.tipo_fraccion}, 3, 5…).</p>}
           <div className="space-y-3">
             {fracciones.map((f) => (
@@ -254,7 +254,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
                 onGuardar={(id, datos) => setFracciones((p) => p.map((x) => (x.id === id ? { ...x, ...datos, guardada: true } : x)))}
                 onEliminar={(id) => setFracciones((p) => p.filter((x) => x.id !== id))} />
             ))}
-          </div}
+          </div>
         </section>
         <button className={btnPrimario} onClick={() => salir(creado.id_producto)}>
           {guardadas ? `Terminar (${guardadas} ${guardadas === 1 ? "fracción guardada" : "fracciones guardadas"})` : "Terminar sin fracciones"}
@@ -269,7 +269,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Datos del producto</h2>
           {!gestion && <span suppressHydrationWarning className="rounded bg-hover px-2 py-1 font-mono text-xs text-muted">Código: {d.codigo}</span>}
-        </div}
+        </div>
         <div className="grid grid-cols-1 gap-4">
           <Campo titulo="Nombre *" className="sm:col-span-2"><input className={inputCls} value={d.nombre} onChange={(e) => set("nombre", e.target.value)} placeholder="Nombre del producto" /></Campo>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -281,13 +281,13 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
             </Campo>
             <Campo titulo="Proveedor"><input className={inputCls} value={d.proveedor} onChange={(e) => set("proveedor", e.target.value)} placeholder="Distribuidora..." /></Campo>
             <Campo titulo="Sección"><input className={inputCls} value={d.seccion} onChange={(e) => set("seccion", e.target.value)} placeholder="Alimentos..." /></Campo>
-          </div}
+          </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Campo titulo="Marca"><input className={inputCls} value={d.marca} onChange={(e) => set("marca", e.target.value)} placeholder="Opcional" /></Campo>
             {gestion && <Campo titulo="Código interno *"><input suppressHydrationWarning className={inputCls + " font-mono"} value={d.codigo} onChange={(e) => set("codigo", e.target.value)} /></Campo>}
-          </div}
+          </div>
           <Campo titulo="Stock inicial"><input className={inputCls} type="number" min="0" step="any" value={d.stockInicial} onChange={(e) => set("stockInicial", e.target.value)} /></Campo>
-        </div}
+        </div>
         <label className="flex cursor-pointer items-center gap-2 text-sm mt-4">
           <input type="checkbox" className="accent-accent" checked={d.fraccionado} onChange={(e) => set("fraccionado", e.target.checked)} />
           ¿Se vende fraccionado?
@@ -320,7 +320,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Campo titulo="Costo s/IVA *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costoNeto} onChange={(e) => cambiarCosto("costoNeto", e.target.value)} placeholder="0.00" /></Campo>
                 <Campo titulo="Costo c/IVA *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costoImp} onChange={(e) => cambiarCosto("costoImp", e.target.value)} placeholder="0.00" /></Campo>
-              </div}
+              </div>
               <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-4">
                 <label className="flex cursor-pointer items-center gap-2 pb-2 text-sm" title="Desmarcar solo si el producto no paga IVA">
                   <input type="checkbox" className="accent-accent" checked={d.tieneIva} onChange={(e) => cambiarCosto("tieneIva", e.target.checked)} /> Paga IVA {IVA_PCT}%
@@ -328,7 +328,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
                 <Campo titulo="Percepción %"><input className={inputCls} type="number" min="0" step="any" value={d.percepcion} onChange={(e) => cambiarCosto("percepcion", e.target.value)} /></Campo>
                 <Campo titulo="Retención %"><input className={inputCls} type="number" min="0" step="any" value={d.retencion} onChange={(e) => cambiarCosto("retencion", e.target.value)} /></Campo>
                 <Campo titulo="Descuento %"><input className={inputCls} type="number" min="0" max="100" step="any" value={d.descuento} onChange={(e) => cambiarCosto("descuento", e.target.value)} /></Campo>
-              </div}
+              </div>
               <p className="text-xs text-muted">
                 Cálculo bidireccional automático basado en IVA, percepción, retención y descuento.
                 {Number(d.descuento) > 0 && costo > 0 && <> Costo neto con descuento: <b>${costo.toLocaleString("es-AR")}</b>.</>}
@@ -364,7 +364,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
             </Campo>
           )}
           <Campo titulo="Descripción" className="sm:col-span-2"><textarea className={inputCls} rows={2} value={d.descripcion} onChange={(e) => set("descripcion", e.target.value)} placeholder="Opcional, se muestra en la tienda" /></Campo>
-        </div}
+        </div>
         <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[auto_1fr] mt-4">
           {puede("productos.publicar") && (
             <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap pb-2 text-sm">
@@ -372,7 +372,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
             </label>
           )}
           {puede("productos.imagen") && <Campo titulo="URL de imagen"><input className={inputCls} value={d.imagen} onChange={(e) => set("imagen", e.target.value)} placeholder="https://…" /></Campo>}
-        </div}
+        </div>
       </section>
 
       {error && <p className="text-sm text-red-500">{error}</p>}
@@ -381,7 +381,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
         <button className={btnPrimario} onClick={guardar} disabled={guardando}>
           {guardando ? "Guardando…" : "Guardar producto"}
         </button>
-      </div}
+      </div>
     </div>
   );
 }
