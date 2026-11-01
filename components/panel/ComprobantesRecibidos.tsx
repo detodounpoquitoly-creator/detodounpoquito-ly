@@ -137,7 +137,7 @@ export default function ComprobantesRecibidos({
 
       // Las notas de crédito restan deuda: se registran como CREDITO (mismo criterio que /api/admin/comprobantes/manual).
       const esNotaCredito = comprobante.tipo_comprobante.toUpperCase().startsWith("NOTA_CREDITO");
-      const { error: errMov } = await sb.from("movimientos_cuenta_proveedor").insert([
+      const { data: movInsertado, error: errMov } = await sb.from("movimientos_cuenta_proveedor").insert([
         {
           id_proveedor: comprobante.id_proveedor,
           tipo: esNotaCredito ? "CREDITO" : "DEBITO",
@@ -147,9 +147,20 @@ export default function ComprobantesRecibidos({
           usuario_responsable: usuario,
           fecha_operacion: comprobante.fecha_comprobante,
         },
-      ]);
+      ]).select("id_movimiento_cc");
 
       if (errMov && !errMov.message.includes("duplicate")) throw errMov;
+
+      // Marca "impactado" en el archivo de Drive: el comprobante ya está asentado en cuenta corriente.
+      const { error: errArch } = await sb
+        .from("archivos_procesados")
+        .update({
+          estado: "impactado",
+          ...(movInsertado?.[0]?.id_movimiento_cc != null ? { id_movimiento_cc: movInsertado[0].id_movimiento_cc } : {}),
+        })
+        .eq("id_comprobante", comprobante.id_comprobante);
+
+      if (errArch) throw errArch;
 
       setMsg(`✅ Comprobante procesado. Movimiento generado automáticamente.`);
       setExpandido(null);

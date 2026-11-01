@@ -438,5 +438,13 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (errs.length) { f.estado = "error"; f.detalle = `Precio actualizado, pero falló: ${errs.join("; ")}`; fallas++; }
     else { f.estado = "aplicado"; if (!conAlias.has(id)) f.detalle += " · sin historial por proveedor (el producto no tiene alias con este proveedor)"; }
   }
-  return fin(fallas ? "aplicado_con_errores" : "aplicado", filas);
+  // Trazabilidad: una fila por importación aplicada (tabla listas_importadas).
+  const estadoFinal = fallas ? "aplicado_con_errores" : "aplicado";
+  const resumenLista: Record<string, number> = {};
+  for (const f of filas) resumenLista[f.estado] = (resumenLista[f.estado] ?? 0) + 1;
+  const traza = await sb.from("listas_importadas").insert({
+    id_proveedor: e.id_proveedor, nombre_lista: nombre.slice(0, 200), fecha_lista: e.fecha_lista,
+    usuario_responsable: usuario, filas_totales: filas.length, resumen: resumenLista, estado_final: estadoFinal,
+  });
+  return fin(estadoFinal, filas, traza.error ? ["listas_importadas (la lista se aplicó, falta la trazabilidad): " + traza.error.message] : []);
 }

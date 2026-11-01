@@ -228,7 +228,9 @@ Deno.serve(async (req) => {
     await db.from("comprobantes_compra").update({ estado: "REVISAR" }).eq("id_comprobante", comp.id_comprobante);
   }
 
-  await registrarArchivo({ ...base, estado: "procesado", id_proveedor: idProv, id_comprobante: comp.id_comprobante, confianza });
+  // "procesado" = pasó los filtros y está listo para aprobar. Sin cuadre o con ítems sin producto, queda en revisión.
+  const listo = cuadra && items.every((i: any) => i.id_producto);
+  await registrarArchivo({ ...base, estado: listo ? "procesado" : "revision", id_proveedor: idProv, id_comprobante: comp.id_comprobante, confianza });
   return json({
     estado: "procesado",
     id_comprobante: comp.id_comprobante,

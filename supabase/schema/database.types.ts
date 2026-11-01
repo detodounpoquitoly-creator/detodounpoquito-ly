@@ -917,6 +917,50 @@ export type Database = {
           },
         ]
       }
+      listas_importadas: {
+        Row: {
+          estado_final: string
+          fecha_lista: string
+          fecha_registro: string
+          filas_totales: number
+          id_lista_importada: number
+          id_proveedor: number
+          nombre_lista: string
+          resumen: Json
+          usuario_responsable: string
+        }
+        Insert: {
+          estado_final: string
+          fecha_lista: string
+          fecha_registro?: string
+          filas_totales?: number
+          id_lista_importada?: never
+          id_proveedor: number
+          nombre_lista: string
+          resumen?: Json
+          usuario_responsable: string
+        }
+        Update: {
+          estado_final?: string
+          fecha_lista?: string
+          fecha_registro?: string
+          filas_totales?: number
+          id_lista_importada?: never
+          id_proveedor?: number
+          nombre_lista?: string
+          resumen?: Json
+          usuario_responsable?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "listas_importadas_id_proveedor_fkey"
+            columns: ["id_proveedor"]
+            isOneToOne: false
+            referencedRelation: "proveedores"
+            referencedColumns: ["id_proveedor"]
+          },
+        ]
+      }
       margenes_categoria: {
         Row: {
           categoria: string
