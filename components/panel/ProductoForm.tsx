@@ -99,7 +99,6 @@ function FilaFraccion({ frac, idProductoPadre, sug, onGuardar, onEliminar }: {
     );
   }
 
-  // Costo = costo del padre por unidad × cantidad; precio con el margen x1/x3/x5 (o el del tipo).
   function cambiarCantidad(v: string) {
     const n = Number(v);
     const nombre = `${frac.nombre.split(" — ")[0]} — ${v || "?"} ${sug.tipoFraccion}`;
@@ -135,12 +134,12 @@ function FilaFraccion({ frac, idProductoPadre, sug, onGuardar, onEliminar }: {
         <Campo titulo="Costo"><input className={inputCls} type="number" min="0" step="0.01" value={f.costo} onChange={num("costo")} /></Campo>
         <Campo titulo="Precio público"><input className={inputCls} type="number" min="0" step="0.01" value={f.precioPublico} onChange={num("precioPublico")} /></Campo>
         <Campo titulo="Precio reventa"><input className={inputCls} type="number" min="0" step="0.01" value={f.precioReventa} onChange={num("precioReventa")} /></Campo>
-      </div>
+      </div}
       {err && <p className="text-xs text-red-500">{err}</p>}
       <div className="flex gap-2">
         <button className="rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:bg-accent/90 disabled:opacity-40" onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : "Guardar fracción"}</button>
         <button className="rounded-md border border-line px-4 py-1.5 text-xs hover:bg-hover" onClick={() => onEliminar(frac.id)}>Quitar</button>
-      </div>
+      </div}
     </div>
   );
 }
@@ -153,7 +152,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const verCostos = puede("productos.costos"), verPrecios = puede("productos.precios") || verCostos;
 
   const [d, setD] = useState(() => ({
-    codigo: generarCodigo(), nombre: nombreInicial, marca: marcaInicial, categoria: "", descripcion: "", imagen: "",
+    codigo: generarCodigo(), nombre: nombreInicial, marca: marcaInicial, categoria: "", proveedor: "", seccion: "", descripcion: "", imagen: "",
     fraccionado: false, tipoFraccion: TIPO_FRACCION[1] as string, presentacion: "",
     stockInicial: "0", stockMinimo: "0", estado: "ACTIVO", visibleWeb: false,
     costoNeto: costoInicial ? String(costoInicial) : "",
@@ -171,7 +170,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
       .then((r) => {
         const m = (r.data ?? []).map((x) => ({ ...x, margen: Number(x.margen) }));
         setMargenes(m);
-        setD((x) => (x.precioPublico ? x : conPrecios(x, m))); // costo inicial (desde el mapeo): precio sugerido
+        setD((x) => (x.precioPublico ? x : conPrecios(x, m)));
       });
   }, [verCostos]);
 
@@ -180,8 +179,6 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const [creado, setCreado] = useState<ProductoCreado | null>(null);
   const [fracciones, setFracciones] = useState<Fraccion[]>([]);
 
-  // Costo neto ↔ costo con impuestos: el que se edita calcula el otro. IVA, percepción, retención y descuento
-  // recalculan el costo con impuestos desde el neto. Cada cambio (y la categoría) recalcula público y reventa.
   type CampoCosto = "costoNeto" | "costoImp" | "descuento" | "percepcion" | "retencion" | "tieneIva" | "categoria";
   function cambiarCosto<K extends CampoCosto>(campo: K, valor: (typeof d)[K]) {
     setD((x) => {
@@ -233,7 +230,6 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
     else salir(json.id_producto);
   }
 
-  // ── Paso 2: fracciones de venta ──────────────────────────────────────────────
   if (creado) {
     const guardadas = fracciones.filter((f) => f.guardada).length;
     const sug: Sugerencia = { ...base, costoUnidad: creado.costo_unitario / (creado.cantidad_fraccion || 1), categoria: d.categoria, tipoFraccion: creado.tipo_fraccion, margenes };
@@ -250,7 +246,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
               onClick={() => setFracciones((p) => [...p, { id: Math.random().toString(36).slice(2), nombre: `${creado.nombre} — ${creado.tipo_fraccion}`, cantidad: "", costo: "", precioPublico: "", precioReventa: "", guardada: false }])}>
               + Agregar fracción
             </button>
-          </div>
+          </div}
           {fracciones.length === 0 && <p className="text-sm text-muted">Todavía no hay fracciones. Agregá la primera (1 {creado.tipo_fraccion}, 3, 5…).</p>}
           <div className="space-y-3">
             {fracciones.map((f) => (
@@ -258,7 +254,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
                 onGuardar={(id, datos) => setFracciones((p) => p.map((x) => (x.id === id ? { ...x, ...datos, guardada: true } : x)))}
                 onEliminar={(id) => setFracciones((p) => p.filter((x) => x.id !== id))} />
             ))}
-          </div>
+          </div}
         </section>
         <button className={btnPrimario} onClick={() => salir(creado.id_producto)}>
           {guardadas ? `Terminar (${guardadas} ${guardadas === 1 ? "fracción guardada" : "fracciones guardadas"})` : "Terminar sin fracciones"}
@@ -267,67 +263,79 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
     );
   }
 
-  // ── Paso 1: producto ─────────────────────────────────────────────────────────
   return (
     <div className="max-w-2xl space-y-6">
       <section className={tarjeta}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Datos del producto</h2>
           {!gestion && <span suppressHydrationWarning className="rounded bg-hover px-2 py-1 font-mono text-xs text-muted">Código: {d.codigo}</span>}
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        </div}
+        <div className="grid grid-cols-1 gap-4">
           <Campo titulo="Nombre *" className="sm:col-span-2"><input className={inputCls} value={d.nombre} onChange={(e) => set("nombre", e.target.value)} placeholder="Nombre del producto" /></Campo>
-          <Campo titulo="Categoría *">
-            <select className={inputCls} value={d.categoria} onChange={(e) => cambiarCosto("categoria", e.target.value)} required>
-              <option value="" disabled>Elegí la categoría…</option>
-              {CATEGORIAS.map((c) => <option key={c}>{c}</option>)}
-            </select>
-          </Campo>
-          <Campo titulo="Marca"><input className={inputCls} value={d.marca} onChange={(e) => set("marca", e.target.value)} placeholder="Opcional" /></Campo>
-          {gestion && <Campo titulo="Código interno *"><input suppressHydrationWarning className={inputCls + " font-mono"} value={d.codigo} onChange={(e) => set("codigo", e.target.value)} /></Campo>}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Campo titulo="Categoría *">
+              <select className={inputCls} value={d.categoria} onChange={(e) => cambiarCosto("categoria", e.target.value)} required>
+                <option value="" disabled>Elegí la categoría…</option>
+                {CATEGORIAS.map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </Campo>
+            <Campo titulo="Proveedor"><input className={inputCls} value={d.proveedor} onChange={(e) => set("proveedor", e.target.value)} placeholder="Distribuidora..." /></Campo>
+            <Campo titulo="Sección"><input className={inputCls} value={d.seccion} onChange={(e) => set("seccion", e.target.value)} placeholder="Alimentos..." /></Campo>
+          </div}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Campo titulo="Marca"><input className={inputCls} value={d.marca} onChange={(e) => set("marca", e.target.value)} placeholder="Opcional" /></Campo>
+            {gestion && <Campo titulo="Código interno *"><input suppressHydrationWarning className={inputCls + " font-mono"} value={d.codigo} onChange={(e) => set("codigo", e.target.value)} /></Campo>}
+          </div}
           <Campo titulo="Stock inicial"><input className={inputCls} type="number" min="0" step="any" value={d.stockInicial} onChange={(e) => set("stockInicial", e.target.value)} /></Campo>
-        </div>
-        <label className="flex cursor-pointer items-center gap-2 text-sm">
+        </div}
+        <label className="flex cursor-pointer items-center gap-2 text-sm mt-4">
           <input type="checkbox" className="accent-accent" checked={d.fraccionado} onChange={(e) => set("fraccionado", e.target.checked)} />
-          Se vende fraccionado (por kg, litro o unidad)
+          ¿Se vende fraccionado?
         </label>
         {d.fraccionado && (
-          <div className="grid grid-cols-2 gap-4 rounded-lg border border-accent/30 bg-accent/5 p-3">
-            <Campo titulo="Contenido de la bolsa / bidón *"><input className={inputCls} type="number" min="0.01" step="0.01" value={d.presentacion} onChange={(e) => set("presentacion", e.target.value)} placeholder="ej: 15, 20, 22" /></Campo>
+          <div className="grid grid-cols-2 gap-4 rounded-lg border border-accent/30 bg-accent/5 p-3 mt-2">
+            <Campo titulo="Contenido de la bolsa / bidón *"><input className={inputCls} type="number" min="0.01" step="0.01" value={d.presentacion} onChange={(e) => set("presentacion", e.target.value)} placeholder="ej: 15" /></Campo>
             <Campo titulo="Unidad">
               <select className={inputCls} value={d.tipoFraccion} onChange={(e) => set("tipoFraccion", e.target.value)}>
                 {TIPO_FRACCION.map((t) => <option key={t}>{t}</option>)}
               </select>
             </Campo>
-            <p className="col-span-2 text-xs text-muted">Al guardar vas a poder agregar las fracciones de venta (1, 3, 5 {d.tipoFraccion}…).</p>
+            <div className="col-span-2 p-2 bg-panel rounded border border-line">
+              <p className="text-xs font-medium text-muted mb-2">Presentaciones sugeridas:</p>
+              <div className="flex gap-2">
+                {["x1", "x3", "x5"].map(s => (
+                  <span key={s} className="px-2 py-1 bg-hover rounded text-xs font-mono">{s} {d.tipoFraccion}</span>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </section>
 
       {verPrecios && (
         <section className={tarjeta}>
-          <h2 className="text-sm font-semibold">Costos y precios</h2>
+          <h2 className="text-sm font-semibold">Costos e Impuestos</h2>
           {verCostos && (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Campo titulo="Costo neto (sin IVA) *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costoNeto} onChange={(e) => cambiarCosto("costoNeto", e.target.value)} placeholder="0.00" /></Campo>
-                <Campo titulo="Costo con impuestos *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costoImp} onChange={(e) => cambiarCosto("costoImp", e.target.value)} placeholder="0.00" /></Campo>
-              </div>
+                <Campo titulo="Costo s/IVA *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costoNeto} onChange={(e) => cambiarCosto("costoNeto", e.target.value)} placeholder="0.00" /></Campo>
+                <Campo titulo="Costo c/IVA *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costoImp} onChange={(e) => cambiarCosto("costoImp", e.target.value)} placeholder="0.00" /></Campo>
+              </div}
               <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-4">
-                <label className="flex cursor-pointer items-center gap-2 pb-2 text-sm" title="Desmarcar solo si el producto no paga IVA (exento o factura sin IVA discriminado)">
+                <label className="flex cursor-pointer items-center gap-2 pb-2 text-sm" title="Desmarcar solo si el producto no paga IVA">
                   <input type="checkbox" className="accent-accent" checked={d.tieneIva} onChange={(e) => cambiarCosto("tieneIva", e.target.checked)} /> Paga IVA {IVA_PCT}%
                 </label>
                 <Campo titulo="Percepción %"><input className={inputCls} type="number" min="0" step="any" value={d.percepcion} onChange={(e) => cambiarCosto("percepcion", e.target.value)} /></Campo>
                 <Campo titulo="Retención %"><input className={inputCls} type="number" min="0" step="any" value={d.retencion} onChange={(e) => cambiarCosto("retencion", e.target.value)} /></Campo>
                 <Campo titulo="Descuento %"><input className={inputCls} type="number" min="0" max="100" step="any" value={d.descuento} onChange={(e) => cambiarCosto("descuento", e.target.value)} /></Campo>
-              </div>
+              </div}
               <p className="text-xs text-muted">
-                Completá el costo neto o el costo con impuestos: el otro se calcula solo (IVA + percepción + retención, con el descuento del proveedor aplicado).
+                Cálculo bidireccional automático basado en IVA, percepción, retención y descuento.
                 {Number(d.descuento) > 0 && costo > 0 && <> Costo neto con descuento: <b>${costo.toLocaleString("es-AR")}</b>.</>}
               </p>
             </>
           )}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 mt-4">
             <Campo titulo="Precio público">
               <input className={inputCls} type="number" min="0" step="0.01" value={d.precioPublico} onChange={(e) => set("precioPublico", e.target.value)} placeholder="0.00" />
               {verCostos && <span className="mt-1 block text-xs text-muted">Margen {margenTexto(Number(d.precioPublico), costo, base)}</span>}
@@ -338,44 +346,42 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
             </Campo>
           </div>
           {verCostos && (
-            <p className="text-xs text-muted">
+            <p className="text-xs text-muted mt-2">
               {!d.categoria ? "Elegí la categoría para calcular el precio automáticamente."
                 : margenCategoria == null ? `No hay margen cargado para ${d.categoria}: cargá los precios a mano.`
-                : `Calculados automáticamente con el margen de ${d.categoria} (${margenCategoria}%) sobre el costo con impuestos y reventa al ${pctReventa(d.categoria)}% del público. Podés corregirlos a mano.`}
+                : `Calculados automáticamente con el margen de ${d.categoria} (${margenCategoria}%) sobre el costo con impuestos y reventa al ${pctReventa(d.categoria)}% del público.`}
             </p>
           )}
         </section>
       )}
 
       <section className={tarjeta}>
-        <Plegable titulo={gestion ? "Publicación y detalles" : "Más opciones: publicación, stock mínimo y descripción"} abierto={gestion}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {puede("productos.stock") && <Campo titulo="Stock mínimo"><input className={inputCls} type="number" min="0" step="any" value={d.stockMinimo} onChange={(e) => set("stockMinimo", e.target.value)} /></Campo>}
-            {puede("productos.publicar") && (
-              <Campo titulo="Estado">
-                <select className={inputCls} value={d.estado} onChange={(e) => set("estado", e.target.value)}><option>ACTIVO</option><option>INACTIVO</option></select>
-              </Campo>
-            )}
-            <Campo titulo="Descripción" className="sm:col-span-2"><textarea className={inputCls} rows={2} value={d.descripcion} onChange={(e) => set("descripcion", e.target.value)} placeholder="Opcional, se muestra en la tienda" /></Campo>
-          </div>
-          <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[auto_1fr]">
-            {puede("productos.publicar") && (
-              <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap pb-2 text-sm">
-                <input type="checkbox" className="accent-accent" checked={d.visibleWeb} onChange={(e) => set("visibleWeb", e.target.checked)} /> Visible en la tienda
-              </label>
-            )}
-            {puede("productos.imagen") && <Campo titulo="URL de imagen"><input className={inputCls} value={d.imagen} onChange={(e) => set("imagen", e.target.value)} placeholder="https://…" /></Campo>}
-          </div>
-        </Plegable>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {puede("productos.stock") && <Campo titulo="Stock mínimo"><input className={inputCls} type="number" min="0" step="any" value={d.stockMinimo} onChange={(e) => set("stockMinimo", e.target.value)} /></Campo>}
+          {puede("productos.publicar") && (
+            <Campo titulo="Estado">
+              <select className={inputCls} value={d.estado} onChange={(e) => set("estado", e.target.value)}><option>ACTIVO</option><option>INACTIVO</option></select>
+            </Campo>
+          )}
+          <Campo titulo="Descripción" className="sm:col-span-2"><textarea className={inputCls} rows={2} value={d.descripcion} onChange={(e) => set("descripcion", e.target.value)} placeholder="Opcional, se muestra en la tienda" /></Campo>
+        </div}
+        <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[auto_1fr] mt-4">
+          {puede("productos.publicar") && (
+            <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap pb-2 text-sm">
+              <input type="checkbox" className="accent-accent" checked={d.visibleWeb} onChange={(e) => set("visibleWeb", e.target.checked)} /> Visible en la tienda
+            </label>
+          )}
+          {puede("productos.imagen") && <Campo titulo="URL de imagen"><input className={inputCls} value={d.imagen} onChange={(e) => set("imagen", e.target.value)} placeholder="https://…" /></Campo>}
+        </div}
       </section>
 
       {error && <p className="text-sm text-red-500">{error}</p>}
       <div className="flex gap-3">
+        <button className={btnSecundario} onClick={() => salir()}>Cancelar</button>
         <button className={btnPrimario} onClick={guardar} disabled={guardando}>
-          {guardando ? "Guardando…" : d.fraccionado ? "Guardar y agregar fracciones" : idItem ? "Guardar y vincular ítem" : "Guardar producto"}
+          {guardando ? "Guardando…" : "Guardar producto"}
         </button>
-        <button className={btnSecundario} onClick={() => salir()} disabled={guardando}>Cancelar</button>
-      </div>
+      </div}
     </div>
   );
 }
