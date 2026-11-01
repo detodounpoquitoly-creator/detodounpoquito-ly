@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import {
   costoConDescuento, costoConImpuestos, costoSinImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa,
-  precioPublico as calcPublico, precioReventa as calcReventa, type MargenCategoria,
+  precioPublico as calcPublico, precioReventa as calcReventa, presentacionFraccion, type MargenCategoria,
 } from "@/lib/reglas-precios";
 
 export type VistaProducto = "stock" | "gestion";
@@ -160,6 +160,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
     costoNeto: costoInicial ? String(costoInicial) : "",
     costoImp: costoInicial ? String(costoConImpuestos(costoInicial, { tiene_iva: true })) : "", descuento: "0",
     tieneIva: true, percepcion: "0", retencion: "0", precioPublico: "", precioReventa: "",
+    presX: [] as number[], // presentaciones x1/x3/x5 tildadas: se crean como hijas al guardar
   }));
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((x) => ({ ...x, [k]: v }));
 
@@ -180,6 +181,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const [guardando, setGuardando] = useState(false);
   const [creado, setCreado] = useState<ProductoCreado | null>(null);
   const [fracciones, setFracciones] = useState<Fraccion[]>([]);
+  const [avisoFracc, setAvisoFracc] = useState("");
 
   type CampoCosto = "costoNeto" | "costoImp" | "descuento" | "percepcion" | "retencion" | "tieneIva" | "categoria";
   function cambiarCosto<K extends CampoCosto>(campo: K, valor: (typeof d)[K]) {
@@ -198,14 +200,10 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const margenCategoria = d.categoria ? margenSugerido(margenes, { categoria: d.categoria, es_fraccion: false, tipo_fraccion: null }) : null;
   // Presentaciones x1, x3, x5 del producto principal: costo por unidad = costo ÷ contenido, y precio con el margen de
   // fracción de la categoría. Se recalculan en cada tecla (costo, contenido, categoría, nombre).
-  const presentaciones = [1, 3, 5].map((n) => {
-    const pres = Number(d.presentacion) || 0;
-    const ok = pres > 0 && costo > 0;
-    const c = ok ? Math.round((costo / pres) * n * 100) / 100 : 0;
-    const m = d.categoria && ok ? margenSugerido(margenes, { categoria: d.categoria, es_fraccion: true, tipo_fraccion: d.tipoFraccion, cantidad_fraccion: n }) : null;
-    const pub = m != null ? calcPublico(costoConImpuestos(c, base), m) : 0;
-    return { n, nombre: `${d.nombre.trim() || "Producto"} — x${n} ${d.tipoFraccion}`, costo: c, pub, rev: pub ? calcReventa(pub, pctReventa(d.categoria)) : 0 };
-  });
+  const presentaciones = [1, 3, 5].map((n) => ({
+    ...presentacionFraccion(margenes, { costoBolsa: costo, contenidoBolsa: Number(d.presentacion), n, categoria: d.categoria, tipo: d.tipoFraccion, impuestos: base }),
+    nombre: `${d.nombre.trim() || "Producto"} — x${n} ${d.tipoFraccion}`,
+  }));
 
   function salir(id?: number) {
     if (id != null && onListo) return onListo(id);
@@ -238,8 +236,23 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
     const json = await res.json().catch(() => ({}));
     setGuardando(false);
     if (!res.ok) return setError(json.error ?? "Error desconocido");
-    if (d.fraccionado) setCreado({ id_producto: json.id_producto, nombre: d.nombre.trim(), costo_unitario: costo, cantidad_fraccion: Number(d.presentacion), tipo_fraccion: d.tipoFraccion });
-    else salir(json.id_producto);
+    if (!d.fraccionado) return salir(json.id_producto);
+    // Presentaciones tildadas (x1/x3/x5): cada una se crea como producto hijo. Si una falla, las demás igual.
+    setGuardando(true);
+    const hijas: Fraccion[] = [], fallos: string[] = [];
+    for (const p of presentaciones.filter((x) => d.presX.includes(x.n))) {
+      const r = await fetch("/api/stock/nuevo", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fraccion: { nombre: p.nombre, cantidad: p.n, costo: p.costo, precioPublico: p.precio, precioReventa: p.reventa }, id_producto_padre: json.id_producto }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { fallos.push(`x${p.n}: ${j.error ?? r.status}`); continue; }
+      hijas.push({ id: String(j.id_producto), nombre: p.nombre, cantidad: String(p.n), costo: String(p.costo), precioPublico: String(p.precio), precioReventa: String(p.reventa), guardada: true, id_producto: j.id_producto });
+    }
+    setGuardando(false);
+    setFracciones(hijas);
+    setAvisoFracc(fallos.length ? `No se guardaron: ${fallos.join("; ")}. Podés agregarlas abajo.` : "");
+    setCreado({ id_producto: json.id_producto, nombre: d.nombre.trim(), costo_unitario: costo, cantidad_fraccion: Number(d.presentacion), tipo_fraccion: d.tipoFraccion });
   }
 
   if (creado) {
@@ -259,6 +272,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
               + Agregar fracción
             </button>
           </div>
+          {avisoFracc && <p className="text-xs text-red-500">{avisoFracc}</p>}
           {fracciones.length === 0 && <p className="text-sm text-muted">Todavía no hay fracciones. Agregá la primera (1 {creado.tipo_fraccion}, 3, 5…).</p>}
           <div className="space-y-3">
             {fracciones.map((f) => (
@@ -313,14 +327,18 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
               </select>
             </Campo>
             <div className="col-span-2 p-2 bg-panel rounded border border-line">
-              <p className="text-xs font-medium text-muted mb-2">Presentaciones (se calculan con el costo y el contenido):</p>
+              <p className="text-xs font-medium text-muted mb-2">Presentaciones: tildá las que quieras y se crean como productos al guardar.</p>
               <div className="space-y-1">
                 {presentaciones.map((p) => (
-                  <div key={p.n} className="grid grid-cols-[1fr_auto_auto] gap-3 text-xs">
+                  <label key={p.n} className="grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-3 text-xs">
+                    <input type="checkbox" className="accent-accent" checked={d.presX.includes(p.n)}
+                      onChange={(e) => set("presX", e.target.checked ? [...d.presX, p.n] : d.presX.filter((x) => x !== p.n))} />
                     <span className="truncate font-medium">{p.nombre}</span>
-                    {verCostos && <span className="font-mono text-muted">costo {p.costo > 0 ? `$${p.costo.toLocaleString("es-AR")}` : "—"}</span>}
-                    {verPrecios && <span className="font-mono">{p.pub > 0 ? `$${p.pub.toLocaleString("es-AR")} · reventa $${p.rev.toLocaleString("es-AR")}` : "—"}</span>}
-                  </div>
+                    <span className="font-mono text-muted">
+                      {verCostos && `costo ${p.costo > 0 ? `$${p.costo.toLocaleString("es-AR")}` : "—"}`}
+                      {verPrecios && ` · ${p.precio > 0 ? `$${p.precio.toLocaleString("es-AR")} · reventa $${p.reventa.toLocaleString("es-AR")}` : "sin precio"}`}
+                    </span>
+                  </label>
                 ))}
               </div>
             </div>

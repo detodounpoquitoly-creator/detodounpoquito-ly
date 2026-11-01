@@ -82,3 +82,15 @@ export const esDiferenciaIVA = (a: number, b: number) => {
 };
 export const difiereDeLista = (costo: number, lista: number | null | undefined) =>
   lista != null && lista > 0 && costo > 0 && Math.abs(costo - lista) / lista >= TOLERANCIA_LISTA && !esDiferenciaIVA(costo, lista);
+
+// Presentación x<n> de una fracción: costo = costo de la bolsa ÷ contenido × n; precio con el margen de fracción
+// de la categoría (fila x<n>, o la de su tipo). Sin contenido, costo o margen cargado, devuelve 0.
+export function presentacionFraccion(margenes: MargenCategoria[], p: {
+  costoBolsa: number; contenidoBolsa: number | null | undefined; n: number; categoria: string; tipo: string | null; impuestos: Impuestos;
+}) {
+  const ok = Number(p.contenidoBolsa) > 0 && p.costoBolsa > 0 && p.n > 0;
+  const costo = ok ? Math.round((p.costoBolsa / Number(p.contenidoBolsa)) * p.n * 100) / 100 : 0;
+  const m = ok && p.categoria ? margenSugerido(margenes, { categoria: p.categoria, es_fraccion: true, tipo_fraccion: p.tipo, cantidad_fraccion: p.n }) : null;
+  const precio = m != null ? precioPublico(costoConImpuestos(costo, p.impuestos), m) : 0;
+  return { n: p.n, costo, precio, reventa: precio > 0 ? precioReventa(precio, pctReventa(p.categoria)) : 0 };
+}

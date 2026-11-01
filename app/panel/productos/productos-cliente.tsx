@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
-import { costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, PCT_REVENTA } from "@/lib/reglas-precios";
+import { costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
 import { traerTodo } from "@/lib/supabase/todo";
 
@@ -381,9 +381,25 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       const r2 = await sb.rpc("fijar_precios", { p_id_producto: id, p_publico: f.precio_publico, p_reventa: f.precio_reventa });
       if (r2.error) return setMsg(r2.error.message);
     }
+    // Presentaciones x1/x3/x5 tildadas y todavía no existentes: cada una se crea como producto hijo (API modo fracción).
+    const hijas: string[] = [];
+    if (f.cantidad_fraccion && f.cantidad_fraccion > 0 && !f.id_producto_padre && can("productos.datos")) {
+      const nuevas = [1, 3, 5].filter((n) => presSel.includes(n) && !items.some((i) => i.id_producto_padre === id && i.cantidad_fraccion === n));
+      for (const n of nuevas) {
+        const pr = presentacionFraccion(margenes, { costoBolsa: f.costo_unitario, contenidoBolsa: f.cantidad_fraccion, n, categoria: f.categoria, tipo: f.tipo_fraccion || null, impuestos: f });
+        const res = await fetch("/api/stock/nuevo", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fraccion: { nombre: `${f.nombre.trim()} — x${n} ${f.tipo_fraccion}`, cantidad: n, costo: pr.costo, precioPublico: pr.precio, precioReventa: pr.reventa }, id_producto_padre: id }),
+        });
+        if (!res.ok) hijas.push(`x${n}: ${(await res.json().catch(() => ({}))).error ?? res.status}`);
+      }
+    }
+    setPresSel([]);
     // "Guardar y siguiente": pasa al producto que sigue en la lista filtrada, para corregir de corrido.
     const prox = siguiente ? filtrados[filtrados.findIndex((x) => x.id_producto === id) + 1] : undefined;
-    setAux(AUX0); setForm(prox ?? null); setMsg(prox ? "Guardado. Siguiente producto." : "Guardado."); cargar();
+    setAux(AUX0); setForm(prox ?? null);
+    setMsg(hijas.length ? `Guardado. No se crearon: ${hijas.join("; ")}` : prox ? "Guardado. Siguiente producto." : "Guardado.");
+    cargar();
   }
 
   // Borra físicamente un duplicado; conserva el gemelo con más stock (o el más antiguo). La API lo bloquea si tiene
@@ -503,6 +519,9 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
   const calc = precioPublico;
   const AUX0 = { conDesc: false, lista: 0, desc: 0, pct: PCT_REVENTA, verMargen: false, verReventa: false };
   const [aux, setAux] = useState(AUX0);
+  // Presentaciones x1/x3/x5 tildadas en el modal (se crean como hijas al guardar); se limpian al cambiar de producto.
+  const [presSel, setPresSel] = useState<number[]>([]);
+  useEffect(() => { setPresSel([]); }, [form?.id_producto]);
   const abierto = form !== null;
   // Reventa: 87% del público en ARTÍCULOS y 93% en el resto (como la planilla Prod).
   useEffect(() => { setAux(abierto ? { ...AUX0, pct: pctReventa(form?.categoria) } : AUX0); }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -762,6 +781,28 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                 <input disabled={!can("productos.datos")} className={input} placeholder="kg, litro, 250 cc…" value={form.tipo_fraccion} onChange={(e) => set("tipo_fraccion", e.target.value)} />
               </div>
               <label className="text-sm">Cantidad<input disabled={!can("productos.datos")} type="number" step="any" className={input} placeholder="ej: 15 (bolsa de 15 kg)" value={form.cantidad_fraccion ?? ""} onChange={(e) => set("cantidad_fraccion", e.target.value === "" ? null : Number(e.target.value))} /></label>
+              {(form.cantidad_fraccion ?? 0) > 0 && !form.id_producto_padre && (
+                <div className="sm:col-span-2 rounded-md border border-line p-2 text-sm">
+                  <p className="mb-2 text-xs text-muted">Presentaciones: tildá las que quieras y se crean como productos al guardar.</p>
+                  <div className="space-y-1">
+                    {[1, 3, 5].map((n) => {
+                      const existe = items.find((i) => i.id_producto_padre === form.id_producto && i.cantidad_fraccion === n);
+                      const pr = presentacionFraccion(margenes, { costoBolsa: form.costo_unitario, contenidoBolsa: form.cantidad_fraccion ?? 0, n, categoria: form.categoria, tipo: form.tipo_fraccion || null, impuestos: form });
+                      return (
+                        <label key={n} className="grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-3 text-xs">
+                          <input type="checkbox" className="accent-accent" disabled={!!existe || !can("productos.datos")}
+                            checked={!!existe || presSel.includes(n)}
+                            onChange={(e) => setPresSel((s) => (e.target.checked ? [...s, n] : s.filter((x) => x !== n)))} />
+                          <span className="truncate font-medium">{existe ? `✓ ${existe.nombre}` : `${form.nombre.trim() || "Producto"} — x${n} ${form.tipo_fraccion}`}</span>
+                          <span className="font-mono text-muted">
+                            {existe ? "guardada" : `${can("productos.costos") ? `costo ${pr.costo > 0 ? "$" + pr.costo.toLocaleString("es-AR") : "—"}` : ""}${can("productos.precios") ? ` · ${pr.precio > 0 ? "$" + pr.precio.toLocaleString("es-AR") : "sin precio"}` : ""}`}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <label className="text-sm">URL de imagen<input disabled={!can("productos.imagen")} className={input} value={form.imagen_url} onChange={(e) => set("imagen_url", e.target.value)} /></label>
               <label className="text-sm sm:col-span-2"><input type="checkbox" disabled={!can("productos.publicar")} checked={form.visible_web} onChange={(e) => set("visible_web", e.target.checked)} /> Visible en la web</label>
               <label className="text-sm">Precio público{form.precio_referencia && <span className="ml-1 text-xs text-muted">(referencia de carga masiva: se quita al cargar el costo)</span>}<input disabled={!can("productos.precios")} type="number" step="any" className={input} value={form.precio_publico} onChange={precioManual} /></label>
