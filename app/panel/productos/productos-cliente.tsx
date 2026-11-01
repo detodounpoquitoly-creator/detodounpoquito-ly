@@ -486,36 +486,6 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     setItems((xs) => xs.map((x) => (x.id_producto === p.id_producto ? { ...x, stock_actual: nuevoStock } : x)));
   }
 
-  async function actualizarCostoRapido(p: Form, campo: string, valor: any) {
-    if (!can("productos.costos")) return;
-    const id = p.id_producto!;
-    let updatesProd: any = { ...sello() };
-    let updatesPrec: any = { ...sello() };
-    
-    if (campo === "costo_unitario") updatesPrec.costo_unitario = valor;
-    else if (campo === "tiene_iva") updatesProd.tiene_iva = valor;
-    else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
-    else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
-    else return;
-
-    try {
-      if (Object.keys(updatesProd).length > 1) await sb.from("productos").update(updatesProd).eq("id_producto", id);
-      if (Object.keys(updatesPrec).length > 1) await sb.from("precios").update(updatesPrec).eq("id_producto", id);
-      cargar();
-    } catch (e: any) {
-      setMsg(`Error actualizando ${p.nombre}: ${e.message}`);
-    }
-  }
-
-  async function cambiarStockRapido(p: Form, delta: number) {
-    if (!can("productos.stock")) return;
-    const nuevoStock = p.stock_actual + delta;
-    if (nuevoStock < 0) return setMsg(`El stock de ${p.nombre} no puede ser negativo.`);
-    const { error } = await sb.from("productos").update({ stock_actual: nuevoStock, ...sello() }).eq("id_producto", p.id_producto!);
-    if (error) return setMsg(error.message);
-    setItems((xs) => xs.map((x) => (x.id_producto === p.id_producto ? { ...x, stock_actual: nuevoStock } : x)));
-  }
-
   async function alternarEstado(p: Form) {
     if (!can("productos.publicar")) return setMsg("No tenés permiso para activar o desactivar.");
     // No se borra: el producto puede tener ventas/compras asociadas. Se desactiva.
