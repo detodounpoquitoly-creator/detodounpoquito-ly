@@ -2048,6 +2048,10 @@ export type Database = {
         Args: { p_cantidad: number; p_id_producto: number; p_nota?: string }
         Returns: number
       }
+      marcar_archivo_impactado: {
+        Args: { p_id_comprobante: number; p_id_movimiento_cc: number }
+        Returns: undefined
+      }
       marcar_envio_cobrado: {
         Args: { p_id_venta: number; p_medio: string }
         Returns: undefined

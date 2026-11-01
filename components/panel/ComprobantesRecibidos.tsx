@@ -152,13 +152,11 @@ export default function ComprobantesRecibidos({
       if (errMov && !errMov.message.includes("duplicate")) throw errMov;
 
       // Marca "impactado" en el archivo de Drive: el comprobante ya está asentado en cuenta corriente.
-      const { error: errArch } = await sb
-        .from("archivos_procesados")
-        .update({
-          estado: "impactado",
-          ...(movInsertado?.[0]?.id_movimiento_cc != null ? { id_movimiento_cc: movInsertado[0].id_movimiento_cc } : {}),
-        })
-        .eq("id_comprobante", comprobante.id_comprobante);
+      // Vía RPC SECURITY DEFINER: RLS de archivos_procesados solo deja escribir a administradores.
+      const { error: errArch } = await sb.rpc("marcar_archivo_impactado", {
+        p_id_comprobante: comprobante.id_comprobante,
+        p_id_movimiento_cc: movInsertado?.[0]?.id_movimiento_cc ?? null,
+      });
 
       if (errArch) throw errArch;
 
