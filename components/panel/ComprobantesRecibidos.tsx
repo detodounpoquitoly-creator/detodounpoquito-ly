@@ -135,10 +135,12 @@ export default function ComprobantesRecibidos({
 
       if (errUpd) throw errUpd;
 
+      // Las notas de crédito restan deuda: se registran como CREDITO (mismo criterio que /api/admin/comprobantes/manual).
+      const esNotaCredito = comprobante.tipo_comprobante.toUpperCase().startsWith("NOTA_CREDITO");
       const { error: errMov } = await sb.from("movimientos_cuenta_proveedor").insert([
         {
           id_proveedor: comprobante.id_proveedor,
-          tipo: "DEBITO",
+          tipo: esNotaCredito ? "CREDITO" : "DEBITO",
           concepto: `Comprobante ${comprobante.numero_comprobante}`,
           referencia_id: `COMP_${comprobante.id_comprobante}`,
           importe: comprobante.total_comprobante,

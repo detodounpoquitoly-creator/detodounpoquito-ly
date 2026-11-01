@@ -16,7 +16,7 @@ export default async function Page() {
       proveedor:id_proveedor(razon_social, cuit),
       items_compra(*)
     `)
-    .order('fecha', { ascending: false });
+    .order('fecha_comprobante', { ascending: false });
 
   return <ComprobantesAdmin initialData={comprobantes || []} />;
 }
