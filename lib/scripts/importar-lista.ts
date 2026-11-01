@@ -46,7 +46,7 @@ export type FilaLista = {
   descuento_pct: number;
   id_producto: number | null;
   producto: string | null;
-  vinculo: "alias" | "codigo_comprobante" | "manual" | null;
+  vinculo: "ean" | "alias" | "codigo_comprobante" | "manual" | null;
   sugerencias?: Sugerencia[];
   costo_anterior: number | null;
   costo_nuevo: number | null;
@@ -282,10 +282,12 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
 
   // Candidatos para sugerir: alias del proveedor (su descripción) y catálogo de productos activos (su nombre).
   const catalogo: { id_producto: number; nombre: string }[] = [];
+  const porEan = new Map<string, number>();
   for (let desde = 0; ; desde += 1000) {
-    const r = await sb.from("productos").select("id_producto, nombre").eq("estado", "ACTIVO").order("id_producto").range(desde, desde + 999);
+    const r = await sb.from("productos").select("id_producto, nombre, codigo_ean").eq("estado", "ACTIVO").order("id_producto").range(desde, desde + 999);
     if (r.error) return fin("invalido", [], [r.error.message]);
     catalogo.push(...r.data.map((p) => ({ id_producto: p.id_producto, nombre: p.nombre })));
+    for (const p of r.data) if (p.codigo_ean) porEan.set(String(p.codigo_ean).trim(), p.id_producto);
     if (r.data.length < 1000) break;
   }
   const pool = [...alias.data.map((a) => ({ id_producto: a.id_producto, nombre: a.descripcion_original })), ...catalogo];
@@ -307,6 +309,9 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (!descripcion) return { ...base, detalle: "Fila sin descripción" };
     if (precio === null || precio <= 0) return { ...base, detalle: "Precio vacío o no numérico" };
     if (desc < 0 || desc >= 100) return { ...base, detalle: "Descuento fuera de rango" };
+    // Prioridad 1: EAN exacto (código de barras único del producto).
+    const idEan = codigo ? porEan.get(codigo) : undefined;
+    if (idEan) return { ...base, id_producto: idEan, vinculo: "ean", estado: "aplicar" };
     const idAlias = porAlias.get(normDesc(descripcion));
     if (idAlias) return { ...base, id_producto: idAlias, vinculo: "alias", estado: "aplicar" };
     const cods = codigo ? porCodigo.get(codigo.toLowerCase()) : undefined;

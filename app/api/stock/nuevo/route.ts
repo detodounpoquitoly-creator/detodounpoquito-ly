@@ -14,7 +14,7 @@ import { costoConImpuestos, margenDe, type Impuestos } from "@/lib/reglas-precio
 // El margen se calcula acá, sobre el costo con IVA + percepción + retención (lib/reglas-precios.ts).
 type Sb = SupabaseClient<Database>;
 type ProductoIn = {
-  codigo_interno: string; nombre: string; marca?: string | null; categoria: string;
+  codigo_interno: string; nombre: string; marca?: string | null; categoria: string; codigo_ean?: string | null;
   tipo_fraccion?: string | null; cantidad_fraccion?: number | null;
   stock_minimo?: number; stock_actual?: number; estado?: string; visible_web?: boolean;
   tiene_iva: boolean; percepcion_pct?: number; retencion_pct?: number;
@@ -88,6 +88,7 @@ export async function POST(req: NextRequest) {
 
   const fila: Database["public"]["Tables"]["productos"]["Insert"] = {
     codigo_interno: p.codigo_interno.trim(), nombre: p.nombre.trim(), marca: p.marca || null, categoria: p.categoria,
+    codigo_ean: p.codigo_ean?.trim() || null,
     es_fraccion: false, tipo_fraccion: p.tipo_fraccion || null, cantidad_fraccion: p.cantidad_fraccion || null,
     tiene_iva: p.tiene_iva, descripcion: p.descripcion || null, stock_actual: stock, usuario_actualizacion: user.email,
   };

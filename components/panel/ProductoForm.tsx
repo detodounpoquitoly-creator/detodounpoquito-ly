@@ -154,7 +154,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const verCostos = puede("productos.costos"), verPrecios = puede("productos.precios") || verCostos;
 
   const [d, setD] = useState(() => ({
-    codigo: generarCodigo(), nombre: nombreInicial, marca: marcaInicial, categoria: "", proveedor: "", seccion: "", descripcion: "", imagen: "",
+    codigo: generarCodigo(), ean: "", nombre: nombreInicial, marca: marcaInicial, categoria: "", proveedor: "", seccion: "", descripcion: "", imagen: "",
     fraccionado: false, tipoFraccion: TIPO_FRACCION[1] as string, presentacion: "",
     stockInicial: "0", stockMinimo: "0", estado: "ACTIVO", visibleWeb: false,
     costoNeto: costoInicial ? String(costoInicial) : "",
@@ -223,7 +223,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         producto: {
-          codigo_interno: d.codigo.trim(), nombre: d.nombre.trim(), marca: d.marca.trim() || null, categoria: d.categoria,
+          codigo_interno: d.codigo.trim(), codigo_ean: d.ean.trim() || null, nombre: d.nombre.trim(), marca: d.marca.trim() || null, categoria: d.categoria,
           es_fraccion: false, tipo_fraccion: d.fraccionado ? d.tipoFraccion : null, cantidad_fraccion: d.fraccionado ? Number(d.presentacion) : null,
           stock_minimo: Number(d.stockMinimo) || 0, stock_actual: Number(d.stockInicial) || 0, estado: d.estado, visible_web: d.visibleWeb,
           tiene_iva: d.tieneIva, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct,
@@ -310,6 +310,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Campo titulo="Marca"><input className={inputCls} value={d.marca} onChange={(e) => set("marca", e.target.value)} placeholder="Opcional" /></Campo>
+            <Campo titulo="Código EAN"><input className={inputCls + " font-mono"} inputMode="numeric" value={d.ean} onChange={(e) => set("ean", e.target.value.replace(/s/g, ""))} placeholder="Opcional" /></Campo>
             {gestion && <Campo titulo="Código interno *"><input suppressHydrationWarning className={inputCls + " font-mono"} value={d.codigo} onChange={(e) => set("codigo", e.target.value)} /></Campo>}
           </div>
           <Campo titulo="Stock inicial"><input className={inputCls} type="number" min="0" step="any" value={d.stockInicial} onChange={(e) => set("stockInicial", e.target.value)} /></Campo>

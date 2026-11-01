@@ -197,18 +197,23 @@ Deno.serve(async (req) => {
 
   const { data: alias } = await db.from("alias_producto_proveedor").select("descripcion_original, id_producto").eq("id_proveedor", idProv);
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  // Matcheo por EAN: prioridad 1 (el EAN es único). Después alias de proveedor.
+  const { data: eans } = await db.from("productos").select("id_producto, codigo_ean").not("codigo_ean", "is", null);
+  const porEan = new Map((eans ?? []).map((p: any) => [String(p.codigo_ean).trim(), p.id_producto as number]));
   const items = (x.items ?? []).filter((i: any) => i?.descripcion).map((i: any) => {
+    const idEan = i.codigo ? porEan.get(String(i.codigo).trim()) : undefined;
     const a = alias?.find((al) => norm(al.descripcion_original) === norm(i.descripcion));
+    const idProd = idEan ?? a?.id_producto ?? null;
     return {
       id_comprobante: comp.id_comprobante,
-      id_producto: a?.id_producto ?? null,
+      id_producto: idProd,
       codigo_proveedor: i.codigo || null,
       descripcion_original: i.descripcion,
       cantidad: num(i.cantidad) ?? 0,
       precio_unitario: num(i.precio_unitario) ?? 0,
       descuento_pct: num(i.descuento_pct),
       importe_total: num(i.importe) ?? 0,
-      estado_coincidencia: a ? "COINCIDE" : "SIN_COINCIDENCIA",
+      estado_coincidencia: idProd ? "COINCIDE" : "SIN_COINCIDENCIA",
     };
   });
 

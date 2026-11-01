@@ -1346,6 +1346,7 @@ export type Database = {
       }
       productos: {
         Row: {
+          codigo_ean: string | null
           cantidad_fraccion: number | null
           categoria: string
           codigo_interno: string
@@ -1375,6 +1376,7 @@ export type Database = {
           visible_web: boolean
         }
         Insert: {
+          codigo_ean?: string | null
           cantidad_fraccion?: number | null
           categoria: string
           codigo_interno: string
@@ -1404,6 +1406,7 @@ export type Database = {
           visible_web?: boolean
         }
         Update: {
+          codigo_ean?: string | null
           cantidad_fraccion?: number | null
           categoria?: string
           codigo_interno?: string
