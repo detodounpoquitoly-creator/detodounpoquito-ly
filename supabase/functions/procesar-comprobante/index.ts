@@ -191,6 +191,7 @@ Deno.serve(async (req) => {
     total_comprobante: num(x.total),
     estado: "CARGADO",
     usuario_responsable: USUARIO,
+    id_archivo_drive: fileId,
   }).select("id_comprobante").single();
   if (eComp) throw new Error("comprobantes_compra: " + eComp.message);
 
@@ -213,7 +214,11 @@ Deno.serve(async (req) => {
 
   if (items.length) {
     const { error } = await db.from("items_compra").insert(items);
-    if (error) throw new Error("items_compra: " + error.message);
+    if (error) {
+      // Igual que lib/scripts/procesar-comprobante.ts: no dejar un comprobante sin ítems. Se borra y el archivo queda pendiente para reintentar.
+      await db.from("comprobantes_compra").delete().eq("id_comprobante", comp.id_comprobante);
+      throw new Error("items_compra (se deshizo el comprobante): " + error.message);
+    }
   }
 
   const suma = items.reduce((t: number, i: any) => t + (i.importe_total || 0), 0);

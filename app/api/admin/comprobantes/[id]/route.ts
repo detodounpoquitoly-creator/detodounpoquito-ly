@@ -34,8 +34,10 @@ export async function GET(
         .order('id_item'),
     ]);
 
+    if (comp.error?.code === 'PGRST116' || (!comp.error && !comp.data)) {
+      return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
+    }
     if (comp.error) throw comp.error;
-    if (!comp.data) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
     if (items.error) throw items.error;
 
     // Traer nombre y costo actual de los productos vinculados
@@ -86,6 +88,21 @@ export async function PUT(
     for (const c of campos) if (body[c] !== undefined) upd[c] = body[c];
 
     if (Object.keys(upd).length === 0) return NextResponse.json({ error: 'Nada para guardar' }, { status: 400 });
+
+    // Aprobar con este endpoint aplica el mismo control que /api/revision/aprobar: no se aprueba con ítems sin vincular.
+    if (upd.estado === 'APROBADO') {
+      const { data: sinVincular, error: errCheck } = await supabase
+        .from('items_compra')
+        .select('id_item')
+        .eq('id_comprobante', idComp)
+        .is('id_producto', null)
+        .not('estado_coincidencia', 'in', '("CREAR_NUEVO","IGNORAR","DESCARTADO")')
+        .limit(1);
+      if (errCheck) throw errCheck;
+      if (sinVincular && sinVincular.length > 0) {
+        return NextResponse.json({ error: 'El comprobante todavía tiene ítems sin vincular' }, { status: 422 });
+      }
+    }
 
     const { data, error } = await supabase
       .from('comprobantes_compra')

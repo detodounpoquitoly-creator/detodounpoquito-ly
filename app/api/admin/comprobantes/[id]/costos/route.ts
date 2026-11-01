@@ -50,6 +50,21 @@ export async function POST(
     if (compErr) throw compErr;
     if (!comp) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
 
+    // Las bajas no se aplican desde acá: quedan en v_costos_bajaron y se confirman desde Productos (migración 20261024_costos_baja_confirmar).
+    const { data: actual, error: actualErr } = await supabase
+      .from('precios')
+      .select('costo_unitario')
+      .eq('id_producto', item.id_producto)
+      .maybeSingle();
+    if (actualErr) throw actualErr;
+    const costoActual = Number(actual?.costo_unitario ?? 0);
+    if (costoActual > 0 && precio < costoActual * 0.999) {
+      return NextResponse.json(
+        { error: 'Es una baja de costo: confirmala desde Productos (filtro "Costo bajó") para que quede registrada.' },
+        { status: 409 }
+      );
+    }
+
     // Actualizar precios tabla (upsert por id_producto, UNIQUE constraint)
     const { error: precioErr } = await supabase
       .from('precios')
