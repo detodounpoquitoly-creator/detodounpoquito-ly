@@ -1,0 +1,9 @@
+// Agregar al schema.prisma existente (no modifica ninguna tabla tuya).
+
+model StockPanel {
+  id        Int      @id @default(1)
+  data      Json
+  updatedAt DateTime @updatedAt
+
+  @@map("stock_panel")
+}
