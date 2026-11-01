@@ -383,7 +383,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     }
     // Presentaciones x1/x3/x5 tildadas y todavía no existentes: cada una se crea como producto hijo (API modo fracción).
     const hijas: string[] = [];
-    if (f.cantidad_fraccion && f.cantidad_fraccion > 0 && !f.id_producto_padre && can("productos.datos")) {
+    if (f.es_fraccion && f.cantidad_fraccion && f.cantidad_fraccion > 0 && !f.id_producto_padre && can("productos.datos")) {
       const nuevas = [1, 3, 5].filter((n) => presSel.includes(n) && !items.some((i) => i.id_producto_padre === id && i.cantidad_fraccion === n));
       for (const n of nuevas) {
         const pr = presentacionFraccion(margenes, { costoBolsa: f.costo_unitario, contenidoBolsa: f.cantidad_fraccion, n, categoria: f.categoria, tipo: f.tipo_fraccion || null, impuestos: f });
@@ -781,7 +781,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                 <input disabled={!can("productos.datos")} className={input} placeholder="kg, litro, 250 cc…" value={form.tipo_fraccion} onChange={(e) => set("tipo_fraccion", e.target.value)} />
               </div>
               <label className="text-sm">Cantidad<input disabled={!can("productos.datos")} type="number" step="any" className={input} placeholder="ej: 15 (bolsa de 15 kg)" value={form.cantidad_fraccion ?? ""} onChange={(e) => set("cantidad_fraccion", e.target.value === "" ? null : Number(e.target.value))} /></label>
-              {(form.cantidad_fraccion ?? 0) > 0 && !form.id_producto_padre && (
+              {form.es_fraccion && (form.cantidad_fraccion ?? 0) > 0 && !form.id_producto_padre && (
                 <div className="sm:col-span-2 rounded-md border border-line p-2 text-sm">
                   <p className="mb-2 text-xs text-muted">Presentaciones: tildá las que quieras y se crean como productos al guardar.</p>
                   <div className="space-y-1">
