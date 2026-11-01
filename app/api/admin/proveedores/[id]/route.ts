@@ -56,7 +56,22 @@ export async function PUT(
 
     const { id } = await params;
     const body = await request.json();
-    const upd: Record<string, string | null> = {};
+    const upd: Record<string, string | boolean | null> = {};
+
+    // Perfil de impacto: documento_cta_cte define cuenta corriente (FACTURA o REMITO); afecta_stock define stock.
+    if (body.documento_cta_cte !== undefined) {
+      const v = String(body.documento_cta_cte).toUpperCase();
+      if (!['FACTURA', 'REMITO'].includes(v)) {
+        return NextResponse.json({ error: 'Documento de impacto inválido (FACTURA o REMITO)' }, { status: 400 });
+      }
+      upd.documento_cta_cte = v;
+    }
+    if (body.afecta_stock !== undefined) {
+      if (typeof body.afecta_stock !== 'boolean') {
+        return NextResponse.json({ error: 'afecta_stock debe ser booleano' }, { status: 400 });
+      }
+      upd.afecta_stock = body.afecta_stock;
+    }
 
     if (body.razon_social !== undefined) {
       const v = String(body.razon_social).trim();

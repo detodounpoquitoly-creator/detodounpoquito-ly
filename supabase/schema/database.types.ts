@@ -1558,6 +1558,7 @@ export type Database = {
       }
       proveedores: {
         Row: {
+          afecta_stock: boolean
           condicion_iva: string
           cuit: string | null
           direccion: string | null
@@ -1570,6 +1571,7 @@ export type Database = {
           telefono: string | null
         }
         Insert: {
+          afecta_stock?: boolean
           condicion_iva?: string
           cuit?: string | null
           direccion?: string | null
@@ -1582,6 +1584,7 @@ export type Database = {
           telefono?: string | null
         }
         Update: {
+          afecta_stock?: boolean
           condicion_iva?: string
           cuit?: string | null
           direccion?: string | null
@@ -2047,10 +2050,6 @@ export type Database = {
       ingresar_mercaderia: {
         Args: { p_cantidad: number; p_id_producto: number; p_nota?: string }
         Returns: number
-      }
-      marcar_archivo_impactado: {
-        Args: { p_id_comprobante: number; p_id_movimiento_cc: number }
-        Returns: undefined
       }
       marcar_envio_cobrado: {
         Args: { p_id_venta: number; p_medio: string }

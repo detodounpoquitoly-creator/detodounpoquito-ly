@@ -34,8 +34,12 @@ type ComprobanteMeta = {
   total_comprobante: number;
   estado: string;
   imputa_cta_cte: boolean;
+  imputa_stock: boolean;
   items: ItemCompra[];
 };
+
+// Impacto por comprobante. Arranca con el valor por defecto del proveedor (documento_cta_cte / afecta_stock vía trigger).
+type Impacto = { cta: boolean; stock: boolean };
 
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
@@ -60,6 +64,9 @@ export default function ComprobantesRecibidos({
   const [msg, setMsg] = useState("");
   const [cargando, setCargando] = useState(false);
   const [expandido, setExpandido] = useState<number | null>(null);
+  const [impactoEditado, setImpactoEditado] = useState<Record<number, Impacto>>({});
+
+  const impactoDe = (c: ComprobanteMeta): Impacto => impactoEditado[c.id_comprobante] ?? { cta: c.imputa_cta_cte, stock: c.imputa_stock };
 
   const puedeProcesar = ["compras.crear", "compras.editar"].some((p) => permisos.includes(p)) || rol === "administrador";
 
@@ -116,8 +123,10 @@ export default function ComprobantesRecibidos({
         })
       );
 
-      const revision = conItems.filter((c) => c.imputa_cta_cte === false);
-      const procesados = conItems.filter((c) => c.imputa_cta_cte === true);
+      // Pendientes = todavía sin aprobar. Aprobados = salieron de revisión (resolver_comprobante los pasa a APROBADO).
+      const pendiente = (c: any) => c.estado === "CARGADO" || c.estado === "REVISAR";
+      const revision = conItems.filter((c) => pendiente(c));
+      const procesados = conItems.filter((c) => !pendiente(c));
       setComprobantesRevision(revision);
       setComprobantesProcesados(procesados);
     }
@@ -128,39 +137,24 @@ export default function ComprobantesRecibidos({
 
     setCargando(true);
     try {
-      const { error: errUpd } = await sb
-        .from("comprobantes_compra")
-        .update({ imputa_cta_cte: true })
-        .eq("id_comprobante", comprobante.id_comprobante);
-
-      if (errUpd) throw errUpd;
-
-      // Las notas de crédito restan deuda: se registran como CREDITO (mismo criterio que /api/admin/comprobantes/manual).
-      const esNotaCredito = comprobante.tipo_comprobante.toUpperCase().startsWith("NOTA_CREDITO");
-      const { data: movInsertado, error: errMov } = await sb.from("movimientos_cuenta_proveedor").insert([
-        {
-          id_proveedor: comprobante.id_proveedor,
-          tipo: esNotaCredito ? "CREDITO" : "DEBITO",
-          concepto: `Comprobante ${comprobante.numero_comprobante}`,
-          referencia_id: `COMP_${comprobante.id_comprobante}`,
-          importe: comprobante.total_comprobante,
-          usuario_responsable: usuario,
-          fecha_operacion: comprobante.fecha_comprobante,
-        },
-      ]).select("id_movimiento_cc");
-
-      if (errMov && !errMov.message.includes("duplicate")) throw errMov;
-
-      // Marca "impactado" en el archivo de Drive: el comprobante ya está asentado en cuenta corriente.
-      // Vía RPC SECURITY DEFINER: RLS de archivos_procesados solo deja escribir a administradores.
-      const { error: errArch } = await sb.rpc("marcar_archivo_impactado", {
-        p_id_comprobante: comprobante.id_comprobante,
-        p_id_movimiento_cc: movInsertado?.[0]?.id_movimiento_cc ?? null,
+      // resolver_comprobante aplica el impacto elegido (cuenta corriente y stock), genera el movimiento
+      // (NC = CREDITO), actualiza cuentas_proveedor y marca el archivo de Drive como impactado.
+      const imp = impactoDe(comprobante);
+      const { error } = await sb.rpc("resolver_comprobante", {
+        p_id: comprobante.id_comprobante,
+        p_accion: "APROBAR",
+        p_nota: undefined,
+        p_cta_cte: imp.cta,
+        p_stock: imp.stock,
       });
 
-      if (errArch) throw errArch;
+      if (error) throw error;
 
-      setMsg(`✅ Comprobante procesado. Movimiento generado automáticamente.`);
+      setMsg(
+        imp.cta
+          ? `✅ Comprobante aprobado. ${imp.stock ? "Impacta stock y " : ""}cuenta corriente registrada.`
+          : `✅ Comprobante aprobado sin impacto en cuenta corriente${imp.stock ? " (impacta stock)" : ""}.`
+      );
       setExpandido(null);
       cargarComprobantes();
       cargarSaldos();
@@ -337,13 +331,38 @@ export default function ComprobantesRecibidos({
                       </div>
 
                       {tab === "revision" && puedeProcesar && (
-                        <button
-                          className={btn + " w-full !border-accent !bg-accent !text-accent-fg"}
-                          onClick={() => procesarComprobante(c)}
-                          disabled={cargando}
-                        >
-                          {cargando ? "Procesando..." : "Procesar (Impactar en Cuenta Corriente)"}
-                        </button>
+                        <div className="space-y-2 rounded border border-line/60 p-2">
+                          <div className="text-xs text-muted">
+                            Impacto (por defecto según el proveedor; podés cambiarlo para este comprobante):
+                          </div>
+                          <div className="flex flex-wrap gap-4 text-sm">
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                className="accent-accent size-4"
+                                checked={impactoDe(c).cta}
+                                onChange={(e) => setImpactoEditado({ ...impactoEditado, [c.id_comprobante]: { ...impactoDe(c), cta: e.target.checked } })}
+                              />
+                              Cuenta corriente
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                className="accent-accent size-4"
+                                checked={impactoDe(c).stock}
+                                onChange={(e) => setImpactoEditado({ ...impactoEditado, [c.id_comprobante]: { ...impactoDe(c), stock: e.target.checked } })}
+                              />
+                              Stock
+                            </label>
+                          </div>
+                          <button
+                            className={btn + " w-full !border-accent !bg-accent !text-accent-fg"}
+                            onClick={() => procesarComprobante(c)}
+                            disabled={cargando}
+                          >
+                            {cargando ? "Aprobando..." : "Aprobar y aplicar impacto"}
+                          </button>
+                        </div>
                       )}
                     </div>
                   )}
