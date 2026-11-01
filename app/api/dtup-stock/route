@@ -1,0 +1,48 @@
+import { NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma'; // ← ajustá al path real de tu Prisma Client
+
+/**
+ * API del panel de stock: guarda el estado completo como un único JSON.
+ * Requiere el modelo StockPanel (ver prisma/stock-panel.prisma).
+ *
+ * GET  /api/dtup-stock  → { productos, ventas, movimientos, ajustes }
+ * PUT  /api/dtup-stock  → guarda el cuerpo recibido
+ *
+ * Si tu app ya valida sesión con un helper (getSession, auth(), etc.),
+ * agregalo acá: es el único punto por donde entran datos.
+ */
+
+const ID = 1;
+
+export async function GET() {
+  try {
+    const row = await prisma.stockPanel.findUnique({ where: { id: ID } });
+    if (!row) return NextResponse.json({ ok: true, vacio: true }, { status: 200 });
+    return NextResponse.json(row.data, { status: 200 });
+  } catch (e) {
+    console.error('[dtup-stock] GET', e);
+    return NextResponse.json({ ok: false, error: 'no_data' }, { status: 500 });
+  }
+}
+
+export async function PUT(req: Request) {
+  try {
+    const data = await req.json();
+
+    // Validación mínima: nunca escribir algo que rompa el panel.
+    if (!data || !Array.isArray(data.productos) || data.productos.length === 0) {
+      return NextResponse.json({ ok: false, error: 'estado_invalido' }, { status: 400 });
+    }
+
+    await prisma.stockPanel.upsert({
+      where: { id: ID },
+      update: { data },
+      create: { id: ID, data },
+    });
+
+    return NextResponse.json({ ok: true }, { status: 200 });
+  } catch (e) {
+    console.error('[dtup-stock] PUT', e);
+    return NextResponse.json({ ok: false, error: 'no_write' }, { status: 500 });
+  }
+}
