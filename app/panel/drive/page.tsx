@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { supabaseServer } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
 
 export const metadata = {
   title: "Drive",
@@ -30,6 +31,8 @@ type Item = {
   id_item: number;
   descripcion_original: string | null;
   codigo_proveedor: string | null;
+  cantidad: number | string;
+  precio_unitario: number | string;
   importe_total: number | string;
   estado_coincidencia: string;
   id_producto: number | null;
@@ -42,6 +45,7 @@ type Item = {
 
 type Lista = {
   id_lista_importada: number;
+  id_proveedor: number;
   nombre_lista: string;
   fecha_lista: string | null;
   filas_totales: number | null;
@@ -61,8 +65,11 @@ const money = (n: number | string) =>
   Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS" });
 const fecha = (f: string | null) => (f ? new Date(f + "T00:00:00").toLocaleDateString("es-AR") : "—");
 
-export default async function DrivePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  const { tab: tabParam } = await searchParams;
+const TIPOS_MOV = ["PAGO", "TRANSFERENCIA", "DEBITO", "CREDITO"] as const;
+
+export default async function DrivePage({ searchParams }: { searchParams: Promise<{ tab?: string; tipo?: string }> }) {
+  const { tab: tabParam, tipo: tipoParam } = await searchParams;
+  const tipo = tipoParam ?? "";
   const tab = (TABS.find((t) => t.id === tabParam)?.id ?? "comprobantes") as (typeof TABS)[number]["id"];
 
   const sb = await supabaseServer();
@@ -79,23 +86,31 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
       .order("fecha_operacion", { ascending: false })
       .limit(5000),
     sb.from("items_compra")
-      .select("id_item,descripcion_original,codigo_proveedor,importe_total,estado_coincidencia,id_producto,comprobantes_compra!inner(numero_comprobante,fecha_comprobante,proveedores(razon_social))")
+      .select("id_item,descripcion_original,codigo_proveedor,cantidad,precio_unitario,importe_total,estado_coincidencia,id_producto,comprobantes_compra!inner(numero_comprobante,fecha_comprobante,proveedores(razon_social))")
       .order("id_item", { ascending: false })
       .limit(5000),
     sb.from("listas_importadas")
-      .select("id_lista_importada,nombre_lista,fecha_lista,filas_totales,estado_final,proveedores(razon_social)")
+      .select("id_lista_importada,id_proveedor,nombre_lista,fecha_lista,filas_totales,estado_final,proveedores(razon_social)")
       .order("fecha_registro", { ascending: false })
       .limit(500),
   ]);
 
-  const comps = (compsRes.data ?? []) as unknown as Comp[];
-  const movs = (movsRes.data ?? []) as unknown as Mov[];
-  const items = (itemsRes.data ?? []) as unknown as Item[];
+  const compsAll = (compsRes.data ?? []) as unknown as Comp[];
+  const movsAll = (movsRes.data ?? []) as unknown as Mov[];
+  const comps = compsAll.filter((c) => !tipo || c.tipo_comprobante === tipo);
+  const movs = movsAll.filter((m) => !tipo || m.tipo === tipo);
+  // Todos los tipos del catálogo + tipos de movimiento, con conteo (incluye los que tienen cero)
+  const conteo = (t: string) => compsAll.filter((c) => c.tipo_comprobante === t).length + movsAll.filter((m) => m.tipo === t).length;
+  const todosTipos = [...TIPOS_COMPROBANTE, ...TIPOS_MOV];
   const listas = (listasRes.data ?? []) as unknown as Lista[];
+  const items = (itemsRes.data ?? []) as unknown as Item[];
 
   const pendientes = items.filter((i) => i.estado_coincidencia === "SIN_COINCIDENCIA");
   const mapeados = items.filter((i) => MAPEADOS.includes(i.estado_coincidencia));
   const descartados = items.filter((i) => DESCARTADOS.includes(i.estado_coincidencia));
+
+  // listas viene ordenada por fecha_registro desc: la primera de cada proveedor es la última
+  const ultimasListas = listas.filter((l, idx) => listas.findIndex((x) => x.id_proveedor === l.id_proveedor) === idx);
 
   const idsProd = [...new Set(mapeados.map((i) => i.id_producto).filter((x): x is number => x != null))];
   const { data: prods } = idsProd.length
@@ -124,6 +139,14 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
 
       {tab === "comprobantes" && (
         <section className={card}>
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            <Link href="/panel/drive?tab=comprobantes" className={tabCls(!tipo)}>Todos</Link>
+            {todosTipos.map((t) => (
+              <Link key={t} href={`/panel/drive?tab=comprobantes&tipo=${t}`} className={tabCls(tipo === t)}>
+                {labelTipoComprobante(t)} ({conteo(t)})
+              </Link>
+            ))}
+          </div>
           <p className={titulo}>Comprobantes y movimientos de cuenta ({comps.length + movs.length})</p>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full">
@@ -142,7 +165,7 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
                   <tr key={`c${c.id_comprobante}`} className="border-t border-line">
                     <td className={td}>{fecha(c.fecha_comprobante)}</td>
                     <td className={td}>{c.proveedores?.razon_social ?? "—"}</td>
-                    <td className={td}>{c.tipo_comprobante.replace(/_/g, " ")}</td>
+                    <td className={td}>{labelTipoComprobante(c.tipo_comprobante)}</td>
                     <td className={`${td} font-mono`}>{c.numero_comprobante}</td>
                     <td className={td}>{c.estado}</td>
                     <td className={`${td} text-right font-mono`}>{money(c.total_comprobante)}</td>
@@ -192,7 +215,8 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
                     <th className={th}>Descripción</th>
                     <th className={th}>Producto</th>
                     <th className={th}>Estado</th>
-                    <th className={`${th} text-right`}>Importe</th>
+                    <th className={`${th} text-right`}>Cantidad</th>
+                    <th className={`${th} text-right`}>Precio unitario</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -203,7 +227,8 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
                       <td className={td}>{i.descripcion_original ?? i.codigo_proveedor ?? "—"}</td>
                       <td className={td}>{i.id_producto ? (nombreProd.get(i.id_producto) ?? `#${i.id_producto}`) : "—"}</td>
                       <td className={td}>{i.estado_coincidencia === "MANUAL" ? "Vinculado a mano" : "Coincide"}</td>
-                      <td className={`${td} text-right font-mono`}>{money(i.importe_total)}</td>
+                      <td className={`${td} text-right font-mono`}>{Number(i.cantidad).toLocaleString("es-AR")}</td>
+                      <td className={`${td} text-right font-mono`}>{money(i.precio_unitario)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -215,8 +240,8 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
 
       {tab === "listas" && (
         <section className={card}>
-          <p className={titulo}>Listas importadas ({listas.length})</p>
-          {listas.length === 0 ? (
+          <p className={titulo}>Última lista de cada proveedor ({ultimasListas.length})</p>
+          {ultimasListas.length === 0 ? (
             <p className="mt-2 text-sm text-muted">Todavía no hay listas importadas.</p>
           ) : (
             <div className="mt-2 overflow-x-auto">
@@ -231,7 +256,7 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
                   </tr>
                 </thead>
                 <tbody>
-                  {listas.map((l) => (
+                  {ultimasListas.map((l) => (
                     <tr key={l.id_lista_importada} className="border-t border-line">
                       <td className={td}>{fecha(l.fecha_lista)}</td>
                       <td className={td}>{l.proveedores?.razon_social ?? "—"}</td>
