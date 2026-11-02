@@ -81,7 +81,7 @@ export default function ComprobantesPage() {
         .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,imputa_cta_cte,imputa_stock,proveedores(id_proveedor,razon_social)")
         .order("fecha_comprobante", { ascending: false })
         .order("id_comprobante", { ascending: false })
-        .limit(200),
+        .limit(2000),
     ]);
     if (Array.isArray(tRes)) setTipos(tRes as TipoComp[]);
     if (!pRes.error) setProvs((pRes.data ?? []) as Prov[]);
