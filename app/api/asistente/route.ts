@@ -63,7 +63,7 @@ async function consultarIA(messages: Mensaje[]): Promise<Interpretacion> {
     raw = await llamarOpenAICompatible(
       "https://api.groq.com/openai/v1/chat/completions",
       clave(["GROQ_API_KEY"]),
-      process.env.GROQ_MODEL || "llama-3.1-8b-instant",
+      process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
       messages,
     );
   } else if (proveedor === "anthropic") {
