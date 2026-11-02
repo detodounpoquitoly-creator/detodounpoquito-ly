@@ -48,6 +48,7 @@ type Lista = {
   id_proveedor: number;
   nombre_lista: string;
   fecha_lista: string | null;
+  fecha_registro: string;
   filas_totales: number | null;
   estado_final: string | null;
   proveedores: { razon_social: string } | null;
@@ -90,7 +91,7 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
       .order("id_item", { ascending: false })
       .limit(5000),
     sb.from("listas_importadas")
-      .select("id_lista_importada,id_proveedor,nombre_lista,fecha_lista,filas_totales,estado_final,proveedores(razon_social)")
+      .select("id_lista_importada,id_proveedor,nombre_lista,fecha_lista,fecha_registro,filas_totales,estado_final,proveedores(razon_social)")
       .order("fecha_registro", { ascending: false })
       .limit(500),
   ]);
@@ -101,7 +102,9 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
   const movs = movsAll.filter((m) => !tipo || m.tipo === tipo);
   // Todos los tipos del catálogo + tipos de movimiento, con conteo (incluye los que tienen cero)
   const conteo = (t: string) => compsAll.filter((c) => c.tipo_comprobante === t).length + movsAll.filter((m) => m.tipo === t).length;
-  const todosTipos = [...TIPOS_COMPROBANTE, ...TIPOS_MOV];
+  // Tipos ocultos en esta vista (no se borran de la base): C y M, según pidió Ly
+  const TIPOS_OCULTOS = new Set(["FACTURA_C", "FACTURA_M", "NOTA_CREDITO_C", "NOTA_CREDITO_M", "NOTA_DEBITO_C", "NOTA_DEBITO_M", "RECIBO_C"]);
+  const todosTipos = [...new Set<string>([...TIPOS_COMPROBANTE, ...TIPOS_MOV])].filter((t) => !TIPOS_OCULTOS.has(t));
   const listas = (listasRes.data ?? []) as unknown as Lista[];
   const items = (itemsRes.data ?? []) as unknown as Item[];
 
@@ -109,8 +112,11 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
   const mapeados = items.filter((i) => MAPEADOS.includes(i.estado_coincidencia));
   const descartados = items.filter((i) => DESCARTADOS.includes(i.estado_coincidencia));
 
-  // listas viene ordenada por fecha_registro desc: la primera de cada proveedor es la última
-  const ultimasListas = listas.filter((l, idx) => listas.findIndex((x) => x.id_proveedor === l.id_proveedor) === idx);
+  // Todos los proveedores activos; para cada uno, su última lista (listas viene ordenada por fecha_registro desc)
+  const { data: provsData } = await sb.from("proveedores").select("id_proveedor,razon_social").ilike("estado", "activo").order("razon_social");
+  const ultimaPorProv = new Map<number, Lista>();
+  for (const l of listas) if (!ultimaPorProv.has(l.id_proveedor)) ultimaPorProv.set(l.id_proveedor, l);
+  const filasListas = (provsData ?? []).map((p) => ({ prov: p, ultima: ultimaPorProv.get(p.id_proveedor) ?? null }));
 
   const idsProd = [...new Set(mapeados.map((i) => i.id_producto).filter((x): x is number => x != null))];
   const { data: prods } = idsProd.length
@@ -240,31 +246,28 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
 
       {tab === "listas" && (
         <section className={card}>
-          <p className={titulo}>Última lista de cada proveedor ({ultimasListas.length})</p>
-          {ultimasListas.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">Todavía no hay listas importadas.</p>
-          ) : (
-            <div className="mt-2 overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr>
-                    <th className={th}>Fecha</th>
-                    <th className={th}>Proveedor</th>
-                    <th className={th}>Lista</th>
-                    <th className={th}>Filas</th>
-                    <th className={th}>Estado final</th>
+          <p className={titulo}>Proveedores y última lista cargada ({filasListas.length})</p>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr>
+                  <th className={th}>Proveedor</th>
+                  <th className={th}>Última lista</th>
+                  <th className={th}>Cargada el</th>
+                  <th className={th}>Filas</th>
+                  <th className={th}>Confirmación</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filasListas.map(({ prov, ultima }) => (
+                  <tr key={prov.id_proveedor} className="border-t border-line">
+                    <td className={td}>{prov.razon_social}</td>
+                    <td className={td}>{ultima?.nombre_lista ?? "—"}</td>
+                    <td className={td}>{ultima ? fecha(ultima.fecha_registro) : "—"}</td>
+                    <td className={td}>{ultima?.filas_totales ?? "—"}</td>
+                    <td className={td}>{ultima ? `Lista cargada el ${fecha(ultima.fecha_registro)}` : "Sin lista cargada"}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {ultimasListas.map((l) => (
-                    <tr key={l.id_lista_importada} className="border-t border-line">
-                      <td className={td}>{fecha(l.fecha_lista)}</td>
-                      <td className={td}>{l.proveedores?.razon_social ?? "—"}</td>
-                      <td className={td}>{l.nombre_lista}</td>
-                      <td className={td}>{l.filas_totales ?? "—"}</td>
-                      <td className={td}>{l.estado_final ?? "—"}</td>
-                    </tr>
-                  ))}
+                ))}
                 </tbody>
               </table>
             </div>
