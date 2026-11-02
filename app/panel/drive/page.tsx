@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 
 export const metadata = {
   title: "Drive",
-  description: "Comprobantes recibidos y listas de precios: estado, pendientes de mapeo e ítems mapeados",
+  description: "Comprobantes, ingresos y listas importadas, con pendientes de mapeo",
 };
 
 type Comp = {
@@ -14,6 +14,15 @@ type Comp = {
   fecha_comprobante: string;
   total_comprobante: number | string;
   estado: string;
+  proveedores: { razon_social: string } | null;
+};
+
+type Mov = {
+  id_movimiento_cc: number;
+  tipo: string;
+  concepto: string | null;
+  importe: number | string;
+  fecha_operacion: string;
   proveedores: { razon_social: string } | null;
 };
 
@@ -31,174 +40,212 @@ type Item = {
   } | null;
 };
 
+type Lista = {
+  id_lista_importada: number;
+  nombre_lista: string;
+  fecha_lista: string | null;
+  filas_totales: number | null;
+  estado_final: string | null;
+  proveedores: { razon_social: string } | null;
+};
+
 const MAPEADOS = ["COINCIDE", "MANUAL"];
 const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
+const TABS = [
+  { id: "comprobantes", label: "Comprobantes" },
+  { id: "ingresos", label: "Ingresos" },
+  { id: "listas", label: "Listas" },
+] as const;
 
 const money = (n: number | string) =>
   Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS" });
-const fecha = (f: string) => new Date(f + "T00:00:00").toLocaleDateString("es-AR");
+const fecha = (f: string | null) => (f ? new Date(f + "T00:00:00").toLocaleDateString("es-AR") : "—");
 
-export default async function DrivePage() {
+export default async function DrivePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const { tab: tabParam } = await searchParams;
+  const tab = (TABS.find((t) => t.id === tabParam)?.id ?? "comprobantes") as (typeof TABS)[number]["id"];
+
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
   if (!user) redirect("/login");
 
-  const [compsRes, itemsRes] = await Promise.all([
+  const [compsRes, movsRes, itemsRes, listasRes] = await Promise.all([
     sb.from("comprobantes_compra")
       .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,proveedores(razon_social)")
       .order("fecha_comprobante", { ascending: false })
-      .order("id_comprobante", { ascending: false })
+      .limit(5000),
+    sb.from("movimientos_cuenta_proveedor")
+      .select("id_movimiento_cc,tipo,concepto,importe,fecha_operacion,proveedores(razon_social)")
+      .order("fecha_operacion", { ascending: false })
       .limit(5000),
     sb.from("items_compra")
       .select("id_item,descripcion_original,codigo_proveedor,importe_total,estado_coincidencia,id_producto,comprobantes_compra!inner(numero_comprobante,fecha_comprobante,proveedores(razon_social))")
       .order("id_item", { ascending: false })
       .limit(5000),
+    sb.from("listas_importadas")
+      .select("id_lista_importada,nombre_lista,fecha_lista,filas_totales,estado_final,proveedores(razon_social)")
+      .order("fecha_registro", { ascending: false })
+      .limit(500),
   ]);
 
   const comps = (compsRes.data ?? []) as unknown as Comp[];
+  const movs = (movsRes.data ?? []) as unknown as Mov[];
   const items = (itemsRes.data ?? []) as unknown as Item[];
+  const listas = (listasRes.data ?? []) as unknown as Lista[];
 
   const pendientes = items.filter((i) => i.estado_coincidencia === "SIN_COINCIDENCIA");
   const mapeados = items.filter((i) => MAPEADOS.includes(i.estado_coincidencia));
   const descartados = items.filter((i) => DESCARTADOS.includes(i.estado_coincidencia));
 
-  // Nombre de producto para los ítems mapeados (consulta aparte, sin join)
   const idsProd = [...new Set(mapeados.map((i) => i.id_producto).filter((x): x is number => x != null))];
   const { data: prods } = idsProd.length
     ? await sb.from("productos").select("id_producto,nombre").in("id_producto", idsProd)
     : { data: [] as { id_producto: number; nombre: string }[] };
   const nombreProd = new Map((prods ?? []).map((p) => [p.id_producto, p.nombre]));
 
-  const compsPorEstado = comps.reduce<Record<string, number>>((acc, c) => {
-    acc[c.estado] = (acc[c.estado] ?? 0) + 1;
-    return acc;
-  }, {});
-
   const card = "rounded-lg border border-line bg-panel p-4";
   const titulo = "text-sm font-semibold text-muted";
   const th = "p-2 text-left text-xs font-semibold text-muted";
   const td = "p-2 text-sm";
+  const tabCls = (activo: boolean) =>
+    `rounded-md px-3 py-1.5 text-sm ${activo ? "bg-accent text-white font-semibold" : "border border-line bg-panel hover:bg-hover"}`;
 
   return (
     <div className="space-y-5 p-4">
       <h1 className="text-2xl font-semibold">Drive</h1>
 
-      {/* Resumen */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className={card}>
-          <p className={titulo}>Comprobantes aprobados</p>
-          <p className="mt-1 text-2xl font-semibold">{compsPorEstado["APROBADO"] ?? 0}</p>
-          <p className="text-xs text-muted">{compsPorEstado["ANULADO"] ?? 0} anulados</p>
-        </div>
-        <div className={card}>
-          <p className={titulo}>Ítems mapeados</p>
-          <p className="mt-1 text-2xl font-semibold">{mapeados.length}</p>
-          <p className="text-xs text-muted">Coinciden o vinculados a mano</p>
-        </div>
-        <div className={card}>
-          <p className={titulo}>Descartados</p>
-          <p className="mt-1 text-2xl font-semibold">{descartados.length}</p>
-          <p className="text-xs text-muted">Ignorados o descartados</p>
-        </div>
-        <div className={card}>
-          <p className={titulo}>Pendientes de mapear</p>
-          <p className={`mt-1 text-2xl font-semibold ${pendientes.length ? "text-accent" : ""}`}>{pendientes.length}</p>
-          <Link href="/panel/mapeo" className="text-xs underline">Ir a mapeo</Link>
-        </div>
-      </div>
+      <nav className="flex flex-wrap gap-2" aria-label="Secciones de Drive">
+        {TABS.map((t) => (
+          <Link key={t.id} href={`/panel/drive?tab=${t.id}`} className={tabCls(tab === t.id)}>
+            {t.label}
+          </Link>
+        ))}
+      </nav>
 
-      {/* Pendientes */}
-      <section className={card}>
-        <p className={titulo}>Pendientes de mapear</p>
-        {pendientes.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">No hay ítems pendientes.</p>
-        ) : (
+      {tab === "comprobantes" && (
+        <section className={card}>
+          <p className={titulo}>Comprobantes y movimientos de cuenta ({comps.length + movs.length})</p>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr>
                   <th className={th}>Fecha</th>
                   <th className={th}>Proveedor</th>
-                  <th className={th}>Descripción</th>
-                  <th className={th}>Importe</th>
-                  <th className={th}></th>
+                  <th className={th}>Tipo</th>
+                  <th className={th}>Número / concepto</th>
+                  <th className={th}>Estado</th>
+                  <th className={`${th} text-right`}>Importe</th>
                 </tr>
               </thead>
               <tbody>
-                {pendientes.slice(0, 100).map((i) => (
-                  <tr key={i.id_item} className="border-t border-line">
-                    <td className={td}>{i.comprobantes_compra ? fecha(i.comprobantes_compra.fecha_comprobante) : "—"}</td>
-                    <td className={td}>{i.comprobantes_compra?.proveedores?.razon_social ?? "—"}</td>
-                    <td className={td}>{i.descripcion_original ?? i.codigo_proveedor ?? "—"}</td>
-                    <td className={`${td} text-right font-mono`}>{money(i.importe_total)}</td>
-                    <td className={td}><Link href="/panel/mapeo" className="underline">Mapear</Link></td>
+                {comps.map((c) => (
+                  <tr key={`c${c.id_comprobante}`} className="border-t border-line">
+                    <td className={td}>{fecha(c.fecha_comprobante)}</td>
+                    <td className={td}>{c.proveedores?.razon_social ?? "—"}</td>
+                    <td className={td}>{c.tipo_comprobante.replace(/_/g, " ")}</td>
+                    <td className={`${td} font-mono`}>{c.numero_comprobante}</td>
+                    <td className={td}>{c.estado}</td>
+                    <td className={`${td} text-right font-mono`}>{money(c.total_comprobante)}</td>
+                  </tr>
+                ))}
+                {movs.map((m) => (
+                  <tr key={`m${m.id_movimiento_cc}`} className="border-t border-line">
+                    <td className={td}>{fecha(m.fecha_operacion)}</td>
+                    <td className={td}>{m.proveedores?.razon_social ?? "—"}</td>
+                    <td className={td}>{m.tipo}</td>
+                    <td className={td}>{m.concepto ?? "—"}</td>
+                    <td className={td}>Movimiento</td>
+                    <td className={`${td} text-right font-mono`}>{money(m.importe)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
-      {/* Mapeados */}
-      <section className={card}>
-        <p className={titulo}>Ítems mapeados (últimos 100)</p>
-        <div className="mt-2 overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th className={th}>Fecha</th>
-                <th className={th}>Proveedor</th>
-                <th className={th}>Descripción</th>
-                <th className={th}>Producto</th>
-                <th className={th}>Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {mapeados.slice(0, 100).map((i) => (
-                <tr key={i.id_item} className="border-t border-line">
-                  <td className={td}>{i.comprobantes_compra ? fecha(i.comprobantes_compra.fecha_comprobante) : "—"}</td>
-                  <td className={td}>{i.comprobantes_compra?.proveedores?.razon_social ?? "—"}</td>
-                  <td className={td}>{i.descripcion_original ?? i.codigo_proveedor ?? "—"}</td>
-                  <td className={td}>{i.id_producto ? (nombreProd.get(i.id_producto) ?? `#${i.id_producto}`) : "—"}</td>
-                  <td className={td}>{i.estado_coincidencia === "MANUAL" ? "Vinculado a mano" : "Coincide"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      {tab === "ingresos" && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className={card}>
+              <p className={titulo}>Ingresos mapeados</p>
+              <p className="mt-1 text-2xl font-semibold">{mapeados.length}</p>
+            </div>
+            <div className={card}>
+              <p className={titulo}>Descartados</p>
+              <p className="mt-1 text-2xl font-semibold">{descartados.length}</p>
+            </div>
+            <div className={card}>
+              <p className={titulo}>Pendientes de mapear</p>
+              <p className={`mt-1 text-2xl font-semibold ${pendientes.length ? "text-accent" : ""}`}>{pendientes.length}</p>
+              <Link href="/panel/mapeo" className="text-xs underline">Ir a mapeo</Link>
+            </div>
+          </div>
+          <section className={card}>
+            <p className={titulo}>Ingresos mapeados (últimos 200)</p>
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    <th className={th}>Fecha</th>
+                    <th className={th}>Proveedor</th>
+                    <th className={th}>Descripción</th>
+                    <th className={th}>Producto</th>
+                    <th className={th}>Estado</th>
+                    <th className={`${th} text-right`}>Importe</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mapeados.slice(0, 200).map((i) => (
+                    <tr key={i.id_item} className="border-t border-line">
+                      <td className={td}>{fecha(i.comprobantes_compra?.fecha_comprobante ?? null)}</td>
+                      <td className={td}>{i.comprobantes_compra?.proveedores?.razon_social ?? "—"}</td>
+                      <td className={td}>{i.descripcion_original ?? i.codigo_proveedor ?? "—"}</td>
+                      <td className={td}>{i.id_producto ? (nombreProd.get(i.id_producto) ?? `#${i.id_producto}`) : "—"}</td>
+                      <td className={td}>{i.estado_coincidencia === "MANUAL" ? "Vinculado a mano" : "Coincide"}</td>
+                      <td className={`${td} text-right font-mono`}>{money(i.importe_total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
 
-      {/* Comprobantes */}
-      <section className={card}>
-        <p className={titulo}>Comprobantes por estado (últimos 100)</p>
-        <div className="mt-2 overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th className={th}>Fecha</th>
-                <th className={th}>Proveedor</th>
-                <th className={th}>Tipo</th>
-                <th className={th}>Número</th>
-                <th className={th}>Estado</th>
-                <th className={`${th} text-right`}>Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {comps.slice(0, 100).map((c) => (
-                <tr key={c.id_comprobante} className="border-t border-line">
-                  <td className={td}>{fecha(c.fecha_comprobante)}</td>
-                  <td className={td}>{c.proveedores?.razon_social ?? "—"}</td>
-                  <td className={td}>{c.tipo_comprobante.replace(/_/g, " ")}</td>
-                  <td className={`${td} font-mono`}>{c.numero_comprobante}</td>
-                  <td className={td}>{c.estado}</td>
-                  <td className={`${td} text-right font-mono`}>{money(c.total_comprobante)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      {tab === "listas" && (
+        <section className={card}>
+          <p className={titulo}>Listas importadas ({listas.length})</p>
+          {listas.length === 0 ? (
+            <p className="mt-2 text-sm text-muted">Todavía no hay listas importadas.</p>
+          ) : (
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    <th className={th}>Fecha</th>
+                    <th className={th}>Proveedor</th>
+                    <th className={th}>Lista</th>
+                    <th className={th}>Filas</th>
+                    <th className={th}>Estado final</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listas.map((l) => (
+                    <tr key={l.id_lista_importada} className="border-t border-line">
+                      <td className={td}>{fecha(l.fecha_lista)}</td>
+                      <td className={td}>{l.proveedores?.razon_social ?? "—"}</td>
+                      <td className={td}>{l.nombre_lista}</td>
+                      <td className={td}>{l.filas_totales ?? "—"}</td>
+                      <td className={td}>{l.estado_final ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }
