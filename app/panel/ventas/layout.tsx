@@ -1,5 +1,6 @@
 import { guardia } from "@/lib/permisos";
 export default async function Guardia({ children }: { children: React.ReactNode }) {
-  await guardia("ventas");
+  // Ventas agrupa Nueva venta (permiso ventas) y Pedidos web y Registro (permiso pedidos).
+  await guardia("ventas", "pedidos");
   return children;
 }

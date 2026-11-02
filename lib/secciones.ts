@@ -5,7 +5,8 @@ export const SECCIONES = [
   // "stock" sigue siendo un permiso (consulta de productos y stock) pero ya no es una entrada aparte del menú.
   { k: "stock", href: "/panel/productos", label: "Stock (solo consulta)", menu: false },
   { k: "ventas", href: "/panel/ventas", label: "Ventas" },
-  { k: "pedidos", href: "/panel/pedidos", label: "Pedidos web" },
+  // "pedidos" es una pestaña de Ventas (Pedidos web y Registro): no tiene entrada propia en el menú.
+  { k: "pedidos", href: "/panel/ventas?tab=pedidos", label: "Pedidos web (en Ventas)", menu: false },
   { k: "ofertas", href: "/panel/ofertas", label: "Ofertas" },
   { k: "ingreso", href: "/panel/ingreso", label: "Ingreso de mercadería" },
   { k: "compras", href: "/panel/compras", label: "Comprobantes" },
