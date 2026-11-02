@@ -516,6 +516,25 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     }
   }
 
+  // Cant. = cantidad_fraccion del producto padre. Solo toca productos (no el bulto de las presentaciones hijas).
+  async function actualizarCantidadFraccion(p: Form, raw: string) {
+    if (!can("productos.datos")) return;
+    const valor = raw.trim() === "" ? null : Number(raw);
+    if (valor !== null && (!Number.isFinite(valor) || valor <= 0)) {
+      setMsg("La cantidad de fraccionamiento debe ser mayor a 0, o quedar vacía.");
+      cargar();
+      return;
+    }
+    if (valor === (p.cantidad_fraccion ?? null)) return;
+    try {
+      const { error } = await sb.from("productos").update({ cantidad_fraccion: valor, ...sello() }).eq("id_producto", p.id_producto!);
+      if (error) throw error;
+      cargar();
+    } catch (e: any) {
+      setMsg(`Error actualizando ${p.nombre}: ${e.message}`);
+    }
+  }
+
   async function cambiarStockRapido(p: Form, delta: number) {
     if (!can("productos.stock")) return;
     const nuevoStock = p.stock_actual + delta;
@@ -688,6 +707,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <th className="p-2 text-right w-28">Costo c/IVA</th>
                 </>
               )}
+              <th className="p-2 text-center w-20">Cant.</th>
               <th className="p-2 text-center w-40">Presentaciones</th>
               <th className="p-2 w-20">Imagen</th>
               <th className="p-2 text-right">Acciones</th>
@@ -730,6 +750,21 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     </td>
                   </>
                 )}
+                <td className="p-2 text-center">
+                  {(p as any).id_producto_padre ? <span className="text-xs text-muted">—</span> : (
+                    <input
+                      key={`cant-${p.id_producto}-${p.cantidad_fraccion ?? ""}`}
+                      type="number" min={0} step="any"
+                      disabled={!can("productos.datos")}
+                      defaultValue={p.cantidad_fraccion ?? ""}
+                      aria-label={`Cantidad de fraccionamiento de ${p.nombre}`}
+                      title="Cantidad base del fraccionamiento (ej: 15 para bolsa de 15 kg). Vacío = no fraccionado."
+                      className="w-20 rounded border border-line bg-panel px-1 py-0.5 text-center font-mono text-sm disabled:opacity-60"
+                      onBlur={(e) => actualizarCantidadFraccion(p, e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                    />
+                  )}
+                </td>
                 <td className="p-2 text-center">
                   {(p as any).id_producto_padre ? <span className="text-xs text-muted">hija</span> : (
                     <div className="flex justify-center gap-2 text-xs">
