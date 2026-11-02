@@ -91,3 +91,13 @@ export async function listarCarpeta(nombre: string): Promise<{ carpetaId: string
   });
   return { carpetaId: carpeta.id, archivos: archivos.files ?? [] };
 }
+
+// Bytes de un archivo de la carpeta (solo lectura). Para PDF se usa la capa de texto, sin OCR.
+export async function descargarArchivo(fileId: string): Promise<ArrayBuffer> {
+  const token = await tokenDeAcceso();
+  const res = await fetch(`${DRIVE}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(`Drive descarga ${fileId} respondió ${res.status}.`);
+  return res.arrayBuffer();
+}
