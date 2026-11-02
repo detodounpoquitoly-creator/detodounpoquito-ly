@@ -9,10 +9,11 @@ export const SECCIONES = [
   { k: "pedidos", href: "/panel/ventas?tab=pedidos", label: "Pedidos web (en Ventas)", menu: false },
   // "ofertas" es un permiso: el botón Oferta de Productos lleva a /panel/ofertas. No aparece en el menú.
   { k: "ofertas", href: "/panel/ofertas", label: "Ofertas (botón Oferta en Productos y stock)", menu: false },
-  { k: "ingreso", href: "/panel/ingreso", label: "Ingreso de mercadería" },
+  // Ingreso, Comprobantes y Proveedores se abren desde los botones de Drive (sin entrada propia en el menú).
+  { k: "ingreso", href: "/panel/ingreso", label: "Ingreso de mercadería", menu: false },
   { k: "drive", href: "/panel/drive", label: "Drive" },
-  { k: "compras", href: "/panel/compras", label: "Comprobantes" },
-  { k: "proveedores", href: "/panel/proveedores", label: "Proveedores" },
+  { k: "compras", href: "/panel/compras", label: "Comprobantes", menu: false },
+  { k: "proveedores", href: "/panel/proveedores", label: "Proveedores", menu: false },
   { k: "propuestas", href: "/panel/propuestas", label: "Propuestas de compra" },
 ] as const;
 

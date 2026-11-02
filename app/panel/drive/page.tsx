@@ -2,6 +2,7 @@ import Link from "next/link";
 import { supabaseServer, usuarioActual } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
+import { puede } from "@/lib/permisos";
 import ActualizarDrive from "./actualizar-drive";
 
 export const metadata = {
@@ -93,7 +94,10 @@ export default async function DrivePage({
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
   if (!user) redirect("/login");
-  const { rol } = await usuarioActual();
+  const { rol, permisos } = await usuarioActual();
+  const puedeIngreso = puede(rol, permisos, "ingreso");
+  const puedeCompras = puede(rol, permisos, "compras");
+  const puedeProveedores = puede(rol, permisos, "proveedores");
 
   const [compsRes, movsRes, itemsRes, provsRes] = await Promise.all([
     sb.from("comprobantes_compra")
@@ -210,7 +214,7 @@ export default async function DrivePage({
       {tab === "comprobantes" && (
         <section className={card}>
           <div className="mb-3 flex justify-end">
-            <Link href="/panel/compras" className={btnCls}>Ir a Comprobantes (carga y edición)</Link>
+            {puedeCompras && <Link href="/panel/compras" className={btnCls}>Ir a Comprobantes (carga y edición)</Link>}
           </div>
           <form method="get" className="mb-3 flex flex-wrap items-end gap-2">
             <input type="hidden" name="tab" value="comprobantes" />
@@ -258,7 +262,7 @@ export default async function DrivePage({
       {tab === "ingresos" && (
         <>
           <div className="flex justify-end">
-            <Link href="/panel/ingreso" className={btnCls}>Ir a Ingreso de mercadería</Link>
+            {puedeIngreso && <Link href="/panel/ingreso" className={btnCls}>Ir a Ingreso de mercadería</Link>}
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
             {resumen.map((r) => (
@@ -359,7 +363,7 @@ export default async function DrivePage({
         <section className={card}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className={titulo}>Proveedores ({provsTodos.length})</p>
-            <Link href="/panel/proveedores" className={btnCls}>Abrir Proveedores (cuenta corriente y carga)</Link>
+            {puedeProveedores && <Link href="/panel/proveedores" className={btnCls}>Abrir Proveedores (cuenta corriente y carga)</Link>}
           </div>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full">
