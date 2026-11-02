@@ -10,6 +10,7 @@ export const SECCIONES = [
   // "ofertas" es un permiso: el botón Oferta de Productos lleva a /panel/ofertas. No aparece en el menú.
   { k: "ofertas", href: "/panel/ofertas", label: "Ofertas (botón Oferta en Productos y stock)", menu: false },
   { k: "ingreso", href: "/panel/ingreso", label: "Ingreso de mercadería" },
+  { k: "drive", href: "/panel/drive", label: "Drive" },
   { k: "compras", href: "/panel/compras", label: "Comprobantes" },
   { k: "proveedores", href: "/panel/proveedores", label: "Proveedores" },
   { k: "propuestas", href: "/panel/propuestas", label: "Propuestas de compra" },

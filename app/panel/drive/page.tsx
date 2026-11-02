@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseServer, usuarioActual } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
 import ActualizarDrive from "./actualizar-drive";
@@ -62,7 +62,9 @@ const TABS = [
   { id: "comprobantes", label: "Comprobantes" },
   { id: "ingresos", label: "Ingresos" },
   { id: "listas", label: "Listas" },
+  { id: "proveedores", label: "Proveedores" },
 ] as const;
+const btnCls = "rounded-md border border-line bg-panel px-3 py-1.5 text-sm hover:bg-hover";
 const ESTADOS_INGRESO = [
   { id: "mapeado", label: "Mapeado (coincide)" },
   { id: "manual", label: "Vinculado a mano" },
@@ -91,6 +93,7 @@ export default async function DrivePage({
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
   if (!user) redirect("/login");
+  const { rol } = await usuarioActual();
 
   const [compsRes, movsRes, itemsRes, provsRes] = await Promise.all([
     sb.from("comprobantes_compra")
@@ -109,6 +112,9 @@ export default async function DrivePage({
   const movsAll = (movsRes.data ?? []) as unknown as Mov[];
   const items = (itemsRes.data ?? []) as unknown as Item[];
   const provs = provsRes.data ?? [];
+  // Pestaña Proveedores: todos (activos e inactivos), con su estado
+  const { data: provsTodosData } = await sb.from("proveedores").select("id_proveedor,razon_social,cuit,estado").order("razon_social");
+  const provsTodos = provsTodosData ?? [];
   const provNombre = new Map(provs.map((p) => [p.id_proveedor, p.razon_social]));
 
   // ── Comprobantes ──
@@ -185,7 +191,11 @@ export default async function DrivePage({
     <div className="space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold">Drive</h1>
-        <ActualizarDrive />
+        <div className="flex flex-wrap items-center gap-2">
+          {rol === "administrador" && <Link href="/panel/mapeo" className={btnCls}>Mapeo de ítems</Link>}
+          {rol === "administrador" && <Link href="/panel/revision" className={btnCls}>Revisión de comprobantes</Link>}
+          <ActualizarDrive />
+        </div>
       </div>
 
       <nav className="flex flex-wrap gap-2" aria-label="Secciones de Drive">
@@ -199,6 +209,9 @@ export default async function DrivePage({
 
       {tab === "comprobantes" && (
         <section className={card}>
+          <div className="mb-3 flex justify-end">
+            <Link href="/panel/compras" className={btnCls}>Ir a Comprobantes (carga y edición)</Link>
+          </div>
           <form method="get" className="mb-3 flex flex-wrap items-end gap-2">
             <input type="hidden" name="tab" value="comprobantes" />
             <label className="text-xs text-muted">Tipo
@@ -244,6 +257,9 @@ export default async function DrivePage({
 
       {tab === "ingresos" && (
         <>
+          <div className="flex justify-end">
+            <Link href="/panel/ingreso" className={btnCls}>Ir a Ingreso de mercadería</Link>
+          </div>
           <div className="grid gap-2 sm:grid-cols-3">
             {resumen.map((r) => (
               <Link key={r.label} href={r.href}
@@ -333,6 +349,33 @@ export default async function DrivePage({
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {tab === "proveedores" && (
+        <section className={card}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className={titulo}>Proveedores ({provsTodos.length})</p>
+            <Link href="/panel/proveedores" className={btnCls}>Abrir Proveedores (cuenta corriente y carga)</Link>
+          </div>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr>
+                  <th className={th}>Proveedor</th><th className={th}>CUIT</th><th className={th}>Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {provsTodos.map((p, idx) => (
+                  <tr key={p.id_proveedor} className={`border-t border-line ${zebra(idx)}`}>
+                    <td className={td}>{p.razon_social}</td>
+                    <td className={`${td} font-mono`}>{p.cuit || "—"}</td>
+                    <td className={td}>{String(p.estado).toLowerCase() === "activo" ? "Activo" : "Inactivo"}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

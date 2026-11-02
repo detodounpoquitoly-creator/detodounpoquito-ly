@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, AlertCircle, Gift, type LucideIcon } from "lucide-react";
+import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, AlertCircle, Gift, type LucideIcon } from "lucide-react";
 import { usuarioActual } from "@/lib/supabase/server";
 import { SECCIONES } from "@/lib/secciones";
 import { puede } from "@/lib/permisos";
@@ -10,7 +10,7 @@ import LowStockAlert from "@/components/panel/LowStockAlert";
 
 const ICONOS: Record<string, LucideIcon> = {
   stock: Boxes, ventas: ShoppingCart, pedidos: PackageCheck, productos: Package, ofertas: Tag,
-  ingreso: Truck, compras: Receipt, proveedores: Building2, propuestas: ClipboardList,
+  ingreso: Truck, compras: Receipt, proveedores: Building2, propuestas: ClipboardList, drive: HardDrive,
 };
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
