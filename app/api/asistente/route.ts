@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
 
-// Asistente del administrador. El proveedor de IA sale de IA_PROVEEDOR: grok (default) | groq | anthropic.
+// Asistente del administrador. El proveedor de IA sale de IA_PROVEEDOR: groq (default) | grok | anthropic.
 // Si la llamada falla, se devuelve el error real (no hay respuestas predefinidas).
 const MAX_MENSAJES = 6;
 const MAX_CHARS = 1000;
@@ -50,7 +50,7 @@ async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[])
 }
 
 async function consultarIA(messages: Mensaje[]): Promise<Interpretacion> {
-  const proveedor = (process.env.IA_PROVEEDOR || "grok").trim().toLowerCase();
+  const proveedor = (process.env.IA_PROVEEDOR || "groq").trim().toLowerCase();
   let raw: string;
   if (proveedor === "grok") {
     raw = await llamarOpenAICompatible(
