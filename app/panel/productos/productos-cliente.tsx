@@ -69,6 +69,9 @@ const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
   { k: "duplicados", t: "Duplicados", f: () => false }, // se resuelve con la lista completa (gruposDuplicados)
 ];
 
+// Categorías exactas tal como están cargadas en productos.categoria.
+const CATEGORIAS = ["ALIMENTOS", "ARTÍCULOS", "QUÍMICOS"] as const;
+
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
 
@@ -86,6 +89,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const [items, setItems] = useState<Form[]>([]);
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>(filtroInicial);
+  const [categoria, setCategoria] = useState<string>("");
   const [pagina, setPagina] = useState(0);
   const [sel, setSel] = useState<Set<number>>(new Set());
   // form: edición de un producto existente. nuevo: alta con el formulario único (components/panel/ProductoForm).
@@ -191,10 +195,10 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = filtros.find((x) => x.k === filtro)!.f;
-    const r = items.filter((i) => f(i) && (!prov || !!provDe.get(i.id_producto!)?.has(prov)) && (!t || [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t)));
+    const r = items.filter((i) => f(i) && (!categoria || i.categoria === categoria) && (!prov || !!provDe.get(i.id_producto!)?.has(prov)) && (!t || [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t)));
     // Los de costo web más bajo que el real van siempre arriba de todo.
     return alzas.size ? [...r.filter((i) => alzas.has(i.id_producto!)), ...r.filter((i) => !alzas.has(i.id_producto!))] : r;
-  }, [items, q, filtro, filtros, prov, provDe, alzas]);
+  }, [items, q, filtro, filtros, categoria, prov, provDe, alzas]);
   const delProv = useMemo(() => (prov ? items.filter((i) => !!provDe.get(i.id_producto!)?.has(prov)) : items), [items, prov, provDe]);
   const cuenta = useMemo(() => Object.fromEntries(filtros.map((x) => [x.k, delProv.filter(x.f).length])), [delProv, filtros]);
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
@@ -608,6 +612,15 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
           )}
         </div>
       )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {["", ...CATEGORIAS].map((c) => (
+          <button key={c || "todas"} onClick={() => { setCategoria(c); setPagina(0); setSel(new Set()); }}
+            className={`rounded-full border px-4 py-2 text-sm ${categoria === c ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
+            {c || "Todas las categorías"}
+          </button>
+        ))}
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         {filtros.filter((x) => (!["sincosto", "revisar", "lista", "bajo", "alza"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
