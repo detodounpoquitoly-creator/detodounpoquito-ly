@@ -29,6 +29,8 @@ async function contarPrecioARevisar(sb: Awaited<ReturnType<typeof usuarioActual>
   }).length;
 }
 import Chat from "./chat";
+import Microfono from "./microfono";
+import Escaner from "./escaner";
 
 // Agente del administrador y del vendedor (solo ve sus secciones habilitadas): resume qué requiere atención hoy. Solo lectura, sin IA externa ni costo por uso.
 export const dynamic = "force-dynamic";
@@ -67,7 +69,12 @@ export default async function Asistente() {
   ].filter((x) => x.n > 0);
   return (
     <div className="max-w-2xl space-y-4">
-      <h1 className="text-xl font-bold">{admin ? "Asistente del administrador" : "Asistente del vendedor"}</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold">{admin ? "Asistente del administrador" : "Asistente del vendedor"}</h1>
+        {admin && <Link href="/panel/asistente/entrenamiento" className="text-sm font-semibold text-accent underline">Entrenamiento</Link>}
+      </div>
+      <Microfono />
+      <Escaner />
       {tareas.length === 0 ? <p className="text-muted">Todo al día, no hay pendientes.</p> : (
         <ul className="space-y-2">
           {tareas.map((x) => (
