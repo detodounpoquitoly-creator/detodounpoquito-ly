@@ -162,6 +162,19 @@ export default async function DrivePage({
 
   const tabHref = (t: string, extra = "") => `/panel/drive?tab=${t}${extra}`;
 
+  // Comprobantes y movimientos en una sola lista, ordenada por fecha (más reciente primero)
+  const filasComp = [
+    ...comps.map((c) => ({ k: `c${c.id_comprobante}`, f: c.fecha_comprobante, prov: c.proveedores?.razon_social ?? "—", tipo: labelTipoComprobante(c.tipo_comprobante), num: c.numero_comprobante, est: c.estado, imp: c.total_comprobante })),
+    ...movs.map((m) => ({ k: `m${m.id_movimiento_cc}`, f: m.fecha_operacion, prov: m.proveedores?.razon_social ?? "—", tipo: m.tipo, num: m.concepto ?? "—", est: "Movimiento", imp: m.importe })),
+  ].sort((a, b) => b.f.localeCompare(a.f));
+
+  // Ingresos ordenados por fecha de comprobante (más reciente primero)
+  const ingresosOrdenados = [...ingresosFiltrados].sort((a, b) =>
+    (b.comprobantes_compra?.fecha_comprobante ?? "").localeCompare(a.comprobantes_compra?.fecha_comprobante ?? ""));
+
+  // Filas alternadas para leer mejor
+  const zebra = (idx: number) => (idx % 2 === 1 ? "bg-hover/40" : "");
+
   const resumen = [
     { label: "Ingreso mapeado", n: mapeados, href: tabHref("ingresos", "&estado=mapeado"), alerta: false },
     { label: "Descartado", n: descartados, href: tabHref("ingresos", "&estado=descartado"), alerta: false },
@@ -213,24 +226,14 @@ export default async function DrivePage({
                 </tr>
               </thead>
               <tbody>
-                {comps.map((c) => (
-                  <tr key={`c${c.id_comprobante}`} className="border-t border-line">
-                    <td className={td}>{fecha(c.fecha_comprobante)}</td>
-                    <td className={td}>{c.proveedores?.razon_social ?? "—"}</td>
-                    <td className={td}>{labelTipoComprobante(c.tipo_comprobante)}</td>
-                    <td className={`${td} font-mono`}>{c.numero_comprobante}</td>
-                    <td className={td}>{c.estado}</td>
-                    <td className={`${td} text-right font-mono`}>{money(c.total_comprobante)}</td>
-                  </tr>
-                ))}
-                {movs.map((m) => (
-                  <tr key={`m${m.id_movimiento_cc}`} className="border-t border-line">
-                    <td className={td}>{fecha(m.fecha_operacion)}</td>
-                    <td className={td}>{m.proveedores?.razon_social ?? "—"}</td>
-                    <td className={td}>{m.tipo}</td>
-                    <td className={td}>{m.concepto ?? "—"}</td>
-                    <td className={td}>Movimiento</td>
-                    <td className={`${td} text-right font-mono`}>{money(m.importe)}</td>
+                {filasComp.map((r, idx) => (
+                  <tr key={r.k} className={`border-t border-line ${zebra(idx)}`}>
+                    <td className={td}>{fecha(r.f)}</td>
+                    <td className={td}>{r.prov}</td>
+                    <td className={td}>{r.tipo}</td>
+                    <td className={`${td} font-mono`}>{r.num}</td>
+                    <td className={td}>{r.est}</td>
+                    <td className={`${td} text-right font-mono`}>{money(r.imp)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -290,8 +293,8 @@ export default async function DrivePage({
                   </tr>
                 </thead>
                 <tbody>
-                  {ingresosFiltrados.slice(0, 300).map((i) => (
-                    <tr key={i.id_item} className="border-t border-line">
+                  {ingresosOrdenados.slice(0, 300).map((i, idx) => (
+                    <tr key={i.id_item} className={`border-t border-line ${zebra(idx)}`}>
                       <td className={td}>{fecha(i.comprobantes_compra?.fecha_comprobante ?? null)}</td>
                       <td className={td}>{i.comprobantes_compra?.proveedores?.razon_social ?? "—"}</td>
                       <td className={td}>{i.id_producto ? (nombreProd.get(i.id_producto) ?? `#${i.id_producto}`) : "—"}</td>
@@ -319,10 +322,10 @@ export default async function DrivePage({
                 </tr>
               </thead>
               <tbody>
-                {provs.map((p) => {
+                {provs.map((p, idx) => {
                   const r = listaResumen.get(p.id_proveedor);
                   return (
-                    <tr key={p.id_proveedor} className="border-t border-line">
+                    <tr key={p.id_proveedor} className={`border-t border-line ${zebra(idx)}`}>
                       <td className={td}>{p.razon_social}</td>
                       <td className={td}>{r ? r.docs.size : 0}</td>
                       <td className={td}>{r?.ultimoDoc || "—"}</td>
