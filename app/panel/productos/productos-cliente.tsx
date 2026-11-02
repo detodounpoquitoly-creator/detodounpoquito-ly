@@ -644,6 +644,12 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
         {can("productos.datos") && <button className={btn} onClick={() => setNuevo(true)}>+ Nuevo producto</button>}
         <button className={btn} onClick={() => router.push("/panel/etiquetas")}>🏷 Etiquetas</button>
         <button className={btn} onClick={() => router.push("/panel/catalogo")}>📤 Catálogo</button>
+        {can("ofertas") && (
+          <button onClick={() => router.push("/panel/ofertas")}
+            className="rounded-md border border-accent bg-accent px-3 py-2 text-sm font-bold text-accent-fg shadow-md shadow-accent/30 transition hover:-translate-y-0.5 hover:shadow-lg active:scale-95">
+            🏷 Oferta
+          </button>
+        )}
         {msg && <span className="text-sm text-muted">{msg}</span>}
       </div>
 

@@ -7,7 +7,8 @@ export const SECCIONES = [
   { k: "ventas", href: "/panel/ventas", label: "Ventas" },
   // "pedidos" es una pestaña de Ventas (Pedidos web y Registro): no tiene entrada propia en el menú.
   { k: "pedidos", href: "/panel/ventas?tab=pedidos", label: "Pedidos web (en Ventas)", menu: false },
-  { k: "ofertas", href: "/panel/ofertas", label: "Ofertas" },
+  // "ofertas" es un permiso: el botón Oferta de Productos lleva a /panel/ofertas. No aparece en el menú.
+  { k: "ofertas", href: "/panel/ofertas", label: "Ofertas (botón Oferta en Productos y stock)", menu: false },
   { k: "ingreso", href: "/panel/ingreso", label: "Ingreso de mercadería" },
   { k: "compras", href: "/panel/compras", label: "Comprobantes" },
   { k: "proveedores", href: "/panel/proveedores", label: "Proveedores" },
