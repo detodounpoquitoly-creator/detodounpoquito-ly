@@ -94,3 +94,16 @@ export function presentacionFraccion(margenes: MargenCategoria[], p: {
   const precio = m != null ? precioPublico(costoConImpuestos(costo, p.impuestos), m) : 0;
   return { n: p.n, costo, precio, reventa: precio > 0 ? precioReventa(precio, pctReventa(p.categoria)) : 0 };
 }
+
+// Presentaciones (fraccionados) por categoría. Químicos: en unidades base (cc/g). Artículos y Alimentos: 1, 3 y 5.
+const OPCIONES_PRESENTACION: Record<string, number[]> = {
+  "QUÍMICOS": [250, 500, 1, 5],
+  "ARTÍCULOS": [1, 3, 5],
+  "ALIMENTOS": [1, 3, 5],
+};
+// Excluye la opción igual a la cantidad base del producto (si la cantidad es 1, no se ofrece x1).
+export function opcionesPresentacion(categoria: string | null | undefined, cantidadBase: number | null | undefined): number[] {
+  const base = OPCIONES_PRESENTACION[String(categoria ?? "").trim().toUpperCase()] ?? [1, 3, 5];
+  const cant = Number(cantidadBase);
+  return base.filter((n) => !(cant > 0 && n === cant));
+}

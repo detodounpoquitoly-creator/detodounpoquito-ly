@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
-import { costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA } from "@/lib/reglas-precios";
+import { opcionesPresentacion, costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
 import { traerTodo } from "@/lib/supabase/todo";
 
@@ -15,6 +15,7 @@ const sb = supabaseBrowser();
 type Form = {
   id_producto?: number;
   codigo_interno: string;
+  codigo_ean?: string | null;
   nombre: string;
   categoria: string;
   marca: string;
@@ -423,7 +424,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     // Presentaciones x1/x3/x5 tildadas y todavía no existentes: cada una se crea como producto hijo (API modo fracción).
     const hijas: string[] = [];
     if (f.cantidad_fraccion && f.cantidad_fraccion > 0 && !f.id_producto_padre && can("productos.datos")) {
-      const nuevas = [1, 3, 5].filter((n) => presSel.includes(n) && !items.some((i) => i.id_producto_padre === id && i.cantidad_fraccion === n));
+      const nuevas = opcionesPresentacion(f.categoria, f.cantidad_fraccion).filter((n) => presSel.includes(n) && !items.some((i) => i.id_producto_padre === id && i.cantidad_fraccion === n));
       for (const n of nuevas) {
         const pr = presentacionFraccion(margenes, { costoBolsa: f.costo_unitario, contenidoBolsa: f.cantidad_fraccion, n, categoria: f.categoria, tipo: f.tipo_fraccion || null, impuestos: f });
         const res = await fetch("/api/stock/nuevo", {
@@ -723,10 +724,10 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
               <th className="p-2">Nombre (Código)</th>
               {can("productos.costos") && (
                 <>
-                  <th className="p-2 text-right w-28">Costo s/IVA</th>
+                  <th className="p-2 text-right min-w-56">Costo s/IVA</th>
                   <th className="p-2 text-center w-20">Desc. %</th>
-                  <th className="p-2 text-center w-20">Perc. %</th>
-                  <th className="p-2 text-center w-20">Ret. %</th>
+                  <th className="p-2 text-center min-w-40">Perc. %</th>
+                  <th className="p-2 text-center min-w-60">Ret. %</th>
                   <th className="p-2 text-center w-16">IVA</th>
                   <th className="p-2 text-right w-28">Costo c/IVA</th>
                 </>
@@ -753,21 +754,21 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                 </td>
                 <td className="min-w-56 cursor-pointer p-2 hover:text-accent" title="Abrir edición" onClick={() => setForm(p)}>
                   <span className="font-medium">{p.nombre}</span>
-                  <span className="block text-xs text-muted">Cód. {p.codigo_interno}</span>
+                  <span className="block font-mono text-xs text-muted" title="Código de barras (EAN)">EAN {p.codigo_ean || "—"}</span>
                 </td>
                 {can("productos.costos") && (
                   <>
-                    <td className="p-2 text-right">
+                    <td className="p-2 text-right min-w-56">
                       <CeldaEditable valor={p.costo_unitario} onGuardar={(v) => actualizarCostoRapido(p, "costo_unitario", Number(v))} />
                     </td>
                     <td className="p-2 text-center">
                       {/* El descuento del proveedor no se guarda como campo: ya está aplicado en el costo neto. */}
                       <span className="text-muted" title="Ya aplicado en el costo neto">—</span>
                     </td>
-                    <td className="p-2 text-center">
+                    <td className="p-2 text-center min-w-40">
                       <CeldaEditable valor={p.percepcion_pct} onGuardar={(v) => actualizarCostoRapido(p, "percepcion_pct", Number(v))} />
                     </td>
-                    <td className="p-2 text-center">
+                    <td className="p-2 text-center min-w-60">
                       <CeldaEditable valor={p.retencion_pct} onGuardar={(v) => actualizarCostoRapido(p, "retencion_pct", Number(v))} />
                     </td>
                     <td className="p-2 text-center">
@@ -796,7 +797,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                 <td className="p-2 text-center">
                   {(p as any).id_producto_padre ? <span className="text-xs text-muted">hija</span> : (
                     <div className="flex justify-center gap-2 text-xs">
-                      {[1, 3, 5].map((n) => {
+                      {opcionesPresentacion(p.categoria, p.cantidad_fraccion).map((n) => {
                         const existe = presPorPadre.get(p.id_producto!)?.has(n) ?? false;
                         return (
                           <label key={n} title={existe ? `Ya existe x${n}` : `Crear x${n} ahora (usa la Cant. de la grilla)`} className="flex items-center gap-1">
@@ -894,7 +895,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                 <div className="sm:col-span-2 rounded-md border border-line p-2 text-sm">
                   <p className="mb-2 text-xs text-muted">Presentaciones: tildá las que quieras y se crean como productos al guardar.</p>
                   <div className="space-y-1">
-                    {[1, 3, 5].map((n) => {
+                    {opcionesPresentacion(form.categoria, form.cantidad_fraccion).map((n) => {
                       const existe = items.find((i) => i.id_producto_padre === form.id_producto && i.cantidad_fraccion === n);
                       const pr = presentacionFraccion(margenes, { costoBolsa: form.costo_unitario, contenidoBolsa: form.cantidad_fraccion ?? 0, n, categoria: form.categoria, tipo: form.tipo_fraccion || null, impuestos: form });
                       return (
