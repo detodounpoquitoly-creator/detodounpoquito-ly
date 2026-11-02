@@ -8,6 +8,7 @@ import ResumenCliente, { type Item } from "@/components/crecimiento/ResumenClien
 import CompartirReferido from "@/components/crecimiento/CompartirReferido";
 import BotonCompartirOferta from "@/components/crecimiento/BotonCompartirOferta";
 import { CARRITO_KEY, capturarRef, leerRef, registrarEvento } from "@/lib/crecimiento";
+import { SECCIONES_TIENDA, seccionDe } from "@/lib/secciones-tienda";
 
 export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null };
 export type Medio = { id_medio:number; nombre:string };
@@ -32,6 +33,7 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
 
 export default function Tienda({ productos, medios, logueado }: { productos:Prod[]; medios:Medio[]; logueado:boolean }) {
   const [cat, setCat] = useState("Todas");
+  const [seccion, setSeccion] = useState(""); // "" = todas las secciones (lib/secciones-tienda.ts)
   const [mascota, setMascota] = useState<Mascota | null>(null);
   const [q, setQ] = useState("");
     const [precioMin, setPrecioMin] = useState<number | null>(null);
@@ -82,6 +84,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const termino = q.trim().toLowerCase();
   const visibles = productos.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
+          (seccion === "" || seccionDe(p) === seccion) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
@@ -206,6 +209,29 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       {msg?.ok && !abierto && <p className="mb-4 rounded-lg border border-line bg-panel p-3 text-sm">{msg.t}</p>}
       {pedidoHecho && !abierto && <div className="mb-4"><CompartirReferido origen="compartir_compra" titulo="¡Gracias por tu compra! ¿Conocés a alguien con mascota?" /></div>}
 
+      <div className="lg:flex lg:items-start lg:gap-6">
+        {/* Panel de secciones: fila de chips en el celular, columna fija a la izquierda en escritorio */}
+        <aside aria-label="Secciones de la tienda" className="mb-4 lg:sticky lg:top-6 lg:mb-0 lg:w-56 lg:shrink-0">
+          <div className="rounded-2xl border border-line bg-panel/80 p-3 backdrop-blur lg:p-4">
+            <div className="mb-3 hidden items-center gap-2 lg:flex">
+              <span className="relative flex size-2 shrink-0" aria-hidden>
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60 motion-reduce:animate-none" />
+                <span className="relative inline-flex size-2 rounded-full bg-accent" />
+              </span>
+              <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-accent">Secciones</h2>
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+              {[{ key: "", nombre: "Todas", icono: "✨" }, ...SECCIONES_TIENDA].map((s) => (
+                <button key={s.key || "todas"} onClick={() => setSeccion(s.key)} aria-pressed={seccion === s.key}
+                  className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-2 text-left text-sm transition-all duration-200 active:scale-95 ${seccion === s.key ? "border-accent bg-accent font-semibold text-accent-fg shadow-md shadow-accent/20" : "border-line hover:border-accent/50 hover:bg-hover"}`}>
+                  <span aria-hidden className="text-base leading-none">{s.icono}</span>
+                  {s.nombre}
+                </button>
+              ))}
+            </div>
+          </div>
+        </aside>
+        <div className="min-w-0 flex-1">
       {visibles.length === 0 ? (
         <div className="dtup-aparecer mt-16 flex flex-col items-center gap-2 text-center text-muted">
           <span className="mascota dtup-olfatear" data-activo><Perrito /></span>
@@ -213,7 +239,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
         </div>
       ) : (
         // key: al cambiar un filtro (no al tipear en el buscador) la grilla se arma de nuevo y las tarjetas entran escalonadas; las de más abajo, al llegar con el scroll.
-        <div key={`${cat}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+        <div key={`${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4">
           {visibles.map((p, i) => (
             <article key={p.id_producto} className={`flex flex-col rounded-xl border border-line bg-panel p-4 transition-shadow hover:shadow-md ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
               style={i < 12 ? { animationDelay: `${i * 35}ms` } : undefined}>
@@ -275,6 +301,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
           </aside>
         </div>
       )}
+        </div>
+      </div>
     </>
   );
 }
