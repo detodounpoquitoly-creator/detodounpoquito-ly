@@ -39,5 +39,9 @@ export function seccionDe(p: { nombre: string; categoria?: string | null }): str
   if (!gato && !perro && (p.categoria ?? "").toUpperCase().startsWith("ALIMENTO")) return null;
   if (gato) return "gato";
   if (perro) return "perro";
+  // Hogar: limpieza y artículos generales. Última regla: no pisa las secciones de mascotas ni jardín/pileta.
+  if (ES_HOGAR.test(n)) return "hogar";
   return null;
 }
+
+const ES_HOGAR = /lavandina|detergente|\bcif\b|jabon|esponja|trapo|franela|mopa|balde|walker|harpic|\bvim\b|\bpoet\b|ayudin|limpia|mr musculo|virulana|\bvela|percha|saphirus|difusor|ambiental|aromatiz|sahumerio|fosforo|encendedor|naftalina|lampar|bolsas|papel higienico|raid|matamosca|fuyi|glade|lysoform|pulverizador|barrendero|secador|cubo|rejilla|sopapa|pinos/;
