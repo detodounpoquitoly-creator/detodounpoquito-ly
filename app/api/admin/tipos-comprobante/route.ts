@@ -1,13 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
+import { CATALOGO_TIPOS } from '@/lib/tipos-comprobante';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
-// GET: lista todos los tipos (predefinidos + custom activos)
+// GET: tipos activos de la base + los del catálogo que todavía no existen en la tabla.
+// Así el desplegable muestra el catálogo completo aunque la migración no esté aplicada.
+// Un tipo que existe en la tabla pero está inactivo no vuelve a aparecer.
 export async function GET(_request: NextRequest) {
   try {
     const { user } = await usuarioActual();
@@ -15,26 +18,23 @@ export async function GET(_request: NextRequest) {
 
     const { data, error } = await supabase
       .from('tipos_comprobante')
-      .select('id,nombre,movimiento,es_custom')
-      .eq('activo', true)
+      .select('id,nombre,movimiento,es_custom,activo')
       .order('id');
 
     if (error) throw error;
-    return NextResponse.json(data ?? []);
+    const filas = data ?? [];
+    const conocidos = new Set(filas.map((t) => t.nombre));
+    const activos = filas
+      .filter((t) => t.activo)
+      .map((t) => ({ id: t.id, nombre: t.nombre, movimiento: t.movimiento, es_custom: t.es_custom }));
+    const faltantes = CATALOGO_TIPOS
+      .filter((t) => !conocidos.has(t.nombre))
+      .map((t, i) => ({ id: -(i + 1), ...t }));
+    return NextResponse.json([...activos, ...faltantes]);
   } catch (e) {
-    // Si la tabla no existe todavía, devolver los predefinidos hardcodeados
-    const tiposPredefinidos = [
-      { id: 1, nombre: 'FACTURA_A', movimiento: 'debe', es_custom: false },
-      { id: 2, nombre: 'FACTURA_B', movimiento: 'debe', es_custom: false },
-      { id: 3, nombre: 'FACTURA_C', movimiento: 'debe', es_custom: false },
-      { id: 4, nombre: 'NOTA_CREDITO_A', movimiento: 'haber', es_custom: false },
-      { id: 5, nombre: 'NOTA_CREDITO_B', movimiento: 'haber', es_custom: false },
-      { id: 6, nombre: 'TRANSFERENCIA', movimiento: 'haber', es_custom: false },
-      { id: 7, nombre: 'REMITO', movimiento: 'neutral', es_custom: false },
-      { id: 8, nombre: 'RECIBO', movimiento: 'haber', es_custom: false },
-    ];
-    console.warn('tipos_comprobante table not found, returning defaults:', e);
-    return NextResponse.json(tiposPredefinidos);
+    // Si la tabla no existe todavía, devolver el catálogo completo
+    console.warn('tipos_comprobante no disponible, se devuelve el catálogo:', e);
+    return NextResponse.json(CATALOGO_TIPOS.map((t, i) => ({ id: -(i + 1), ...t })));
   }
 }
 

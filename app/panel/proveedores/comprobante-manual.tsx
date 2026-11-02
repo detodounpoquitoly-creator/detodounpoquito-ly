@@ -1,5 +1,5 @@
 "use client";
-import { TIPOS_COMPROBANTE, TIPOS_PAGO as TIPOS_PAGO_LISTA } from "@/lib/tipos-comprobante";
+import { TIPOS_COMPROBANTE, TIPOS_PAGO as TIPOS_PAGO_LISTA, labelTipoComprobante } from "@/lib/tipos-comprobante";
 // Carga manual de un comprobante: el proveedor se busca por CUIT (o se crea) y los ítems se vinculan por alias.
 // Pago y Transferencia no son comprobantes de compra: restan la deuda y salen en el Haber de la cuenta corriente.
 import { useMemo, useState } from "react";
@@ -10,7 +10,7 @@ import { Aviso, Modal, btn, btnPrimary, etiqueta, hoy, inputCls, money } from ".
 const TIPOS: string[] = [...TIPOS_COMPROBANTE];
 const TIPOS_PAGO: string[] = [...TIPOS_PAGO_LISTA];
 const MEDIOS = ["Efectivo", "Cheque", "Tarjeta de débito", "Otro"];
-const nombreTipo = (t: string) => ({ PAGO: "Pago", TRANSFERENCIA: "Transferencia" } as Record<string, string>)[t] ?? t.replace(/_/g, " ");
+const nombreTipo = labelTipoComprobante;
 
 // Una línea por ítem: "descripción ; cantidad ; precio unitario [; descuento %] [; código]" (también con tab o |).
 function leerItems(texto: string): { items: ItemComprobante[]; errores: string[] } {

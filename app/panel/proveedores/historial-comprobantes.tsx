@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { Aviso, Modal, fechaCorta, money } from "./ui";
+import { labelTipoComprobante } from "@/lib/tipos-comprobante";
 
 type Comp = { id_comprobante: number; fecha_comprobante: string; tipo_comprobante: string; numero_comprobante: string; total_comprobante: number; estado: string };
 
@@ -42,7 +43,7 @@ export default function HistorialComprobantes({ proveedor, onCerrar }: { proveed
             {comps.map((c) => (
               <tr key={c.id_comprobante} className="hover:bg-hover">
                 <td className="px-3 py-2 whitespace-nowrap text-muted">{fechaCorta(c.fecha_comprobante)}</td>
-                <td className="px-3 py-2"><span className="text-muted text-xs">{c.tipo_comprobante.replace(/_/g, " ")}</span> {c.numero_comprobante}</td>
+                <td className="px-3 py-2"><span className="text-muted text-xs">{labelTipoComprobante(c.tipo_comprobante)}</span> {c.numero_comprobante}</td>
                 <td className={`px-3 py-2 text-right ${nc(c) ? "text-green-600 dark:text-green-400" : ""}`}>{nc(c) ? "−" : ""}{money(Number(c.total_comprobante))}</td>
                 <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTILO[c.estado] ?? "bg-line text-muted"}`}>{c.estado}</span></td>
               </tr>

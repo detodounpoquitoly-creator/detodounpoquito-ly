@@ -1,15 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
+import { labelTipoComprobante, movimientoDeTipo } from '@/lib/tipos-comprobante';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
-
-// Tipos cuyo movimiento en cta_cte es DEBITO (suma deuda) si es_custom=false.
-// Para custom, viene movimiento en el body.
-const TIPOS_DEBITO = ['FACTURA_A', 'FACTURA_B', 'FACTURA_C', 'NOTA_DEBITO_A', 'NOTA_DEBITO_B'];
 
 type ItemInput = {
   id_producto: number;
@@ -171,11 +168,11 @@ export async function POST(request: NextRequest) {
 
     // 5. Cuenta corriente (si imputa_cta_cte)
     if (imputa_cta_cte) {
-      // Determinar si es DEBITO o CREDITO
-      const esDebe = movimiento_tipo === 'debe' || TIPOS_DEBITO.includes(tipo_comprobante);
+      // Determinar si es DEBITO o CREDITO (movimiento de la base, o el del catálogo si no vino)
+      const esDebe = (movimiento_tipo ?? movimientoDeTipo(tipo_comprobante)) === 'debe';
       const tipoMov = esDebe ? 'DEBITO' : 'CREDITO';
 
-      const label = tipo_comprobante.replace(/_/g, ' ').replace('NOTA CREDITO', 'Nota de Crédito').replace('FACTURA', 'Factura');
+      const label = labelTipoComprobante(tipo_comprobante);
 
       const { error: movErr } = await supabase.from('movimientos_cuenta_proveedor').insert({
         id_proveedor,

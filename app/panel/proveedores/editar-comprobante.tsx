@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { btn, btnPrimary, inputCls, money, Modal, Aviso } from "./ui";
+import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
 
 interface ItemComp {
   id_item: number;
@@ -42,7 +43,6 @@ interface ProductoBusqueda {
   codigo_interno: string | null;
 }
 
-const TIPOS_COMP = ["FACTURA_A","FACTURA_B","FACTURA_C","NOTA_CREDITO_A","NOTA_CREDITO_B","NOTA_CREDITO_C","PRESUPUESTO","RECIBO","OTRO"];
 const ESTADOS_COMP = ["PENDIENTE","CARGADO","REVISAR","APROBADO"];
 const ESTADO_COLOR: Record<string, string> = {
   COINCIDENCIA: "text-green-600 dark:text-green-400",
@@ -75,6 +75,11 @@ export default function EditarComprobante({
 
   // Item actualizando costo
   const [actualizandoCosto, setActualizandoCosto] = useState<number | null>(null);
+
+  // Catálogo completo; si el comprobante tiene un valor histórico fuera de catálogo, se agrega para no perderlo
+  const opcionesTipo = comp && !(TIPOS_COMPROBANTE as readonly string[]).includes(comp.tipo_comprobante)
+    ? [comp.tipo_comprobante, ...TIPOS_COMPROBANTE]
+    : [...TIPOS_COMPROBANTE];
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -212,7 +217,7 @@ export default function EditarComprobante({
             <div>
               <label className="block text-xs font-semibold text-muted mb-1 uppercase tracking-wide">Tipo</label>
               <select value={comp.tipo_comprobante} onChange={(e) => set("tipo_comprobante", e.target.value)} className={inputCls}>
-                {TIPOS_COMP.map((t) => <option key={t} value={t}>{t.replace(/_/g, " ")}</option>)}
+                {opcionesTipo.map((t) => <option key={t} value={t}>{labelTipoComprobante(t)}</option>)}
               </select>
             </div>
             <div>

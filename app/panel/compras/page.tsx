@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import EditarComprobante from "@/app/panel/proveedores/editar-comprobante";
 import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
+import { TIPOS_COMPROBANTE, labelTipoComprobante, movimientoDeTipo } from "@/lib/tipos-comprobante";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type TipoComp = { id: number; nombre: string; movimiento: "debe" | "haber" | "neutral"; es_custom: boolean };
@@ -19,9 +20,6 @@ const BTN = "rounded-md border border-line px-3 py-2 text-sm font-medium hover:b
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
 let uid = 0;
 const vacia = (): Linea => ({ uid: ++uid, id_producto: "", nombre_producto: "", cantidad: "1", precio: "", desc: "0", costo_actual: null, actualizar_costo: false });
-
-// Etiqueta legible del tipo
-const labelTipo = (t: string) => t.replace(/_/g, " ").replace("NOTA CREDITO", "Nota de Crédito").replace("NOTA DEBITO", "Nota de Débito");
 
 export default function ComprobantesPage() {
   // ── Tipos ──
@@ -121,7 +119,7 @@ export default function ComprobantesPage() {
 
   // ─── Tipo seleccionado ────────────────────────────────────────────────────────
   const tipoInfo = useMemo(() => tipos.find((t) => t.nombre === tipo), [tipos, tipo]);
-  const movimiento = tipoInfo?.movimiento ?? (tipo.startsWith("FACTURA") || tipo.startsWith("NOTA_DEBITO") ? "debe" : "haber");
+  const movimiento = tipoInfo?.movimiento ?? movimientoDeTipo(tipo);
 
   // ─── Productos filtrados para búsqueda ───────────────────────────────────────
   const prodsParaBuscar: Prod[] = useMemo(() => {
@@ -278,7 +276,8 @@ export default function ComprobantesPage() {
   }), [comps, filtProv, filtTipo, filtDesde, filtHasta]);
 
   const totalFiltrado = useMemo(() => compsVisibles.reduce((s, c) => s + Number(c.total_comprobante), 0), [compsVisibles]);
-  const tiposEnLista = useMemo(() => [...new Set(comps.map((c) => c.tipo_comprobante))].sort(), [comps]);
+  // Filtro: todo el catálogo + cualquier valor que ya esté cargado (incluye históricos fuera de catálogo)
+  const tiposEnLista = useMemo(() => [...new Set([...TIPOS_COMPROBANTE, ...comps.map((c) => c.tipo_comprobante)])].sort(), [comps]);
 
   // ─── Render ──────────────────────────────────────────────────────────────────
   return (
@@ -296,15 +295,11 @@ export default function ComprobantesPage() {
             Tipo
             <div className="flex gap-2">
               <select className={I} value={tipo} onChange={(e) => { if (e.target.value === "__nuevo__") { setCreandoTipo(true); } else { setTipo(e.target.value); setCreandoTipo(false); } }}>
-                {tipos.length === 0 && (
-                  <>
-                    <option value="FACTURA_A">Factura A</option>
-                    <option value="NOTA_CREDITO_A">Nota de Crédito A</option>
-                    <option value="TRANSFERENCIA">Transferencia</option>
-                  </>
-                )}
+                {tipos.length === 0 && TIPOS_COMPROBANTE.map((t) => (
+                  <option key={t} value={t}>{labelTipoComprobante(t)}</option>
+                ))}
                 {tipos.map((t) => (
-                  <option key={t.id} value={t.nombre}>{labelTipo(t.nombre)}</option>
+                  <option key={t.nombre} value={t.nombre}>{labelTipoComprobante(t.nombre)}</option>
                 ))}
                 <option value="__nuevo__">+ Crear tipo…</option>
               </select>
@@ -562,7 +557,11 @@ export default function ComprobantesPage() {
           </select>
           <select className={BTN} value={filtTipo} onChange={(e) => setFiltTipo(e.target.value)}>
             <option value="">Todos los tipos</option>
-            {tiposEnLista.map((t) => <option key={t}>{t}</option>)}
+            {tiposEnLista.map((t) => (
+              <option key={t} value={t}>
+                {labelTipoComprobante(t)}{(TIPOS_COMPROBANTE as readonly string[]).includes(t) ? "" : ` (valor no estándar: ${t})`}
+              </option>
+            ))}
           </select>
           <input type="date" className={BTN} value={filtDesde} onChange={(e) => setFiltDesde(e.target.value)} title="Desde" />
           <input type="date" className={BTN} value={filtHasta} onChange={(e) => setFiltHasta(e.target.value)} title="Hasta" />
@@ -591,7 +590,7 @@ export default function ComprobantesPage() {
                 <tr key={c.id_comprobante} className="border-t border-line hover:bg-hover">
                   <td className="p-2">{new Date(c.fecha_comprobante + "T12:00").toLocaleDateString("es-AR")}</td>
                   <td className="p-2">{c.proveedores?.razon_social ?? "—"}</td>
-                  <td className="p-2">{labelTipo(c.tipo_comprobante)}</td>
+                  <td className="p-2">{labelTipoComprobante(c.tipo_comprobante)}</td>
                   <td className="p-2">{c.numero_comprobante}</td>
                   <td className="p-2 text-center">{c.imputa_cta_cte ? "✓" : "—"}</td>
                   <td className="p-2 text-center">{c.imputa_stock ? "✓" : "—"}</td>
