@@ -88,6 +88,9 @@ function CeldaEditable({ valor, onGuardar, tipo = "number" }: { valor: any; onGu
 
 export default function ProductosCliente({ filtroInicial = "todos" }: { filtroInicial?: Filtro }) {
   const [items, setItems] = useState<Form[]>([]);
+  // Foto efectiva: la propia; si el hijo no tiene, la del padre (solo en pantalla, no cambia la base).
+  const imagenEfectiva = (p: Form) =>
+    p.imagen_url || (p.id_producto_padre ? items.find((x) => x.id_producto === p.id_producto_padre)?.imagen_url ?? "" : "");
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>(filtroInicial);
   const [categoria, setCategoria] = useState<string>("");
@@ -642,8 +645,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
           </button>
         )}
         {can("productos.datos") && <button className={btn} onClick={() => setNuevo(true)}>+ Nuevo producto</button>}
-        <button className={btn} onClick={() => router.push("/panel/etiquetas")}>🏷 Etiquetas</button>
-        <button className={btn} onClick={() => router.push("/panel/catalogo")}>📤 Catálogo</button>
+        <button className="rounded-md border border-red-600 bg-red-500 px-3 py-2 text-sm font-semibold text-black hover:bg-red-400" onClick={() => router.push("/panel/etiquetas")}>🏷 Etiquetas</button>
+        <button className="rounded-md border border-black bg-black px-3 py-2 text-sm font-semibold text-white hover:bg-neutral-800" onClick={() => router.push("/panel/catalogo")}>📤 Catálogo</button>
         {can("ofertas") && (
           <button onClick={() => router.push("/panel/ofertas")}
             className="rounded-md border border-accent bg-accent px-3 py-2 text-sm font-bold text-accent-fg shadow-md shadow-accent/30 transition hover:-translate-y-0.5 hover:shadow-lg active:scale-95">
@@ -738,11 +741,15 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
             {visiblesPag.map((p) => (
               <tr key={p.id_producto} className={"border-t border-line hover:bg-hover/30" + (p.estado !== "ACTIVO" ? " opacity-60" : "")}>
                 <td className="p-2">
-                  <div className="flex items-center justify-center gap-2">
-                    <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, -1)}>-</button>
-                    <span className={`w-12 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
-                    <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)}>+</button>
-                  </div>
+                  {(p as any).id_producto_padre ? (
+                    <div className="text-center text-xs text-muted" title="El stock es el del producto padre">padre</div>
+                  ) : (
+                    <div className="flex items-center justify-center gap-2">
+                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, -1)}>-</button>
+                      <span className={`w-12 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
+                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)}>+</button>
+                    </div>
+                  )}
                 </td>
                 <td className="min-w-56 cursor-pointer p-2 hover:text-accent" title="Abrir edición" onClick={() => setForm(p)}>
                   <span className="font-medium">{p.nombre}</span>
@@ -802,8 +809,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   )}
                 </td>
                 <td className="p-2">
-                  {p.imagen_url ? (
-                    <img src={p.imagen_url} alt="" className="size-8 rounded border border-line object-contain" />
+                  {imagenEfectiva(p) ? (
+                    <img src={imagenEfectiva(p)} alt="" className="size-8 rounded border border-line object-contain" />
                   ) : <span className="text-xs text-muted">No</span>}
                 </td>
                 <td className="p-2 text-right">
