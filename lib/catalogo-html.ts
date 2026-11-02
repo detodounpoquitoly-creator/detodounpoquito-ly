@@ -19,6 +19,11 @@ header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0
 .chips{display:flex;gap:8px;overflow:auto;padding:12px 0}.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:9px 16px;font-size:14px;cursor:pointer;white-space:nowrap}
 .chip.on{background:var(--ac);border-color:var(--ac);color:#fff}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;padding-bottom:110px}
+.secs{display:flex;gap:8px;overflow:auto;padding:8px 0 12px}
+.sec{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-size:13px;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.sec small{opacity:.6;font-size:11px}
+.sec.on{background:var(--ac);border-color:var(--ac);color:#fff}
+@media (min-width:1000px){#app{padding-left:230px}.secs{position:fixed;left:16px;top:50%;transform:translateY(-50%);flex-direction:column;overflow:visible;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:20px;padding:12px;box-shadow:0 12px 30px -12px rgba(0,0,0,.25);z-index:20;width:190px}.sec{width:100%;border-radius:14px;padding:10px 12px;justify-content:space-between}}
 .card{background:var(--card);border-radius:16px;padding:10px;display:flex;flex-direction:column;box-shadow:0 1px 3px rgba(0,0,0,.06)}
 .im{aspect-ratio:1;background:#fdeee3;border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .im img{width:100%;height:100%;object-fit:cover}.im img.lg{width:50%;height:50%;object-fit:contain;opacity:.5}
@@ -43,7 +48,7 @@ input.f,select.f,textarea.f{width:100%;padding:12px;border:1px solid var(--line)
 <div class="dr" id="dr"><div class="pn" id="pn"></div></div>
 <script>
 var TOKEN="__TOKEN__",API="__API__";
-var D=null,cart={},cat="Todos",busq="",hecho=null,errMsg="",enviando=false;
+var D=null,cart={},cat="Todos",busq="",sec="",hecho=null,errMsg="",enviando=false;
 function dev(){var k="dtup_dev",v=null;try{v=localStorage.getItem(k);if(!v){v=crypto.randomUUID();localStorage.setItem(k,v);}}catch(e){}
  return v||(window.__d=window.__d||String(Math.random()).slice(2)+Date.now());}
 function $(s){return document.querySelector(s)}
@@ -59,14 +64,15 @@ function dibujar(){
  $("#wa1").href=waLink();
  var cats=["Todos"];D.productos.forEach(function(p){if(p.categoria&&cats.indexOf(p.categoria)<0)cats.push(p.categoria)});
  var q=busq.toLowerCase();
- var lista=D.productos.filter(function(p){return(cat==="Todos"||p.categoria===cat)&&(!q||(p.nombre+" "+(p.marca||"")).toLowerCase().indexOf(q)>=0)});
+ var lista=D.productos.filter(function(p){return(cat==="Todos"||p.categoria===cat)&&(!sec||p.seccion===sec)&&(!q||(p.nombre+" "+(p.marca||"")).toLowerCase().indexOf(q)>=0)});
  var h='<div class="hero"><h1>'+esc(D.titulo||"Todo para tu mascota")+"</h1><p>"+esc(D.texto||"Elegí tus productos y mandanos el pedido.")+'</p><a class="b b1" href="#cat" onclick="document.getElementById(\\'cat\\').scrollIntoView({behavior:\\'smooth\\'});return false">Ver el catálogo</a> <a class="b b2" href="'+waLink()+'">Consultar por WhatsApp</a></div>';
- h+='<input class="q" id="q" placeholder="Buscar por nombre o marca…" value="'+esc(busq)+'" oninput="busq=this.value;lista_()"><div class="chips" id="cat">'+cats.map(function(c){return '<button class="chip'+(c===cat?" on":"")+'" onclick="cat=this.textContent;dibujar()">'+esc(c)+"</button>"}).join("")+'</div><div class="grid" id="g"></div>';
+ h+=navSecc();h+='<input class="q" id="q" placeholder="Buscar por nombre o marca…" value="'+esc(busq)+'" oninput="busq=this.value;lista_()"><div class="chips" id="cat">'+cats.map(function(c){return '<button class="chip'+(c===cat?" on":"")+'" onclick="cat=this.textContent;dibujar()">'+esc(c)+"</button>"}).join("")+'</div><div class="grid" id="g"></div>';
  h+='<button class="fab" onclick="abrir()">🛒 Carrito <span id="cnt">0</span></button>';
- $("#app").innerHTML=h;lista_();cont();}
+ $("#app").innerHTML=h;document.querySelectorAll(".sec").forEach(function(b){b.onclick=function(){sec=b.getAttribute("data-sec")||"";dibujar()}});lista_();cont();}
+function navSecc(){var S=D.secciones||[];var h='<nav class="secs"><button class="sec'+(sec===""?" on":"")+'" data-sec="">Todas <small>'+D.productos.length+'</small></button>';S.forEach(function(s){var n=D.productos.filter(function(p){return p.seccion===s.key}).length;if(!n)return;h+='<button class="sec'+(sec===s.key?" on":"")+'" data-sec="'+s.key+'">'+s.icono+" "+esc(s.nombre)+' <small>'+n+"</small></button>"});return h+"</nav>"}
 function lista_(){
  var q=busq.toLowerCase();
- var lista=D.productos.filter(function(p){return(cat==="Todos"||p.categoria===cat)&&(!q||(p.nombre+" "+(p.marca||"")).toLowerCase().indexOf(q)>=0)});
+ var lista=D.productos.filter(function(p){return(cat==="Todos"||p.categoria===cat)&&(!sec||p.seccion===sec)&&(!q||(p.nombre+" "+(p.marca||"")).toLowerCase().indexOf(q)>=0)});
  $("#g").innerHTML=lista.map(function(p){
   var im=p.img?'<img src="'+esc(p.img)+'" loading="lazy" onerror="this.src=\\'__LOGO__\\';this.className=\\'lg\\'">':'<img class="lg" src="__LOGO__">';
   return '<div class="card"><div class="im">'+im+'</div><div class="nm">'+esc(p.nombre)+'</div><div class="mk">'+esc(p.marca||"")+(p.fraccion&&p.tipo?" · por "+esc(p.tipo):"")+'</div><div class="pr">'+money(p.precio)+(p.antes?"<s>"+money(p.antes)+"</s>":"")+'</div><button class="add" '+(p.disponible?"":"disabled ")+'onclick="agregar('+p.id+')">'+(p.disponible?"Agregar":"Sin stock")+"</button></div>"}).join("")||'<div class="cen">No hay productos con ese filtro.</div>';}

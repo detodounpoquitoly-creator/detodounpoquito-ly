@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { WA_NUMERO } from "@/lib/whatsapp";
 import { json, opciones } from "@/lib/catalogo-cors";
+import { SECCIONES_TIENDA, seccionDe } from "@/lib/secciones-tienda";
 
 export const OPTIONS = opciones;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,8 +39,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
     const base = c.lista === "reventa" ? precio.get(p.id_producto) : Number(p.precio_publico);
     if (!base || base <= 0) return [];
     const oferta = c.lista === "publico" && p.precio_oferta && Number(p.precio_oferta) < base ? Number(p.precio_oferta) : null;
-    return [{ id: p.id_producto, nombre: p.nombre, marca: p.marca, categoria: p.categoria, img: p.imagen_url, fraccion: !!p.es_fraccion, tipo: p.tipo_fraccion, disponible: p.disponible !== false, precio: oferta ?? base, antes: oferta ? base : null }];
+    return [{ id: p.id_producto, nombre: p.nombre, marca: p.marca, categoria: p.categoria, seccion: seccionDe(p), img: p.imagen_url, fraccion: !!p.es_fraccion, tipo: p.tipo_fraccion, disponible: p.disponible !== false, precio: oferta ?? base, antes: oferta ? base : null }];
   });
   const { data: medios } = await sb.from("medios_pago").select("id_medio,nombre").eq("activo", true).order("id_medio");
-  return json({ titulo: c.titulo, texto: c.texto, lista: c.lista, vence_en: c.vence_en, wa: WA_NUMERO, medios: medios ?? [], productos });
+  return json({ secciones: SECCIONES_TIENDA, titulo: c.titulo, texto: c.texto, lista: c.lista, vence_en: c.vence_en, wa: WA_NUMERO, medios: medios ?? [], productos });
 }
