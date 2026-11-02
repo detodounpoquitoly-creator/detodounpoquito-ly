@@ -90,6 +90,23 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>(filtroInicial);
   const [categoria, setCategoria] = useState<string>("");
+  // Presentaciones hijas (x1, x3, x5). Existentes = hijos reales en la base. Marcas pendientes = solo en pantalla, todavía no crean nada.
+  const [presGrilla, setPresGrilla] = useState<Record<number, Set<number>>>({});
+  const presPorPadre = useMemo(() => {
+    const m = new Map<number, Set<number>>();
+    for (const x of items as any[]) {
+      if (x.id_producto_padre && x.cantidad_fraccion) {
+        if (!m.has(x.id_producto_padre)) m.set(x.id_producto_padre, new Set());
+        m.get(x.id_producto_padre)!.add(Number(x.cantidad_fraccion));
+      }
+    }
+    return m;
+  }, [items]);
+  const togglePresGrilla = (id: number, n: number) => setPresGrilla((s) => {
+    const cur = new Set(s[id] ?? []);
+    if (cur.has(n)) cur.delete(n); else cur.add(n);
+    return { ...s, [id]: cur };
+  });
   const [pagina, setPagina] = useState(0);
   const [sel, setSel] = useState<Set<number>>(new Set());
   // form: edición de un producto existente. nuevo: alta con el formulario único (components/panel/ProductoForm).
@@ -671,6 +688,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <th className="p-2 text-right w-28">Costo c/IVA</th>
                 </>
               )}
+              <th className="p-2 text-center w-40">Presentaciones</th>
               <th className="p-2 w-20">Imagen</th>
               <th className="p-2 text-right">Acciones</th>
             </tr>
@@ -712,6 +730,22 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     </td>
                   </>
                 )}
+                <td className="p-2 text-center">
+                  {(p as any).id_producto_padre ? <span className="text-xs text-muted">hija</span> : (
+                    <div className="flex justify-center gap-2 text-xs">
+                      {[1, 3, 5].map((n) => {
+                        const existe = presPorPadre.get(p.id_producto!)?.has(n) ?? false;
+                        const marcado = existe || (presGrilla[p.id_producto!]?.has(n) ?? false);
+                        return (
+                          <label key={n} title={existe ? `Ya existe x${n}` : `Marcar x${n} (todavía no se crea)`} className="flex items-center gap-1">
+                            <input type="checkbox" className="accent-accent" checked={marcado} disabled={existe} onChange={() => togglePresGrilla(p.id_producto!, n)} />
+                            x{n}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </td>
                 <td className="p-2">
                   {p.imagen_url ? (
                     <img src={p.imagen_url} alt="" className="size-8 rounded border border-line object-contain" />
