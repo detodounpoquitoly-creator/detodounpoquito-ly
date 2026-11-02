@@ -63,7 +63,7 @@ async function consultarIA(messages: Mensaje[]): Promise<Interpretacion> {
     raw = await llamarOpenAICompatible(
       "https://api.groq.com/openai/v1/chat/completions",
       clave(["GROQ_API_KEY"]),
-      process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+      process.env.GROQ_MODEL || "openai/gpt-oss-20b",
       messages,
     );
   } else if (proveedor === "anthropic") {
@@ -119,13 +119,3 @@ export async function POST(req: NextRequest) {
   });
 }
 
-// TEMPORAL (diagnóstico de modelos Groq disponibles para la cuenta). Se quita después de elegir el modelo.
-export async function GET() {
-  const { user, rol } = await usuarioActual();
-  if (!user || rol !== "administrador") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-  const k = process.env.GROQ_API_KEY;
-  if (!k) return NextResponse.json({ error: "Falta GROQ_API_KEY" }, { status: 500 });
-  const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${k.trim()}` } });
-  const d = await r.json().catch(() => ({}));
-  return NextResponse.json({ status: r.status, modelos: (d?.data ?? []).map((m: { id: string }) => m.id) });
-}
