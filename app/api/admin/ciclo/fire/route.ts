@@ -5,7 +5,7 @@ import { listarCarpeta } from '@/lib/google-drive';
 const CARPETA = 'Comprobantes Recibidos';
 
 // Revisa la carpeta de Google Drive de comprobantes recibidos (lectura directa, sin rutinas de Anthropic).
-// Requiere GOOGLE_SERVICE_ACCOUNT_JSON en Vercel y la carpeta compartida con esa cuenta.
+// Credencial: OAuth del administrador (GOOGLE_OAUTH_*) o, en su defecto, cuenta de servicio (ver lib/google-drive.ts).
 export async function POST() {
   const { user, rol } = await usuarioActual();
   if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });

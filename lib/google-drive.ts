@@ -1,15 +1,32 @@
-// Lectura de Google Drive con cuenta de servicio (REST, sin dependencias).
-// Credencial: variable GOOGLE_SERVICE_ACCOUNT_JSON (JSON completo de la cuenta de servicio).
-// La carpeta debe estar compartida con el email de la cuenta de servicio (lector).
+// Lectura de Google Drive (REST, sin dependencias), solo lectura.
+// Prioridad de credenciales:
+//  1) OAuth con la cuenta del administrador: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, GOOGLE_OAUTH_REFRESH_TOKEN.
+//  2) Cuenta de servicio (fallback): GOOGLE_SERVICE_ACCOUNT_JSON o GOOGLE_SERVICE_ACCOUNT.
 import { createSign } from 'crypto';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+export const OAUTH_SCOPE = SCOPE;
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 
 type ServiceAccount = { client_email: string; private_key: string };
 
 export type ArchivoDrive = { id: string; name: string; mimeType: string; modifiedTime: string; size?: string };
+
+async function tokenOAuth(): Promise<string | null> {
+  const id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+  const secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+  const refresh = process.env.GOOGLE_OAUTH_REFRESH_TOKEN;
+  if (!id || !secret || !refresh) return null;
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: id, client_secret: secret, refresh_token: refresh }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.access_token) throw new Error(`Google rechazó el token OAuth (${res.status}). Repetí la autorización del administrador.`);
+  return data.access_token as string;
+}
 
 function leerCredencial(): ServiceAccount {
   // Acepta el nombre estándar y el que quedó cargado en Vercel.
@@ -26,6 +43,8 @@ function leerCredencial(): ServiceAccount {
 }
 
 async function tokenDeAcceso(): Promise<string> {
+  const oauth = await tokenOAuth();
+  if (oauth) return oauth;
   const sa = leerCredencial();
   const ahora = Math.floor(Date.now() / 1000);
   const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
