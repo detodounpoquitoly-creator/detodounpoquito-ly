@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
+import { MAX_BANNERS, vigente } from "@/lib/ofertas";
 
 const sb = supabaseBrowser();
 type Prod = { id_producto: number; nombre: string; precio_publico: number | null };
@@ -40,7 +41,7 @@ export default function OfertasPage() {
     const pr = Number(precio), p = prods.find((x) => x.id_producto === Number(idp));
     if (!p || !(pr > 0)) return setMsg("Elegí producto y precio de oferta.");
     if (p.precio_publico != null && pr >= p.precio_publico) return setMsg("La oferta tiene que ser menor al precio público.");
-    if (esBanner && bannersVigentes() >= 2) return setMsg("Ya hay 2 ofertas en banner. Quitá una antes de sumar otra.");
+    if (esBanner && bannersVigentes() >= MAX_BANNERS) return setMsg(`Ya hay ${MAX_BANNERS} ofertas en banner. Quitá una antes de sumar otra.`);
     const r = await sb.from("ofertas").insert({ id_producto: p.id_producto, precio_oferta: pr, banner: esBanner, hasta: hasta ? new Date(hasta + "T23:59:59").toISOString() : null }).select("id_oferta").single();
     if (r.error) return setMsg(r.error.message);
     const aviso = await fetch("/api/push/oferta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id_oferta: r.data.id_oferta }) });
@@ -51,7 +52,7 @@ export default function OfertasPage() {
   }
   const bannersVigentes = () => ofs.filter((o) => o.banner && vigente(o)).length;
   async function alternarBanner(o: Of) {
-    if (!o.banner && bannersVigentes() >= 2) return setMsg("Ya hay 2 ofertas en banner. Quitá una antes de sumar otra.");
+    if (!o.banner && bannersVigentes() >= MAX_BANNERS) return setMsg(`Ya hay ${MAX_BANNERS} ofertas en banner. Quitá una antes de sumar otra.`);
     const r = await sb.from("ofertas").update({ banner: !o.banner }).eq("id_oferta", o.id_oferta);
     if (r.error) return setMsg(r.error.message); cargar();
   }
@@ -63,7 +64,6 @@ export default function OfertasPage() {
     const r = await sb.from("ofertas").delete().eq("id_oferta", o.id_oferta);
     if (r.error) return setMsg(r.error.message); cargar();
   }
-  const vigente = (o: Of) => o.activa && new Date(o.desde) <= new Date() && (!o.hasta || new Date(o.hasta) > new Date());
 
   return (
     <div className="space-y-4">
@@ -77,7 +77,7 @@ export default function OfertasPage() {
         <label className="text-sm">Precio de oferta<input type="number" step="any" className={input} value={precio} onChange={(e) => setPrecio(e.target.value)} /></label>
         <label className="text-sm">Hasta (opcional)<input type="date" className={input} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
         <div className="flex items-center gap-3 sm:col-span-4">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={esBanner} onChange={(e) => setEsBanner(e.target.checked)} /> Mostrar como banner (máx. 2)</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={esBanner} onChange={(e) => setEsBanner(e.target.checked)} /> Mostrar como banner (máx. {MAX_BANNERS})</label>
           <button className={btn} onClick={crear}>Crear oferta</button>
           {msg && <span className="text-sm text-muted">{msg}</span>}
         </div>
