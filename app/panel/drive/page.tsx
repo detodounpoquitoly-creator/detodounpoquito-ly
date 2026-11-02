@@ -2,6 +2,7 @@ import Link from "next/link";
 import { supabaseServer } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
+import ActualizarDrive from "./actualizar-drive";
 
 export const metadata = {
   title: "Drive",
@@ -160,14 +161,7 @@ export default async function DrivePage({
     <div className="space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold">Drive</h1>
-        <button
-          type="button"
-          disabled
-          title="Requiere la Service Account de Google Drive"
-          className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm opacity-60"
-        >
-          Actualizar carpeta Comprobantes Recibidos
-        </button>
+        <ActualizarDrive />
       </div>
 
       <nav className="flex flex-wrap gap-2" aria-label="Secciones de Drive">
