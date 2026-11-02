@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
     const { fraccion, id_producto_padre } = body;
     if (!id_producto_padre || !fraccion.nombre?.trim() || !(fraccion.cantidad > 0)) return err("Datos de fracción incompletos");
     const { data: padre } = await sb.from("productos")
-      .select("categoria, marca, tiene_iva, percepcion_pct, retencion_pct, tipo_fraccion, estado, visible_web")
+      .select("categoria, marca, tiene_iva, percepcion_pct, retencion_pct, tipo_fraccion, estado, visible_web, imagen_url")
       .eq("id_producto", id_producto_padre).single();
     if (!padre) return err("Producto padre no encontrado", 404);
 
@@ -70,6 +70,7 @@ export async function POST(req: NextRequest) {
       es_fraccion: true, tipo_fraccion: padre.tipo_fraccion, cantidad_fraccion: fraccion.cantidad, id_producto_padre,
       stock_minimo: 0, estado: padre.estado, visible_web: padre.visible_web,
       tiene_iva: padre.tiene_iva, percepcion_pct: padre.percepcion_pct, retencion_pct: padre.retencion_pct,
+      imagen_url: padre.imagen_url ?? null, // la foto de la presentación es la del padre (se copia del servidor, no la sube el usuario)
       usuario_actualizacion: user.email,
     }).select("id_producto").single();
     if (e1 || !frac) return err(e1?.message ?? "Error al crear la fracción", 500);

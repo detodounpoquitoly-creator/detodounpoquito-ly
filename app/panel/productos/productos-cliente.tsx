@@ -723,7 +723,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)}>+</button>
                   </div>
                 </td>
-                <td className="min-w-56 p-2">
+                <td className="min-w-56 cursor-pointer p-2 hover:text-accent" title="Abrir edición" onClick={() => setForm(p)}>
                   <span className="font-medium">{p.nombre}</span>
                   <span className="block text-xs text-muted">Cód. {p.codigo_interno}</span>
                 </td>
