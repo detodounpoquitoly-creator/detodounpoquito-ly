@@ -69,6 +69,10 @@ export async function POST(req: NextRequest) {
           texto: `Entendido. Voy a procesar la acción de ${content.accion} para ${content.producto}.`
         });
       }
+      if (!groqRes.ok) {
+        const detalle = await groqRes.text().catch(() => "");
+        console.error("Groq respondió con error:", groqRes.status, detalle.slice(0, 300));
+      }
     } catch (e) {
       console.error("Groq API Error:", e);
     }
