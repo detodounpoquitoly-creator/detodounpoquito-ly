@@ -112,7 +112,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     try {
       const res = await fetch("/api/stock/nuevo", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fraccion: { nombre: `${p.nombre.trim()} — x${n} ${p.tipo_fraccion}`, cantidad: n, costo: pr.costo, precioPublico: pr.precio, precioReventa: pr.reventa }, id_producto_padre: p.id_producto }),
+        body: JSON.stringify({ fraccion: { nombre: `${p.nombre.trim()} — x${n}${p.tipo_fraccion ? " " + p.tipo_fraccion : ""}`, cantidad: n, costo: pr.costo, precioPublico: pr.precio, precioReventa: pr.reventa }, id_producto_padre: p.id_producto }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
       setMsg(`Creada x${n} de ${p.nombre} (con la foto del padre).`);
