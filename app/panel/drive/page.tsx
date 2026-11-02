@@ -92,7 +92,7 @@ export default async function DrivePage({
   const { data: { user } } = await sb.auth.getUser();
   if (!user) redirect("/login");
 
-  const [compsRes, movsRes, itemsRes, listasRes, provsRes] = await Promise.all([
+  const [compsRes, movsRes, itemsRes, provsRes] = await Promise.all([
     sb.from("comprobantes_compra")
       .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,id_proveedor,proveedores(razon_social)")
       .order("fecha_comprobante", { ascending: false }).limit(5000),
@@ -102,16 +102,12 @@ export default async function DrivePage({
     sb.from("items_compra")
       .select("id_item,cantidad,precio_unitario,estado_coincidencia,id_producto,comprobantes_compra!inner(fecha_comprobante,id_proveedor,proveedores(razon_social))")
       .order("id_item", { ascending: false }).limit(5000),
-    sb.from("listas_importadas")
-      .select("id_lista_importada,id_proveedor,nombre_lista,fecha_lista,fecha_registro,filas_totales,proveedores(razon_social)")
-      .order("fecha_lista", { ascending: false, nullsFirst: false }).order("fecha_registro", { ascending: false }).limit(2000),
     sb.from("proveedores").select("id_proveedor,razon_social").ilike("estado", "activo").order("razon_social"),
   ]);
 
   const compsAll = (compsRes.data ?? []) as unknown as Comp[];
   const movsAll = (movsRes.data ?? []) as unknown as Mov[];
   const items = (itemsRes.data ?? []) as unknown as Item[];
-  const listas = (listasRes.data ?? []) as unknown as Lista[];
   const provs = provsRes.data ?? [];
   const provNombre = new Map(provs.map((p) => [p.id_proveedor, p.razon_social]));
 
@@ -145,9 +141,24 @@ export default async function DrivePage({
   const mapeados = items.filter((i) => ingresoEstado(i) === "mapeado" || ingresoEstado(i) === "manual").length;
   const descartados = items.filter((i) => ingresoEstado(i) === "descartado").length;
 
-  // ── Listas: última por proveedor (fecha de lista más reciente) ──
-  const ultimaPorProv = new Map<number, Lista>();
-  for (const l of listas) if (!ultimaPorProv.has(l.id_proveedor)) ultimaPorProv.set(l.id_proveedor, l);
+  // ── Listas: misma fuente que la vista de proveedores (historial_costos_producto, tipo_fuente 'lista') ──
+  const docsLista: { id_proveedor: number; numero_documento: string | null; fecha_documento: string | null }[] = [];
+  for (let a = 0; a < 50000; a += 1000) {
+    const { data } = await sb.from("historial_costos_producto")
+      .select("id_proveedor,numero_documento,fecha_documento").eq("tipo_fuente", "lista")
+      .order("id_historial").range(a, a + 999);
+    if (!data || data.length === 0) break;
+    docsLista.push(...(data as typeof docsLista));
+    if (data.length < 1000) break;
+  }
+  const listaResumen = new Map<number, { docs: Set<string>; ultima: string | null; ultimoDoc: string | null }>();
+  for (const d of docsLista) {
+    const r = listaResumen.get(d.id_proveedor) ?? { docs: new Set<string>(), ultima: null, ultimoDoc: null };
+    const doc = d.numero_documento ?? "";
+    r.docs.add(doc);
+    if (d.fecha_documento && (!r.ultima || d.fecha_documento > r.ultima)) { r.ultima = d.fecha_documento; r.ultimoDoc = doc; }
+    listaResumen.set(d.id_proveedor, r);
+  }
 
   const tabHref = (t: string, extra = "") => `/panel/drive?tab=${t}${extra}`;
 
@@ -303,20 +314,19 @@ export default async function DrivePage({
             <table className="w-full">
               <thead>
                 <tr>
-                  <th className={th}>Proveedor</th><th className={th}>Última lista</th><th className={th}>Fecha de la lista</th>
-                  <th className={th}>Filas</th><th className={th}>Confirmación</th>
+                  <th className={th}>Proveedor</th><th className={th}>Listas cargadas</th><th className={th}>Última lista (documento)</th>
+                  <th className={th}>Fecha de la última lista</th>
                 </tr>
               </thead>
               <tbody>
                 {provs.map((p) => {
-                  const u = ultimaPorProv.get(p.id_proveedor) ?? null;
+                  const r = listaResumen.get(p.id_proveedor);
                   return (
                     <tr key={p.id_proveedor} className="border-t border-line">
                       <td className={td}>{p.razon_social}</td>
-                      <td className={td}>{u?.nombre_lista ?? "—"}</td>
-                      <td className={td}>{u ? fecha(u.fecha_lista) : "—"}</td>
-                      <td className={td}>{u?.filas_totales ?? "—"}</td>
-                      <td className={td}>{u ? `Cargada el ${fecha(u.fecha_registro)}` : "Sin lista cargada"}</td>
+                      <td className={td}>{r ? r.docs.size : 0}</td>
+                      <td className={td}>{r?.ultimoDoc || "—"}</td>
+                      <td className={td}>{r?.ultima ? fecha(r.ultima) : "Sin lista cargada"}</td>
                     </tr>
                   );
                 })}
