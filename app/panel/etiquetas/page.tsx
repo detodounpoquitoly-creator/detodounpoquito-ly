@@ -29,12 +29,16 @@ export default function EtiquetasPage() {
   const [sel, setSel] = useState<Sel[]>([]);
   const [cfg, setCfg] = useState<Cfg>(CFG0);
   const [cambios, setCambios] = useState<Cambio[]>([]);
+  const [padres, setPadres] = useState<{ id: number; padre: number | null; cantidad: number | null }[]>([]);
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
     try { const g = localStorage.getItem("etiquetas_cfg"); if (g) setCfg({ ...CFG0, ...JSON.parse(g) }); } catch {}
     traerTodo<Prod>((a, b) => sb.from("panel_productos").select("id_producto,codigo_interno,nombre,es_fraccion,tipo_fraccion,precio_publico,precio_reventa").order("nombre").order("id_producto").range(a, b))
       .then((r) => { if (r.error) setMsg(r.error.message); setProds((r.data ?? []) as Prod[]); });
+    // Vínculo padre → presentaciones hijas (x1/x3/x5). panel_productos no lo expone, así que se lee de productos.
+    traerTodo<{ id_producto: number; id_producto_padre: number | null; cantidad_fraccion: number | null }>((a, b) => sb.from("productos").select("id_producto,id_producto_padre,cantidad_fraccion").order("id_producto").range(a, b))
+      .then((r) => { if (!r.error) setPadres((r.data ?? []).map((x) => ({ id: x.id_producto, padre: x.id_producto_padre, cantidad: x.cantidad_fraccion }))); });
     // Últimos precios modificados (si el usuario no puede leer precios, la lista queda vacía).
     sb.from("precios").select("id_producto,fecha_actualizacion").not("fecha_actualizacion", "is", null).order("fecha_actualizacion", { ascending: false }).limit(30)
       .then((r) => setCambios((r.data ?? []) as Cambio[]));
@@ -44,11 +48,24 @@ export default function EtiquetasPage() {
   const porId = useMemo(() => new Map(prods.map((p) => [p.id_producto, p])), [prods]);
   const precioDe = (p?: Prod) => Number((cfg.precio === "reventa" ? p?.precio_reventa : p?.precio_publico) ?? 0);
   const etiquetaDe = (p: Prod) => p.nombre + (p.es_fraccion && p.tipo_fraccion && !p.nombre.toLowerCase().includes(p.tipo_fraccion.toLowerCase()) ? ` x ${p.tipo_fraccion}` : "");
+  // Presentaciones hijas: no aparecen como filas sueltas; se agregan con los botones de su padre.
+  const cantidadDe = useMemo(() => new Map(padres.map((x) => [x.id, x.cantidad ?? 0])), [padres]);
+  const esHijo = useMemo(() => new Set(padres.filter((x) => x.padre != null).map((x) => x.id)), [padres]);
+  const hijosDe = useMemo(() => {
+    const m = new Map<number, Prod[]>();
+    for (const x of padres) {
+      if (x.padre == null) continue;
+      const h = porId.get(x.id); if (!h) continue;
+      m.set(x.padre, [...(m.get(x.padre) ?? []), h]);
+    }
+    for (const arr of m.values()) arr.sort((a, b) => (cantidadDe.get(a.id_producto) ?? 0) - (cantidadDe.get(b.id_producto) ?? 0));
+    return m;
+  }, [padres, porId, cantidadDe]);
   const resultados = useMemo(() => {
     const t = q.trim().toLowerCase();
     if (!t) return [];
-    return prods.filter((p) => (tipo === "todos" || (tipo === "fraccion") === p.es_fraccion) && [p.nombre, p.codigo_interno].join(" ").toLowerCase().includes(t)).slice(0, 40);
-  }, [prods, q, tipo]);
+    return prods.filter((p) => !esHijo.has(p.id_producto) && (tipo === "todos" || (tipo === "fraccion") === p.es_fraccion) && [p.nombre, p.codigo_interno].join(" ").toLowerCase().includes(t)).slice(0, 40);
+  }, [prods, q, tipo, esHijo]);
 
   const agregar = (p: Prod) => setSel((s) => (s.some((x) => x.id === p.id_producto) ? s : [...s, { id: p.id_producto, nombre: etiquetaDe(p), copias: 1 }]));
   const cambiar = (id: number, c: Partial<Sel>) => setSel((s) => s.map((x) => (x.id === id ? { ...x, ...c } : x)));
@@ -122,7 +139,21 @@ export default function EtiquetasPage() {
                       <tr key={p.id_producto} className={`border-t border-line ${zebra(idx)}`}>
                         <td className={td}>{etiquetaDe(p)}</td>
                         <td className={`${td} text-right font-mono`}>{plata(precioDe(p))}</td>
-                        <td className={`${td} text-right`}><button className={btnFila} onClick={() => agregar(p)}>Agregar</button></td>
+                        <td className={`${td} text-right`}>
+                          <div className="flex flex-wrap justify-end gap-1">
+                            <button className={btnFila} onClick={() => agregar(p)}>Agregar</button>
+                            {(hijosDe.get(p.id_producto) ?? []).map((h) => {
+                              const sinPrecio = precioDe(h) <= 0;
+                              return (
+                                <button key={h.id_producto} className={btnFila} disabled={sinPrecio}
+                                  title={sinPrecio ? "Esta presentación no tiene precio cargado" : `Agregar ${etiquetaDe(h)}`}
+                                  onClick={() => agregar(h)}>
+                                  x{cantidadDe.get(h.id_producto)} · {sinPrecio ? "sin precio" : plata(precioDe(h))}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
