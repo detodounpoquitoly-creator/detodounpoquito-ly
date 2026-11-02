@@ -74,6 +74,7 @@ const CATEGORIAS = ["ALIMENTOS", "ARTÍCULOS", "QUÍMICOS"] as const;
 
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
+const selectCls = "rounded border border-line bg-panel px-2 py-1 text-sm";
 
 function CeldaEditable({ valor, onGuardar, tipo = "number" }: { valor: any; onGuardar: (v: any) => void; tipo?: "number" | "boolean" }) {
   const [v, setV] = useState(String(valor));
@@ -619,6 +620,9 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
   };
   const num = (k: keyof Form) => (e: any) => set(k, Number(e.target.value));
 
+  // Filtros que se muestran según permisos (los de costo solo con productos.costos; duplicados solo administrador).
+  const filtrosVisibles = filtros.filter((x) => (!["sincosto", "revisar", "lista", "bajo", "alza"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador"));
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -663,22 +667,19 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {["", ...CATEGORIAS].map((c) => (
-          <button key={c || "todas"} onClick={() => { setCategoria(c); setPagina(0); setSel(new Set()); }}
-            className={`rounded-full border px-4 py-2 text-sm ${categoria === c ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
-            {c || "Todas las categorías"}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {filtros.filter((x) => (!["sincosto", "revisar", "lista", "bajo", "alza"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador")).map((x) => (
-          <button key={x.k} onClick={() => { setFiltro(x.k); setPagina(0); setSel(new Set()); }}
-            className={`rounded-full border px-4 py-2 text-sm ${x.k === "alza" ? (filtro === x.k ? "border-red-600 bg-red-600 font-semibold text-white" : "border-red-500 font-semibold text-red-600 hover:bg-red-50") : filtro === x.k ? "border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>
-            {x.t} ({cuenta[x.k] ?? 0})
-          </button>
-        ))}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs text-muted">Categoría
+          <select className={selectCls + " ml-1"} value={categoria} onChange={(e) => { setCategoria(e.target.value); setPagina(0); setSel(new Set()); }}>
+            <option value="">Todas</option>
+            {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-muted">Filtro
+          <select className={selectCls + " ml-1" + (filtro === "alza" ? " !border-red-500 font-semibold text-red-600" : "")} value={filtro}
+            onChange={(e) => { setFiltro(e.target.value as Filtro); setPagina(0); setSel(new Set()); }}>
+            {filtrosVisibles.map((x) => <option key={x.k} value={x.k}>{x.t} ({cuenta[x.k] ?? 0})</option>)}
+          </select>
+        </label>
         {filtrados.length > POR_PAGINA && (
           <button className={btn} onClick={() => setSel(new Set(filtrados.map((p) => p.id_producto!)))}>
             Seleccionar los {filtrados.length} del filtro
