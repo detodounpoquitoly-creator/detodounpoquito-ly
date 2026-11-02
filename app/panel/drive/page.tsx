@@ -270,8 +270,7 @@ export default async function DrivePage({ searchParams }: { searchParams: Promis
                 ))}
                 </tbody>
               </table>
-            </div>
-          )}
+          </div>
         </section>
       )}
     </div>
