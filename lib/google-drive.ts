@@ -12,8 +12,9 @@ type ServiceAccount = { client_email: string; private_key: string };
 export type ArchivoDrive = { id: string; name: string; mimeType: string; modifiedTime: string; size?: string };
 
 function leerCredencial(): ServiceAccount {
-  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
-  if (!raw) throw new Error('Variable GOOGLE_SERVICE_ACCOUNT_JSON no configurada en Vercel.');
+  // Acepta el nombre estándar y el que quedó cargado en Vercel.
+  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? process.env.GOOGLE_SERVICE_ACCOUNT;
+  if (!raw) throw new Error('Falta la credencial de Google: definí GOOGLE_SERVICE_ACCOUNT_JSON (o GOOGLE_SERVICE_ACCOUNT) en Vercel.');
   let j: ServiceAccount;
   try {
     j = JSON.parse(raw);
