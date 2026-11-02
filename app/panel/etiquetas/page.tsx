@@ -8,15 +8,24 @@ type Prod = { id_producto: number; codigo_interno: string; nombre: string; es_fr
 type Sel = { id: number; nombre: string; copias: number };
 type Cfg = { ancho: number; alto: number; letraNombre: number; letraPrecio: number; precio: "publico" | "reventa" };
 type Cambio = { id_producto: number; fecha_actualizacion: string };
+type Tipo = "todos" | "fraccion" | "unidad";
 
 const CFG0: Cfg = { ancho: 8, alto: 8, letraNombre: 28, letraPrecio: 48, precio: "publico" };
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
+const selectCls = "rounded border border-line bg-panel px-2 py-1 text-sm";
 const btn = "min-h-11 rounded-md border border-line px-4 py-2 text-sm hover:bg-hover";
+const btnFila = "min-h-11 rounded-md border border-line px-3 py-1 text-sm hover:bg-hover";
+const card = "space-y-3 rounded-lg border border-line bg-panel p-4";
+const titulo = "text-sm font-semibold text-muted";
+const th = "p-2 text-left text-xs font-semibold text-muted";
+const td = "p-2 text-sm";
+const zebra = (idx: number) => (idx % 2 === 1 ? "bg-hover/40" : "");
 const plata = (n: number) => "$" + Math.round(n).toLocaleString("es-AR");
 
 export default function EtiquetasPage() {
   const [prods, setProds] = useState<Prod[]>([]);
   const [q, setQ] = useState("");
+  const [tipo, setTipo] = useState<Tipo>("todos");
   const [sel, setSel] = useState<Sel[]>([]);
   const [cfg, setCfg] = useState<Cfg>(CFG0);
   const [cambios, setCambios] = useState<Cambio[]>([]);
@@ -38,8 +47,8 @@ export default function EtiquetasPage() {
   const resultados = useMemo(() => {
     const t = q.trim().toLowerCase();
     if (!t) return [];
-    return prods.filter((p) => [p.nombre, p.codigo_interno].join(" ").toLowerCase().includes(t)).slice(0, 40);
-  }, [prods, q]);
+    return prods.filter((p) => (tipo === "todos" || (tipo === "fraccion") === p.es_fraccion) && [p.nombre, p.codigo_interno].join(" ").toLowerCase().includes(t)).slice(0, 40);
+  }, [prods, q, tipo]);
 
   const agregar = (p: Prod) => setSel((s) => (s.some((x) => x.id === p.id_producto) ? s : [...s, { id: p.id_producto, nombre: etiquetaDe(p), copias: 1 }]));
   const cambiar = (id: number, c: Partial<Sel>) => setSel((s) => s.map((x) => (x.id === id ? { ...x, ...c } : x)));
@@ -86,45 +95,71 @@ export default function EtiquetasPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Etiquetas</h1>
+      <h1 className="text-2xl font-semibold">Etiquetas</h1>
       {msg && <p className="text-sm text-muted">{msg}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">
-          <section className="space-y-2 rounded-lg border border-line p-3">
-            <b className="text-sm">1. Buscar y agregar productos (incluye fracciones)</b>
-            <input className={input} placeholder="Nombre o código…" value={q} onChange={(e) => setQ(e.target.value)} />
-            <ul className="max-h-64 divide-y divide-line overflow-auto text-sm">
-              {resultados.map((p) => (
-                <li key={p.id_producto}>
-                  <button className="flex min-h-11 w-full items-center justify-between gap-2 p-2 text-left hover:bg-hover" onClick={() => agregar(p)}>
-                    <span>{etiquetaDe(p)}</span><span className="shrink-0">{plata(precioDe(p))} ＋</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+          <section className={card}>
+            <p className={titulo}>1. Buscar y agregar productos (incluye fracciones)</p>
+            <div className="flex flex-wrap items-end gap-2">
+              <input className={input + " max-w-xs"} placeholder="Nombre o código…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <label className="text-xs text-muted">Tipo
+                <select className={selectCls + " ml-1"} value={tipo} onChange={(e) => setTipo(e.target.value as Tipo)}>
+                  <option value="todos">Todos</option>
+                  <option value="fraccion">Fraccionados</option>
+                  <option value="unidad">Sin fraccionar</option>
+                </select>
+              </label>
+            </div>
+            {resultados.length > 0 && (
+              <div className="max-h-64 overflow-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr><th className={th}>Producto</th><th className={`${th} text-right`}>Precio</th><th className={th}><span className="sr-only">Acción</span></th></tr>
+                  </thead>
+                  <tbody>
+                    {resultados.map((p, idx) => (
+                      <tr key={p.id_producto} className={`border-t border-line ${zebra(idx)}`}>
+                        <td className={td}>{etiquetaDe(p)}</td>
+                        <td className={`${td} text-right font-mono`}>{plata(precioDe(p))}</td>
+                        <td className={`${td} text-right`}><button className={btnFila} onClick={() => agregar(p)}>Agregar</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {!!q.trim() && resultados.length === 0 && <p className="text-sm text-muted">Ningún producto coincide con la búsqueda.</p>}
           </section>
           {cambios.length > 0 && (
-            <section className="space-y-2 rounded-lg border border-line p-3">
-              <b className="text-sm">Últimas modificaciones de precio (para reimprimir)</b>
-              <ul className="max-h-64 divide-y divide-line overflow-auto text-sm">
-                {cambios.filter((c) => porId.has(c.id_producto)).map((c) => {
-                  const p = porId.get(c.id_producto)!;
-                  return (
-                    <li key={c.id_producto}>
-                      <button className="flex min-h-11 w-full items-center justify-between gap-2 p-2 text-left hover:bg-hover" onClick={() => agregar(p)}>
-                        <span>{etiquetaDe(p)}<span className="block text-xs text-muted">{new Date(c.fecha_actualizacion).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</span></span>
-                        <span className="shrink-0">{plata(precioDe(p))} ＋</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+            <section className={card}>
+              <p className={titulo}>Últimas modificaciones de precio (para reimprimir)</p>
+              <div className="max-h-64 overflow-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr><th className={th}>Producto</th><th className={th}>Modificado</th><th className={`${th} text-right`}>Precio</th><th className={th}><span className="sr-only">Acción</span></th></tr>
+                  </thead>
+                  <tbody>
+                    {cambios.filter((c) => porId.has(c.id_producto)).map((c, idx) => {
+                      const p = porId.get(c.id_producto)!;
+                      return (
+                        <tr key={`${c.id_producto}-${c.fecha_actualizacion}`} className={`border-t border-line ${zebra(idx)}`}>
+                          <td className={td}>{etiquetaDe(p)}</td>
+                          <td className={td}>{new Date(c.fecha_actualizacion).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</td>
+                          <td className={`${td} text-right font-mono`}>{plata(precioDe(p))}</td>
+                          <td className={`${td} text-right`}><button className={btnFila} onClick={() => agregar(p)}>Agregar</button></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </section>
           )}
         </div>
         <div className="space-y-4">
-          <section className="space-y-3 rounded-lg border border-line p-3">
-            <b className="text-sm">2. Medidas y letra</b>
+          <section className={card}>
+            <p className={titulo}>2. Medidas y letra</p>
             <div className="grid grid-cols-2 gap-3 text-sm">
               <label>Ancho (cm)<input type="number" step="0.1" className={input} value={cfg.ancho} onChange={num("ancho")} /></label>
               <label>Alto (cm)<input type="number" step="0.1" className={input} value={cfg.alto} onChange={num("alto")} /></label>
@@ -145,8 +180,8 @@ export default function EtiquetasPage() {
             </div>
             <p className="text-xs text-muted">Si el texto no entra, el PDF achica la letra solo para que quepa.</p>
           </section>
-          <section className="space-y-2 rounded-lg border border-line p-3">
-            <b className="text-sm">3. Etiquetas a imprimir ({sel.reduce((t, s) => t + Math.max(1, s.copias), 0)})</b>
+          <section className={card}>
+            <p className={titulo}>3. Etiquetas a imprimir ({sel.reduce((t, s) => t + Math.max(1, s.copias), 0)})</p>
             {sel.length === 0 && <p className="text-sm text-muted">Todavía no agregaste productos.</p>}
             {sel.map((s) => (
               <div key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
