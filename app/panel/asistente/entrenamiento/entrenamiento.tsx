@@ -4,6 +4,18 @@ import { useCallback, useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { normalizarFrase, tablaAsistente, type ComandoAsistente, type EstadoComando } from "@/lib/asistente";
 
+// Acciones que el asistente puede guardar. Fase 1: se guardan, no se ejecutan desde la voz.
+const TIPOS_ACCION = [
+  { k: "confirmar_stock", label: "Confirmar stock real" },
+  { k: "descontar_stock", label: "Descontar stock (futuro)" },
+  { k: "agregar_stock", label: "Agregar stock (futuro)" },
+  { k: "cambiar_costo", label: "Cambiar costo (futuro)" },
+  { k: "cambiar_retencion", label: "Cambiar retención (futuro)" },
+  { k: "cambiar_percepcion", label: "Cambiar percepción (futuro)" },
+  { k: "cambiar_iva", label: "Cambiar IVA (futuro)" },
+  { k: "poner_oferta", label: "Poner en oferta (futuro)" },
+];
+
 const ETIQUETA: Record<EstadoComando, string> = { pendiente: "Pendiente", aprobado: "Aprobado", rechazado: "Rechazado" };
 const COLOR: Record<EstadoComando, string> = {
   pendiente: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
@@ -17,6 +29,8 @@ export default function Entrenamiento() {
   const [filtro, setFiltro] = useState<EstadoComando | "todos">("pendiente");
   const [frase, setFrase] = useState("");
   const [accion, setAccion] = useState("");
+  const [tipo, setTipo] = useState("");
+  const [params, setParams] = useState("");
   const [msg, setMsg] = useState("");
   const [cargando, setCargando] = useState(true);
 
@@ -62,9 +76,17 @@ export default function Entrenamiento() {
     e.preventDefault();
     const f = frase.trim();
     if (!f) return;
+    let parametros: Record<string, unknown>;
+    try {
+      parametros = params.trim() ? JSON.parse(params) : {};
+      if (typeof parametros !== "object" || parametros === null || Array.isArray(parametros)) throw new Error();
+    } catch {
+      setMsg("Los parámetros tienen que ser un objeto JSON, por ejemplo {\"producto\": \"Canario\", \"cantidad\": 20}.");
+      return;
+    }
     const sb = supabaseBrowser();
     const { error } = await tablaAsistente(sb, "asistente_comandos").upsert(
-      { frase: f, frase_norm: normalizarFrase(f), accion: accion.trim() || null, estado: "aprobado", aprobado_at: new Date().toISOString() },
+      { frase: f, frase_norm: normalizarFrase(f), accion: accion.trim() || null, accion_tipo: tipo || null, parametros, estado: "aprobado", aprobado_at: new Date().toISOString() },
       { onConflict: "frase_norm", ignoreDuplicates: false },
     );
     if (error) setMsg(`No se pudo guardar: ${error.message}`);
@@ -72,6 +94,8 @@ export default function Entrenamiento() {
       setMsg(`Comando "${f}" guardado como aprobado.`);
       setFrase("");
       setAccion("");
+      setTipo("");
+      setParams("");
       await cargar();
     }
   }
@@ -91,7 +115,12 @@ export default function Entrenamiento() {
 
       <form onSubmit={agregar} className="flex flex-wrap gap-2 rounded-lg border border-line bg-panel p-3">
         <input value={frase} onChange={(e) => setFrase(e.target.value)} placeholder="Frase (ej: abrir bolsa de canario)" className={`${input} min-w-64 flex-1`} />
-        <input value={accion} onChange={(e) => setAccion(e.target.value)} placeholder="Acción (ej: fraccionar)" className={`${input} w-56`} />
+        <input value={accion} onChange={(e) => setAccion(e.target.value)} placeholder="Descripción de la acción" className={`${input} w-56`} />
+        <select value={tipo} onChange={(e) => setTipo(e.target.value)} className={`${input} w-56`} aria-label="Tipo de acción">
+          <option value="">Sin tipo de acción</option>
+          {TIPOS_ACCION.map((t) => <option key={t.k} value={t.k}>{t.label}</option>)}
+        </select>
+        <textarea value={params} onChange={(e) => setParams(e.target.value)} placeholder='Parámetros JSON, ej: {"producto": "Canario", "cantidad": 20}' rows={2} className={`${input} min-w-64 flex-1 font-mono`} />
         <button type="submit" disabled={!frase.trim()} className="rounded-lg border border-accent bg-accent/10 px-3 py-2 text-sm font-semibold text-accent hover:bg-accent/20 disabled:opacity-50">
           Agregar como aprobado
         </button>

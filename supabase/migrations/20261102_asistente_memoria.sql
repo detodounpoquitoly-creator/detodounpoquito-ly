@@ -40,3 +40,47 @@ CREATE POLICY asist_reg_ins ON public.asistente_registro FOR INSERT TO authentic
   WITH CHECK (rol_actual() IN ('vendedor', 'administrador') AND id_usuario = auth.uid());
 CREATE POLICY asist_reg_sel ON public.asistente_registro FOR SELECT TO authenticated
   USING (es_admin());
+
+-- Acción y parámetros del comando (fase 1: se guardan, no se ejecutan desde voz).
+-- Catálogo: confirmar_stock | descontar_stock | agregar_stock | cambiar_costo | cambiar_retencion | cambiar_percepcion | cambiar_iva | poner_oferta
+ALTER TABLE public.asistente_comandos ADD COLUMN IF NOT EXISTS accion_tipo text;
+ALTER TABLE public.asistente_comandos ADD CONSTRAINT asistente_comandos_accion_tipo_chk CHECK (
+  accion_tipo IS NULL OR accion_tipo IN ('confirmar_stock', 'descontar_stock', 'agregar_stock', 'cambiar_costo', 'cambiar_retencion', 'cambiar_percepcion', 'cambiar_iva', 'poner_oferta'));
+
+-- Instrucciones que el administrador guarda para el asistente.
+CREATE TABLE IF NOT EXISTS public.asistente_instrucciones (
+  id bigserial PRIMARY KEY,
+  titulo text NOT NULL,
+  texto text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Fallos: frases o comandos que no salieron bien, con el motivo.
+CREATE TABLE IF NOT EXISTS public.asistente_fallos (
+  id bigserial PRIMARY KEY,
+  frase text NOT NULL,
+  motivo text NOT NULL,
+  id_comando bigint REFERENCES public.asistente_comandos(id) ON DELETE SET NULL,
+  id_usuario uuid DEFAULT auth.uid(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Tareas pendientes asociadas a un comando o a una instrucción.
+CREATE TABLE IF NOT EXISTS public.asistente_tareas (
+  id bigserial PRIMARY KEY,
+  descripcion text NOT NULL,
+  estado text NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'hecha')),
+  id_comando bigint REFERENCES public.asistente_comandos(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.asistente_instrucciones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.asistente_fallos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.asistente_tareas ENABLE ROW LEVEL SECURITY;
+
+-- Instrucciones y tareas: solo el administrador. Fallos: vendedor y administrador registran; lee el administrador.
+CREATE POLICY asist_ins_adm ON public.asistente_instrucciones FOR ALL TO authenticated USING (es_admin()) WITH CHECK (es_admin());
+CREATE POLICY asist_tar_adm ON public.asistente_tareas FOR ALL TO authenticated USING (es_admin()) WITH CHECK (es_admin());
+CREATE POLICY asist_fal_ins ON public.asistente_fallos FOR INSERT TO authenticated
+  WITH CHECK (rol_actual() IN ('vendedor', 'administrador') AND id_usuario = auth.uid());
+CREATE POLICY asist_fal_sel ON public.asistente_fallos FOR SELECT TO authenticated USING (es_admin());
