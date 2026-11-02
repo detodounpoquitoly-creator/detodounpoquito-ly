@@ -5,7 +5,8 @@ import { traerTodo } from "@/lib/supabase/todo";
 
 const sb = supabaseBrowser();
 type Prod = { id_producto: number; codigo_interno: string; nombre: string; es_fraccion: boolean; tipo_fraccion: string | null; precio_publico: number | null; precio_reventa: number | null };
-type Sel = { id: number; nombre: string; copias: number };
+// Una etiqueta = un ticket. Si el producto tiene presentaciones (x1/x3/x5), el ticket lleva todas en un mismo bloque.
+type Sel = { id: number; nombre: string; copias: number; hijos: number[] };
 type Cfg = { ancho: number; alto: number; letraNombre: number; letraPrecio: number; precio: "publico" | "reventa" };
 type Cambio = { id_producto: number; fecha_actualizacion: string };
 type Tipo = "todos" | "fraccion" | "unidad";
@@ -48,7 +49,7 @@ export default function EtiquetasPage() {
   const porId = useMemo(() => new Map(prods.map((p) => [p.id_producto, p])), [prods]);
   const precioDe = (p?: Prod) => Number((cfg.precio === "reventa" ? p?.precio_reventa : p?.precio_publico) ?? 0);
   const etiquetaDe = (p: Prod) => p.nombre + (p.es_fraccion && p.tipo_fraccion && !p.nombre.toLowerCase().includes(p.tipo_fraccion.toLowerCase()) ? ` x ${p.tipo_fraccion}` : "");
-  // Presentaciones hijas: no aparecen como filas sueltas; se agregan con los botones de su padre.
+  // Presentaciones hijas: no aparecen como filas sueltas; se agregan dentro del ticket de su padre.
   const cantidadDe = useMemo(() => new Map(padres.map((x) => [x.id, x.cantidad ?? 0])), [padres]);
   const esHijo = useMemo(() => new Set(padres.filter((x) => x.padre != null).map((x) => x.id)), [padres]);
   const hijosDe = useMemo(() => {
@@ -67,38 +68,64 @@ export default function EtiquetasPage() {
     return prods.filter((p) => !esHijo.has(p.id_producto) && (tipo === "todos" || (tipo === "fraccion") === p.es_fraccion) && [p.nombre, p.codigo_interno].join(" ").toLowerCase().includes(t)).slice(0, 40);
   }, [prods, q, tipo, esHijo]);
 
-  const agregar = (p: Prod) => setSel((s) => (s.some((x) => x.id === p.id_producto) ? s : [...s, { id: p.id_producto, nombre: etiquetaDe(p), copias: 1 }]));
+  // Un solo ticket por producto: si tiene presentaciones con precio, van todas en el mismo bloque.
+  const agregar = (p: Prod) => setSel((s) => (s.some((x) => x.id === p.id_producto) ? s : [...s, {
+    id: p.id_producto,
+    nombre: etiquetaDe(p),
+    copias: 1,
+    hijos: (hijosDe.get(p.id_producto) ?? []).filter((h) => precioDe(h) > 0).map((h) => h.id_producto),
+  }]));
   const cambiar = (id: number, c: Partial<Sel>) => setSel((s) => s.map((x) => (x.id === id ? { ...x, ...c } : x)));
   const num = (k: keyof Cfg) => (e: React.ChangeEvent<HTMLInputElement>) => setCfg((c) => ({ ...c, [k]: Math.max(0, Number(e.target.value)) }));
+
+  // Renglones de un ticket: nombre, precio del bulto y las presentaciones (x1, x3, x5) debajo.
+  const renglonesDe = (s: Sel) => ({
+    nombre: s.nombre,
+    precio: precioDe(porId.get(s.id)),
+    lineas: s.hijos
+      .map((id) => porId.get(id))
+      .filter((h): h is Prod => !!h)
+      .map((h) => ({ cantidad: cantidadDe.get(h.id_producto) ?? 0, precio: precioDe(h) }))
+      .sort((a, b) => a.cantidad - b.cantidad)
+      .map((l) => `x${l.cantidad} ${plata(l.precio)}`),
+  });
 
   async function generar() {
     if (!sel.length) return setMsg("Elegí al menos un producto.");
     const { jsPDF } = await import("jspdf");
     const W = cfg.ancho * 10, H = cfg.alto * 10; // mm
-    const pdf = new jsPDF({ unit: "mm", format: [W, H], orientation: W > H ? "landscape" : "portrait" });
+    const orient = W > H ? "landscape" : "portrait";
+    const pdf = new jsPDF({ unit: "mm", format: [W, H], orientation: orient });
+    const lh = (pt: number) => pt * 0.3528 * 1.15; // alto de línea en mm
     let primera = true;
     for (const s of sel) {
-      const precio = precioDe(porId.get(s.id));
+      const r = renglonesDe(s);
       for (let c = 0; c < Math.max(1, s.copias); c++) {
-        if (!primera) pdf.addPage([W, H], W > H ? "landscape" : "portrait");
+        if (!primera) pdf.addPage([W, H], orient);
         primera = false;
         const margen = 3, util = W - margen * 2;
-        let fn = cfg.letraNombre, fp = cfg.letraPrecio, lineas: string[] = [];
-        // Achica la letra hasta que nombre + precio entren en el alto de la etiqueta.
+        // Achica todo el ticket hasta que quepa en alto y ancho.
+        let k = 1, lineasNombre: string[] = [], fn = 0, fp = 0, fl = 0, alto = 0;
         for (let i = 0; i < 40; i++) {
+          fn = cfg.letraNombre * k; fp = cfg.letraPrecio * k; fl = fp * 0.6;
           pdf.setFont("helvetica", "bold"); pdf.setFontSize(fn);
-          lineas = pdf.splitTextToSize(s.nombre, util) as string[];
-          const hn = lineas.length * fn * 0.3528 * 1.15, hp = fp * 0.3528;
+          lineasNombre = pdf.splitTextToSize(r.nombre, util) as string[];
+          alto = lineasNombre.length * lh(fn) + lh(fp) + r.lineas.length * lh(fl) + 2;
           pdf.setFontSize(fp);
-          if (hn + hp + 4 <= H - margen * 2 && pdf.getTextWidth(plata(precio)) <= util) break;
-          fn *= 0.95; fp *= 0.95;
+          const anchoOk = pdf.getTextWidth(plata(r.precio)) <= util && r.lineas.every((t) => { pdf.setFontSize(fl); return pdf.getTextWidth(t) <= util; });
+          if (alto <= H - margen * 2 && anchoOk) break;
+          k *= 0.95;
         }
-        pdf.setFontSize(fn);
-        const hn = lineas.length * fn * 0.3528 * 1.15, hp = fp * 0.3528;
-        const y0 = (H - (hn + hp + 4)) / 2;
-        pdf.text(lineas, W / 2, y0 + fn * 0.3528, { align: "center", lineHeightFactor: 1.15 });
-        pdf.setFontSize(fp);
-        pdf.text(plata(precio), W / 2, y0 + hn + 4 + hp, { align: "center" });
+        let y = (H - alto) / 2;
+        const linea = (texto: string, size: number, bold: boolean) => {
+          pdf.setFont("helvetica", bold ? "bold" : "normal"); pdf.setFontSize(size);
+          y += lh(size);
+          pdf.text(texto, W / 2, y - size * 0.3528 * 0.25, { align: "center" });
+        };
+        for (const l of lineasNombre) linea(l, fn, true);
+        linea(plata(r.precio), fp, true);
+        y += 2;
+        for (const t of r.lineas) linea(t, fl, false);
       }
     }
     pdf.save(`etiquetas-${new Date().toISOString().slice(0, 10)}.pdf`);
@@ -106,7 +133,7 @@ export default function EtiquetasPage() {
   }
 
   // Vista previa a escala: el ancho de la caja es fijo y el resto se proporciona.
-  const prev = sel[0] ? { nombre: sel[0].nombre, precio: precioDe(porId.get(sel[0].id)) } : { nombre: "Ropita Talle 10", precio: 12500 };
+  const prevSel = sel[0] ? renglonesDe(sel[0]) : { nombre: "Ropita Talle 10", precio: 12500, lineas: [] as string[] };
   const esc = 260 / (cfg.ancho * 10); // px por mm
   const px = (pt: number) => pt * 0.3528 * esc;
 
@@ -135,27 +162,23 @@ export default function EtiquetasPage() {
                     <tr><th className={th}>Producto</th><th className={`${th} text-right`}>Precio</th><th className={th}><span className="sr-only">Acción</span></th></tr>
                   </thead>
                   <tbody>
-                    {resultados.map((p, idx) => (
-                      <tr key={p.id_producto} className={`border-t border-line ${zebra(idx)}`}>
-                        <td className={td}>{etiquetaDe(p)}</td>
-                        <td className={`${td} text-right font-mono`}>{plata(precioDe(p))}</td>
-                        <td className={`${td} text-right`}>
-                          <div className="flex flex-wrap justify-end gap-1">
-                            <button className={btnFila} onClick={() => agregar(p)}>Agregar</button>
-                            {(hijosDe.get(p.id_producto) ?? []).map((h) => {
-                              const sinPrecio = precioDe(h) <= 0;
-                              return (
-                                <button key={h.id_producto} className={btnFila} disabled={sinPrecio}
-                                  title={sinPrecio ? "Esta presentación no tiene precio cargado" : `Agregar ${etiquetaDe(h)}`}
-                                  onClick={() => agregar(h)}>
-                                  x{cantidadDe.get(h.id_producto)} · {sinPrecio ? "sin precio" : plata(precioDe(h))}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                    {resultados.map((p, idx) => {
+                      const hijos = hijosDe.get(p.id_producto) ?? [];
+                      return (
+                        <tr key={p.id_producto} className={`border-t border-line ${zebra(idx)}`}>
+                          <td className={td}>
+                            {etiquetaDe(p)}
+                            {hijos.length > 0 && (
+                              <div className="text-xs text-muted">{hijos.map((h) => `x${cantidadDe.get(h.id_producto)} ${precioDe(h) > 0 ? plata(precioDe(h)) : "sin precio"}`).join(" · ")}</div>
+                            )}
+                          </td>
+                          <td className={`${td} text-right font-mono`}>{plata(precioDe(p))}</td>
+                          <td className={`${td} text-right`}>
+                            <button className={btnFila} onClick={() => agregar(p)} title="Agrega un ticket con el producto y todas sus presentaciones">Agregar</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -171,7 +194,7 @@ export default function EtiquetasPage() {
                     <tr><th className={th}>Producto</th><th className={th}>Modificado</th><th className={`${th} text-right`}>Precio</th><th className={th}><span className="sr-only">Acción</span></th></tr>
                   </thead>
                   <tbody>
-                    {cambios.filter((c) => porId.has(c.id_producto)).map((c, idx) => {
+                    {cambios.filter((c) => porId.has(c.id_producto) && !esHijo.has(c.id_producto)).map((c, idx) => {
                       const p = porId.get(c.id_producto)!;
                       return (
                         <tr key={`${c.id_producto}-${c.fecha_actualizacion}`} className={`border-t border-line ${zebra(idx)}`}>
@@ -205,11 +228,14 @@ export default function EtiquetasPage() {
             <div className="flex justify-center rounded bg-hover p-3">
               <div className="flex flex-col items-center justify-center overflow-hidden border-2 border-dashed border-ink bg-white text-center text-black"
                 style={{ width: cfg.ancho * 10 * esc, height: cfg.alto * 10 * esc, padding: 3 * esc }}>
-                <div style={{ fontSize: px(cfg.letraNombre), lineHeight: 1.15, fontWeight: 700 }}>{prev.nombre}</div>
-                <div style={{ fontSize: px(cfg.letraPrecio), fontWeight: 700, marginTop: 4 * esc }}>{plata(prev.precio)}</div>
+                <div style={{ fontSize: px(cfg.letraNombre), lineHeight: 1.15, fontWeight: 700 }}>{prevSel.nombre}</div>
+                <div style={{ fontSize: px(cfg.letraPrecio), fontWeight: 700, marginTop: 4 * esc }}>{plata(prevSel.precio)}</div>
+                {prevSel.lineas.map((t, i) => (
+                  <div key={i} style={{ fontSize: px(cfg.letraPrecio * 0.6), lineHeight: 1.15, fontWeight: 400 }}>{t}</div>
+                ))}
               </div>
             </div>
-            <p className="text-xs text-muted">Si el texto no entra, el PDF achica la letra solo para que quepa.</p>
+            <p className="text-xs text-muted">Si el texto no entra, el PDF achica todo el ticket para que quepa.</p>
           </section>
           <section className={card}>
             <p className={titulo}>3. Etiquetas a imprimir ({sel.reduce((t, s) => t + Math.max(1, s.copias), 0)})</p>
@@ -219,6 +245,7 @@ export default function EtiquetasPage() {
                 <input className={input + " flex-1 min-w-48"} value={s.nombre} onChange={(e) => cambiar(s.id, { nombre: e.target.value })} aria-label="Nombre en la etiqueta" />
                 <input type="number" min={1} className={input + " w-20"} value={s.copias} onChange={(e) => cambiar(s.id, { copias: Math.max(1, Number(e.target.value)) })} aria-label="Copias" />
                 <button className={btn} onClick={() => setSel((x) => x.filter((y) => y.id !== s.id))}>Quitar</button>
+                {s.hijos.length > 0 && <p className="w-full text-xs text-muted">Ticket con {s.hijos.length} presentaciones: {renglonesDe(s).lineas.join(" · ")}</p>}
               </div>
             ))}
             <p className="text-xs text-muted">El nombre se edita solo para la etiqueta; no cambia el producto.</p>
