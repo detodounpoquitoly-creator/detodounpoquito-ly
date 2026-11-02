@@ -76,7 +76,7 @@ export default function ComprobantesPage() {
   const cargar = useCallback(async () => {
     const [tRes, pRes, cRes] = await Promise.all([
       fetch("/api/admin/tipos-comprobante").then((r) => r.json()),
-      sb.from("proveedores").select("id_proveedor,razon_social,cuit").eq("estado", "activo").order("razon_social"),
+      sb.from("proveedores").select("id_proveedor,razon_social,cuit").ilike("estado", "activo").order("razon_social"),
       sb.from("comprobantes_compra")
         .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,imputa_cta_cte,imputa_stock,proveedores(id_proveedor,razon_social)")
         .order("fecha_comprobante", { ascending: false })
