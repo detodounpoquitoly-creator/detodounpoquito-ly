@@ -11,7 +11,7 @@ type Prov = { id_proveedor: number; razon_social: string; cuit: string | null };
 type Prod = { id_producto: number; nombre: string; codigo_interno: string; stock_actual: number; es_fraccion: boolean };
 type ProdAlias = { id_producto: number; nombre: string; codigo_interno: string; stock_actual: number };
 type Linea = { uid: number; id_producto: string; nombre_producto: string; cantidad: string; precio: string; desc: string; costo_actual: number | null; actualizar_costo: boolean };
-type Comp = { id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number; imputa_cta_cte: boolean; imputa_stock: boolean; proveedores: { id_proveedor: number; razon_social: string } | null };
+type Comp = { id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number; estado: string; imputa_cta_cte: boolean; imputa_stock: boolean; proveedores: { id_proveedor: number; razon_social: string } | null };
 type CostoAviso = { nombre: string; precio_anterior: number | null; precio_nuevo: number };
 
 const sb = supabaseBrowser();
@@ -63,8 +63,7 @@ export default function ComprobantesPage() {
   const [comps, setComps] = useState<Comp[]>([]);
   const [filtProv, setFiltProv] = useState("");
   const [filtTipo, setFiltTipo] = useState("");
-  const [filtDesde, setFiltDesde] = useState("");
-  const [filtHasta, setFiltHasta] = useState("");
+  const [refresco, setRefresco] = useState(0); // remonta filas si se cancela un cambio
 
   // ── Estado UI ──
   const [busy, setBusy] = useState(false);
@@ -78,7 +77,7 @@ export default function ComprobantesPage() {
       fetch("/api/admin/tipos-comprobante").then((r) => r.json()),
       sb.from("proveedores").select("id_proveedor,razon_social,cuit").ilike("estado", "activo").order("razon_social"),
       sb.from("comprobantes_compra")
-        .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,imputa_cta_cte,imputa_stock,proveedores(id_proveedor,razon_social)")
+        .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte,imputa_stock,proveedores(id_proveedor,razon_social)")
         .order("fecha_comprobante", { ascending: false })
         .order("id_comprobante", { ascending: false })
         .limit(2000),
@@ -270,10 +269,33 @@ export default function ComprobantesPage() {
   const compsVisibles = useMemo(() => comps.filter((c) => {
     if (filtProv && String(c.proveedores?.id_proveedor) !== filtProv) return false;
     if (filtTipo && c.tipo_comprobante !== filtTipo) return false;
-    if (filtDesde && c.fecha_comprobante < filtDesde) return false;
-    if (filtHasta && c.fecha_comprobante > filtHasta) return false;
     return true;
-  }), [comps, filtProv, filtTipo, filtDesde, filtHasta]);
+  }), [comps, filtProv, filtTipo]);
+
+  // Sentido de Stock/Cuenta: lo fija el tipo (haber resta, debe/neutral suma). Se guarda solo si imputa o no.
+  const movimientoDe = (c: Comp) => tipos.find((t) => t.nombre === c.tipo_comprobante)?.movimiento ?? movimientoDeTipo(c.tipo_comprobante);
+  const sentidoDe = (c: Comp) => (movimientoDe(c) === "haber" ? "Resta" : "Suma");
+
+  // Cambio desde la grilla: pide confirmación antes de guardar.
+  async function cambiarComp(c: Comp, cambios: Partial<Record<"estado" | "imputa_stock" | "imputa_cta_cte", string | boolean>>, etiqueta: string) {
+    if (!window.confirm(`¿Confirmar: ${labelTipoComprobante(c.tipo_comprobante)} ${c.numero_comprobante} → ${etiqueta}?`)) {
+      setRefresco((n) => n + 1);
+      return;
+    }
+    const r = await fetch(`/api/admin/comprobantes/${c.id_comprobante}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cambios),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      setMsg(j.error ?? "Error al guardar el cambio");
+      setRefresco((n) => n + 1);
+      return;
+    }
+    setMsg("✓ Cambio guardado.");
+    cargar();
+  }
 
   const totalFiltrado = useMemo(() => compsVisibles.reduce((s, c) => s + Number(c.total_comprobante), 0), [compsVisibles]);
   // Filtro: todo el catálogo + cualquier valor que ya esté cargado (incluye históricos fuera de catálogo)
@@ -548,25 +570,23 @@ export default function ComprobantesPage() {
         )}
       </div>
 
-      {/* ── Lista de comprobantes ── */}
+      {/* ── Grilla de comprobantes ── */}
       <div className="space-y-2">
         <div className="flex flex-wrap gap-2">
-          <select className={BTN} value={filtProv} onChange={(e) => setFiltProv(e.target.value)}>
-            <option value="">Todos los proveedores</option>
-            {provs.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
-          </select>
           <select className={BTN} value={filtTipo} onChange={(e) => setFiltTipo(e.target.value)}>
-            <option value="">Todos los tipos</option>
+            <option value="">Todos los comprobantes</option>
             {tiposEnLista.map((t) => (
               <option key={t} value={t}>
                 {labelTipoComprobante(t)}{(TIPOS_COMPROBANTE as readonly string[]).includes(t) ? "" : ` (valor no estándar: ${t})`}
               </option>
             ))}
           </select>
-          <input type="date" className={BTN} value={filtDesde} onChange={(e) => setFiltDesde(e.target.value)} title="Desde" />
-          <input type="date" className={BTN} value={filtHasta} onChange={(e) => setFiltHasta(e.target.value)} title="Hasta" />
-          {(filtProv || filtTipo || filtDesde || filtHasta) && (
-            <button className={BTN} onClick={() => { setFiltProv(""); setFiltTipo(""); setFiltDesde(""); setFiltHasta(""); }}>Limpiar</button>
+          <select className={BTN} value={filtProv} onChange={(e) => setFiltProv(e.target.value)}>
+            <option value="">Todos los proveedores</option>
+            {provs.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
+          </select>
+          {(filtProv || filtTipo) && (
+            <button className={BTN} onClick={() => { setFiltProv(""); setFiltTipo(""); }}>Limpiar</button>
           )}
           <span className="ml-auto self-center text-sm text-muted">{compsVisibles.length} / {comps.length} · <span className="font-semibold">{money(totalFiltrado)}</span></span>
         </div>
@@ -579,32 +599,56 @@ export default function ComprobantesPage() {
                 <th className="p-2">Proveedor</th>
                 <th className="p-2">Tipo</th>
                 <th className="p-2">Número</th>
-                <th className="p-2 text-center">Cta</th>
-                <th className="p-2 text-center">Stock</th>
-                <th className="p-2 text-right">Total</th>
+                <th className="p-2">Estado</th>
+                <th className="p-2">Stock</th>
+                <th className="p-2">Cuenta</th>
+                <th className="p-2 text-right">Importe</th>
                 <th className="p-2"></th>
               </tr>
             </thead>
             <tbody>
-              {compsVisibles.map((c) => (
-                <tr key={c.id_comprobante} className="border-t border-line hover:bg-hover">
-                  <td className="p-2">{new Date(c.fecha_comprobante + "T12:00").toLocaleDateString("es-AR")}</td>
-                  <td className="p-2">{c.proveedores?.razon_social ?? "—"}</td>
-                  <td className="p-2">{labelTipoComprobante(c.tipo_comprobante)}</td>
-                  <td className="p-2">{c.numero_comprobante}</td>
-                  <td className="p-2 text-center">{c.imputa_cta_cte ? "✓" : "—"}</td>
-                  <td className="p-2 text-center">{c.imputa_stock ? "✓" : "—"}</td>
-                  <td className="p-2 text-right">{money(Number(c.total_comprobante))}</td>
-                  <td className="p-2">
-                    <span className="inline-flex items-start gap-1">
-                      <button className={BTN + " text-xs"} onClick={() => setEditandoComp(c.id_comprobante)}>Editar</button>
-                      <BorrarComprobante id={c.id_comprobante} onListo={cargar} />
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {compsVisibles.map((c) => {
+                const sentido = sentidoDe(c);
+                const aprobado = c.estado === "APROBADO";
+                return (
+                  <tr key={`${c.id_comprobante}-${refresco}`} className="border-t border-line hover:bg-hover">
+                    <td className="p-2 whitespace-nowrap">{new Date(c.fecha_comprobante + "T12:00").toLocaleDateString("es-AR")}</td>
+                    <td className="p-2">{c.proveedores?.razon_social ?? "—"}</td>
+                    <td className="p-2">{labelTipoComprobante(c.tipo_comprobante)}</td>
+                    <td className="p-2">{c.numero_comprobante}</td>
+                    <td className="p-2">
+                      <select className={I + " min-w-28"} value={aprobado ? "APROBADO" : "PENDIENTE"}
+                        onChange={(e) => cambiarComp(c, { estado: e.target.value }, e.target.value === "APROBADO" ? "Aprobado" : "Pendiente")}>
+                        <option value="PENDIENTE">Pendiente</option>
+                        <option value="APROBADO">Aprobado</option>
+                      </select>
+                    </td>
+                    <td className="p-2">
+                      <select className={I + " min-w-28"} value={c.imputa_stock ? "on" : "off"}
+                        onChange={(e) => cambiarComp(c, { imputa_stock: e.target.value === "on" }, `Stock: ${e.target.value === "on" ? sentido : "Sin acción"}`)}>
+                        <option value="off">Sin acción</option>
+                        <option value="on">{sentido}</option>
+                      </select>
+                    </td>
+                    <td className="p-2">
+                      <select className={I + " min-w-28"} value={c.imputa_cta_cte ? "on" : "off"}
+                        onChange={(e) => cambiarComp(c, { imputa_cta_cte: e.target.value === "on" }, `Cuenta: ${e.target.value === "on" ? sentido : "Sin acción"}`)}>
+                        <option value="off">Sin acción</option>
+                        <option value="on">{sentido}</option>
+                      </select>
+                    </td>
+                    <td className="p-2 text-right whitespace-nowrap">{money(Number(c.total_comprobante))}</td>
+                    <td className="p-2">
+                      <span className="inline-flex items-start gap-1">
+                        <button className={BTN + " text-xs"} onClick={() => setEditandoComp(c.id_comprobante)}>Editar</button>
+                        <BorrarComprobante id={c.id_comprobante} onListo={cargar} />
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
               {!compsVisibles.length && (
-                <tr><td className="p-3 text-muted" colSpan={8}>{comps.length ? "Sin resultados." : "Todavía no hay comprobantes."}</td></tr>
+                <tr><td className="p-3 text-muted" colSpan={9}>{comps.length ? "Sin resultados." : "Todavía no hay comprobantes."}</td></tr>
               )}
             </tbody>
           </table>
