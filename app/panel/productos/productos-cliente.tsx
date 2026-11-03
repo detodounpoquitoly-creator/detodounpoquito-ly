@@ -72,6 +72,10 @@ const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
 
 // Categorías exactas tal como están cargadas en productos.categoria.
 const CATEGORIAS = ["ALIMENTOS", "ARTÍCULOS", "QUÍMICOS"] as const;
+// Rótulo de una presentación: químicos muestran volumen (250 cm³, 500 cm³, 1 L, 5 L); el resto, xN.
+const ROTULO_QUIMICO: Record<number, string> = { 250: "250 cm³", 500: "500 cm³", 1: "1 L", 5: "5 L" };
+const etiquetaPresentacion = (categoria: string | null | undefined, n: number) =>
+  String(categoria ?? "").trim().toUpperCase() === "QUÍMICOS" ? (ROTULO_QUIMICO[n] ?? `x${n}`) : `x${n}`;
 
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
@@ -554,6 +558,18 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     }
   }
 
+  // Categoría editable en la grilla. Solo toca productos; el precio sugerido no se recalcula solo.
+  async function actualizarCategoria(p: Form, categoria: string) {
+    if (!can("productos.datos") || categoria === (p.categoria ?? "")) return;
+    try {
+      const { error } = await sb.from("productos").update({ categoria, ...sello() }).eq("id_producto", p.id_producto!);
+      if (error) throw error;
+      cargar();
+    } catch (e: any) {
+      setMsg(`Error actualizando ${p.nombre}: ${e.message}`);
+    }
+  }
+
   async function cambiarStockRapido(p: Form, delta: number) {
     if (!can("productos.stock")) return;
     const nuevoStock = p.stock_actual + delta;
@@ -722,12 +738,13 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
             <tr className="border-b border-line">
               <th className="p-2 w-24">Stock</th>
               <th className="p-2">Nombre (Código)</th>
+              <th className="p-2 w-36 min-w-36">Categoría</th>
               {can("productos.costos") && (
                 <>
                   <th className="p-2 text-right min-w-56">Costo s/IVA</th>
                   <th className="p-2 text-center w-20">Desc. %</th>
-                  <th className="p-2 text-center min-w-40">Perc. %</th>
-                  <th className="p-2 text-center min-w-60">Ret. %</th>
+                  <th className="p-2 text-center w-20">Perc. %</th>
+                  <th className="p-2 text-center w-20">Ret. %</th>
                   <th className="p-2 text-center w-16">IVA</th>
                   <th className="p-2 text-right w-28">Costo c/IVA</th>
                 </>
@@ -756,6 +773,18 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <span className="font-medium">{p.nombre}</span>
                   <span className="block font-mono text-xs text-muted" title="Código de barras (EAN)">EAN {p.codigo_ean || "—"}</span>
                 </td>
+                <td className="p-2 w-36 min-w-36">
+                  <select
+                    aria-label={`Categoría de ${p.nombre}`}
+                    className="w-full rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60"
+                    disabled={!can("productos.datos")}
+                    value={p.categoria ?? ""}
+                    onChange={(e) => actualizarCategoria(p, e.target.value)}
+                  >
+                    {!CATEGORIAS.includes(p.categoria as (typeof CATEGORIAS)[number]) && <option value={p.categoria ?? ""}>{p.categoria || "Sin categoría"}</option>}
+                    {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </td>
                 {can("productos.costos") && (
                   <>
                     <td className="p-2 text-right min-w-56">
@@ -765,10 +794,10 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                       {/* El descuento del proveedor no se guarda como campo: ya está aplicado en el costo neto. */}
                       <span className="text-muted" title="Ya aplicado en el costo neto">—</span>
                     </td>
-                    <td className="p-2 text-center min-w-40">
+                    <td className="p-2 text-center w-20">
                       <CeldaEditable valor={p.percepcion_pct} onGuardar={(v) => actualizarCostoRapido(p, "percepcion_pct", Number(v))} />
                     </td>
-                    <td className="p-2 text-center min-w-60">
+                    <td className="p-2 text-center w-20">
                       <CeldaEditable valor={p.retencion_pct} onGuardar={(v) => actualizarCostoRapido(p, "retencion_pct", Number(v))} />
                     </td>
                     <td className="p-2 text-center">
@@ -799,10 +828,13 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     <div className="flex justify-center gap-2 text-xs">
                       {opcionesPresentacion(p.categoria, p.cantidad_fraccion).map((n) => {
                         const existe = presPorPadre.get(p.id_producto!)?.has(n) ?? false;
+                        // Químicos: se habilitan recién cuando hay una Cant. cargada.
+                        const quimico = String(p.categoria ?? "").trim().toUpperCase() === "QUÍMICOS";
+                        const sinCantidad = quimico && !(p.cantidad_fraccion && p.cantidad_fraccion > 0);
                         return (
-                          <label key={n} title={existe ? `Ya existe x${n}` : `Crear x${n} ahora (usa la Cant. de la grilla)`} className="flex items-center gap-1">
-                            <input type="checkbox" className="accent-accent" checked={existe} disabled={existe || !can("productos.datos")} onChange={() => crearFraccionGrilla(p, n)} />
-                            x{n}
+                          <label key={n} title={existe ? `Ya existe ${etiquetaPresentacion(p.categoria, n)}` : sinCantidad ? "Cargá la Cant. de la grilla para habilitar" : `Crear ${etiquetaPresentacion(p.categoria, n)} ahora (usa la Cant. de la grilla)`} className="flex items-center gap-1">
+                            <input type="checkbox" className="accent-accent" checked={existe} disabled={existe || sinCantidad || !can("productos.datos")} onChange={() => crearFraccionGrilla(p, n)} />
+                            {etiquetaPresentacion(p.categoria, n)}
                           </label>
                         );
                       })}
