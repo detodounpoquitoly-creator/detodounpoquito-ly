@@ -36,6 +36,7 @@ export async function POST(request: NextRequest) {
       subtotal,
       total_iva,
       total_percepciones,
+      retenciones,
       total_comprobante,
       imputa_cta_cte,
       imputa_stock,
@@ -49,6 +50,7 @@ export async function POST(request: NextRequest) {
       subtotal?: number;
       total_iva?: number;
       total_percepciones?: number;
+      retenciones?: number;
       total_comprobante: number;
       imputa_cta_cte: boolean;
       imputa_stock: boolean;
@@ -74,6 +76,7 @@ export async function POST(request: NextRequest) {
         subtotal: subtotal ?? 0,
         total_iva: total_iva ?? 0,
         total_percepciones: total_percepciones ?? 0,
+        retenciones: retenciones ?? 0,
         total_comprobante,
         imputa_cta_cte: !!imputa_cta_cte,
         imputa_stock: !!imputa_stock,
@@ -230,11 +233,11 @@ export async function GET(request: NextRequest) {
     const tipo = sp.get('tipo');
     const desde = sp.get('desde');
     const hasta = sp.get('hasta');
-    const limit = Math.min(parseInt(sp.get('limit') ?? '100'), 500);
+    const limit = Math.min(parseInt(sp.get('limit') ?? '100'), 5000);
 
     let q = supabase
       .from('comprobantes_compra')
-      .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,imputa_cta_cte,imputa_stock,estado,proveedores(id_proveedor,razon_social)')
+      .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,total_iva,total_percepciones,retenciones,imputa_cta_cte,imputa_stock,estado,proveedores(id_proveedor,razon_social,condicion_iva)')
       .order('fecha_comprobante', { ascending: false })
       .order('id_comprobante', { ascending: false })
       .limit(limit);

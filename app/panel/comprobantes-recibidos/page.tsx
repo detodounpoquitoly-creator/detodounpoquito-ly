@@ -1,6 +1,7 @@
 ﻿import { supabaseServer } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import ComprobantesRecibidos from "@/components/panel/ComprobantesRecibidos";
+import GestionComprobantes from "@/components/panel/GestionComprobantes";
 
 export const metadata = {
   title: "Comprobantes Recibidos",
@@ -20,7 +21,8 @@ export default async function ComprobantesRecibidosPage() {
   return (
     <div className="space-y-4 p-4">
       <h1 className="text-2xl font-semibold">Comprobantes Recibidos</h1>
-      <ComprobantesRecibidos 
+      <GestionComprobantes />
+      <ComprobantesRecibidos
         rol={acc.data?.rol ?? "cliente"} 
         permisos={acc.data?.permisos ?? []}
         proveedores={proveedores.data ?? []}

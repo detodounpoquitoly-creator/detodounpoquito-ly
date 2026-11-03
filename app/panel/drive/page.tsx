@@ -1,35 +1,18 @@
 import Link from "next/link";
 import { supabaseServer, usuarioActual } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
 import { puede } from "@/lib/permisos";
 import ActualizarDrive from "./actualizar-drive";
+import GrillaComprobantes, { type CompGrilla, type MovGrilla } from "@/components/panel/GrillaComprobantes";
 
 export const metadata = {
   title: "Drive",
   description: "Comprobantes, ingresos y listas importadas, con pendientes de mapeo",
 };
 
-type Comp = {
-  id_comprobante: number;
-  tipo_comprobante: string;
-  numero_comprobante: string;
-  fecha_comprobante: string;
-  total_comprobante: number | string;
-  estado: string;
-  id_proveedor: number;
-  proveedores: { razon_social: string } | null;
-};
+type Comp = CompGrilla;
 
-type Mov = {
-  id_movimiento_cc: number;
-  tipo: string;
-  concepto: string | null;
-  importe: number | string;
-  fecha_operacion: string;
-  id_proveedor: number;
-  proveedores: { razon_social: string } | null;
-};
+type Mov = MovGrilla;
 
 type Item = {
   id_item: number;
@@ -56,9 +39,6 @@ type Lista = {
 
 const MAPEADOS = ["COINCIDE", "MANUAL"];
 const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
-const TIPOS_MOV = ["PAGO", "TRANSFERENCIA", "DEBITO", "CREDITO"] as const;
-// Tipos ocultos en esta vista (no se borran de la base)
-const TIPOS_OCULTOS = new Set(["FACTURA_C", "FACTURA_M", "NOTA_CREDITO_C", "NOTA_CREDITO_M", "NOTA_DEBITO_C", "NOTA_DEBITO_M", "RECIBO_C"]);
 const TABS = [
   { id: "comprobantes", label: "Comprobantes" },
   { id: "ingresos", label: "Ingresos" },
@@ -101,7 +81,7 @@ export default async function DrivePage({
 
   const [compsRes, movsRes, itemsRes, provsRes] = await Promise.all([
     sb.from("comprobantes_compra")
-      .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,id_proveedor,proveedores(razon_social)")
+      .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_stock,imputa_cta_cte,id_proveedor,proveedores(razon_social)")
       .order("fecha_comprobante", { ascending: false }).limit(5000),
     sb.from("movimientos_cuenta_proveedor")
       .select("id_movimiento_cc,tipo,concepto,importe,fecha_operacion,id_proveedor,proveedores(razon_social)")
@@ -121,14 +101,9 @@ export default async function DrivePage({
   const provsTodos = provsTodosData ?? [];
   const provNombre = new Map(provs.map((p) => [p.id_proveedor, p.razon_social]));
 
-  // ── Comprobantes ──
-  const todosTipos = [...new Set<string>([...TIPOS_COMPROBANTE, ...TIPOS_MOV])].filter((t) => !TIPOS_OCULTOS.has(t));
-  const conteo = (t: string) => compsAll.filter((c) => c.tipo_comprobante === t).length + movsAll.filter((m) => m.tipo === t).length;
-  const provFiltro = sp.prov ?? "";
-  const comps = compsAll.filter((c) => (!sp.tipo || c.tipo_comprobante === sp.tipo) && (!provFiltro || String(c.id_proveedor) === provFiltro));
-  const movs = movsAll.filter((m) => (!sp.tipo || m.tipo === sp.tipo) && (!provFiltro || String(m.id_proveedor) === provFiltro));
-
   // ── Ingresos (ítems) ──
+  // Filtro por proveedor de la pestaña Ingresos (la pestaña Comprobantes filtra en la grilla, sin recargar)
+  const provFiltro = sp.prov ?? "";
   const ingresoEstado = (i: Item) =>
     i.estado_coincidencia === "COINCIDE" ? "mapeado"
       : i.estado_coincidencia === "MANUAL" ? "manual"
@@ -172,12 +147,6 @@ export default async function DrivePage({
 
   const tabHref = (t: string, extra = "") => `/panel/drive?tab=${t}${extra}`;
 
-  // Comprobantes y movimientos en una sola lista, ordenada por fecha (más reciente primero)
-  const filasComp = [
-    ...comps.map((c) => ({ k: `c${c.id_comprobante}`, f: c.fecha_comprobante, prov: c.proveedores?.razon_social ?? "—", tipo: labelTipoComprobante(c.tipo_comprobante), num: c.numero_comprobante, est: c.estado, imp: c.total_comprobante })),
-    ...movs.map((m) => ({ k: `m${m.id_movimiento_cc}`, f: m.fecha_operacion, prov: m.proveedores?.razon_social ?? "—", tipo: m.tipo, num: m.concepto ?? "—", est: "Movimiento", imp: m.importe })),
-  ].sort((a, b) => b.f.localeCompare(a.f));
-
   // Ingresos ordenados por fecha de comprobante (más reciente primero)
   const ingresosOrdenados = [...ingresosFiltrados].sort((a, b) =>
     (b.comprobantes_compra?.fecha_comprobante ?? "").localeCompare(a.comprobantes_compra?.fecha_comprobante ?? ""));
@@ -216,46 +185,7 @@ export default async function DrivePage({
           <div className="mb-3 flex justify-end">
             {puedeCompras && <Link href="/panel/compras" className={btnCls}>Ir a Comprobantes (carga y edición)</Link>}
           </div>
-          <form method="get" className="mb-3 flex flex-wrap items-end gap-2">
-            <input type="hidden" name="tab" value="comprobantes" />
-            <label className="text-xs text-muted">Tipo
-              <select name="tipo" defaultValue={sp.tipo ?? ""} className={`${selectCls} ml-1`}>
-                <option value="">Todos los tipos</option>
-                {todosTipos.map((t) => <option key={t} value={t}>{labelTipoComprobante(t)} ({conteo(t)})</option>)}
-              </select>
-            </label>
-            <label className="text-xs text-muted">Proveedor
-              <select name="prov" defaultValue={provFiltro} className={`${selectCls} ml-1`}>
-                <option value="">Todos los proveedores</option>
-                {provs.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
-              </select>
-            </label>
-            <button type="submit" className="rounded border border-line px-3 py-1 text-sm hover:bg-hover">Filtrar</button>
-            <Link href={tabHref("comprobantes")} className="text-sm underline">Limpiar</Link>
-          </form>
-          <p className={titulo}>Comprobantes y movimientos de cuenta ({comps.length + movs.length})</p>
-          <div className="mt-2 overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr>
-                  <th className={th}>Fecha</th><th className={th}>Proveedor</th><th className={th}>Tipo</th>
-                  <th className={th}>Número / concepto</th><th className={th}>Estado</th><th className={`${th} text-right`}>Importe</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filasComp.map((r, idx) => (
-                  <tr key={r.k} className={`border-t border-line ${zebra(idx)}`}>
-                    <td className={td}>{fecha(r.f)}</td>
-                    <td className={td}>{r.prov}</td>
-                    <td className={td}>{r.tipo}</td>
-                    <td className={`${td} font-mono`}>{r.num}</td>
-                    <td className={td}>{r.est}</td>
-                    <td className={`${td} text-right font-mono`}>{money(r.imp)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <GrillaComprobantes comps={compsAll} movs={movsAll} />
         </section>
       )}
 
