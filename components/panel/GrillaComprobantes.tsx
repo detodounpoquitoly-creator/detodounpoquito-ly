@@ -34,8 +34,33 @@ type Sentido = "Suma" | "Resta" | null;
 type Campo = "estado" | "imputa_stock" | "imputa_cta_cte";
 type Cambios = Partial<Pick<CompGrilla, Campo>>;
 
-// Carpeta Drive: se muestran todos los tipos excepto listas, catálogos y precios.
-const TIPO_EXCLUIDO = /LISTA|CATALOGO|PRECIO/i;
+// Tipos que pueden aparecer en la grilla, con su nombre en pantalla. Clave: valor guardado en la base.
+const TIPOS_GRILLA: Record<string, string> = {
+  FACTURA_A: "Factura A",
+  PAGO: "Pagos",
+  TRANSFERENCIA: "Transferencia",
+  RECIBO: "Recibos",
+  NOTA_CREDITO_A: "Nota de Crédito A",
+  PRESUPUESTO_X: "Presupuesto X",
+  REMITO_X: "Remito X",
+  PRESUPUESTO: "Presupuestos",
+  NO_VALIDO_FACTURA: "No válido como factura",
+  COMPROBANTE_INTERNO: "Comprobante interno",
+};
+// Los movimientos de cuenta de la base que entran en la grilla (los demás tipos no están en la lista).
+const MOVIMIENTOS_GRILLA = new Set(["PAGO", "TRANSFERENCIA"]);
+
+// Estados que se pueden elegir. Clave: valor guardado en la base.
+const ESTADOS: Record<string, string> = {
+  APROBADO: "Procesado",
+  PENDIENTE: "En revisión",
+  ANULADO: "Anulado",
+  REVISAR: "Dudas abiertas",
+};
+
+// Anulados y dudas abiertas entran en la grilla aunque su tipo no esté en la lista.
+const ESTADOS_SIEMPRE_VISIBLES = new Set(["ANULADO", "REVISAR"]);
+const etiquetaTipo = (tipo: string) => TIPOS_GRILLA[tipo] ?? labelTipoComprobante(tipo);
 
 const SELECT = "rounded border border-line bg-panel px-2 py-1 text-sm";
 const BTN = "rounded-md border border-line px-3 py-1.5 text-sm hover:bg-hover";
@@ -50,34 +75,40 @@ const sentidoDe = (tipo: string): Sentido => {
 
 const valorAccion = (imputa: boolean, sentido: Sentido) => (imputa && sentido ? (sentido === "Resta" ? "resta" : "suma") : "off");
 
-type Fila =
-  | { tipo: "comp"; key: string; id: number; fecha: string; idProv: number; prov: string; tipo_: string; etiqueta: string; numero: string; comp: CompGrilla }
-  | { tipo: "mov"; key: string; id: number; fecha: string; idProv: number; prov: string; tipo_: string; etiqueta: string; numero: string; importe: number };
+type Fila = { key: string; id: number; fecha: string; idProv: number; prov: string; tipo: string; numero: string; comp: CompGrilla | null; importe: number };
 
 export default function GrillaComprobantes({ comps: compsIniciales, movs }: { comps: CompGrilla[]; movs: MovGrilla[] }) {
   const [comps, setComps] = useState(compsIniciales);
   const [filtProv, setFiltProv] = useState("");
   const [filtTipo, setFiltTipo] = useState("");
-  const [ordenDesc, setOrdenDesc] = useState(true);
   // Sube cuando se cancela una confirmación: fuerza a redibujar el desplegable con el valor guardado.
   const [version, setVersion] = useState(0);
   const [msg, setMsg] = useState("");
 
-  const compsVisibles = useMemo(() => comps.filter((c) => !TIPO_EXCLUIDO.test(c.tipo_comprobante)), [comps]);
-
+  // Más reciente primero; a igual fecha, el id más alto arriba.
   const filas = useMemo<Fila[]>(() => {
-    const deComps: Fila[] = compsVisibles.map((c) => ({
-      tipo: "comp", key: `c${c.id_comprobante}`, id: c.id_comprobante, fecha: c.fecha_comprobante,
-      idProv: c.id_proveedor, prov: c.proveedores?.razon_social ?? "—", tipo_: c.tipo_comprobante,
-      etiqueta: labelTipoComprobante(c.tipo_comprobante), numero: c.numero_comprobante, comp: c,
-    }));
-    const deMovs: Fila[] = movs.map((m) => ({
-      tipo: "mov", key: `m${m.id_movimiento_cc}`, id: m.id_movimiento_cc, fecha: m.fecha_operacion,
-      idProv: m.id_proveedor, prov: m.proveedores?.razon_social ?? "—", tipo_: m.tipo,
-      etiqueta: m.tipo, numero: m.concepto ?? "—", importe: Number(m.importe),
-    }));
-    return [...deComps, ...deMovs].sort((a, b) => (a.fecha === b.fecha ? a.id - b.id : a.fecha < b.fecha ? -1 : 1));
-  }, [compsVisibles, movs]);
+    const deComps: Fila[] = comps
+      .filter((c) => c.tipo_comprobante in TIPOS_GRILLA || ESTADOS_SIEMPRE_VISIBLES.has(c.estado))
+      .map((c) => ({
+        key: `c${c.id_comprobante}`, id: c.id_comprobante, fecha: c.fecha_comprobante,
+        idProv: c.id_proveedor, prov: c.proveedores?.razon_social ?? "—", tipo: etiquetaTipo(c.tipo_comprobante),
+        numero: c.numero_comprobante, comp: c, importe: Number(c.total_comprobante),
+      }));
+    const deMovs: Fila[] = movs
+      .filter((m) => MOVIMIENTOS_GRILLA.has(m.tipo))
+      .map((m) => {
+        // Las transferencias vienen cargadas como PAGO y el concepto dice "Transferencias": el concepto manda.
+        const esTransferencia = m.tipo === "TRANSFERENCIA" || /transferencia/i.test(m.concepto ?? "");
+        return {
+          key: `m${m.id_movimiento_cc}`, id: m.id_movimiento_cc, fecha: m.fecha_operacion,
+          idProv: m.id_proveedor, prov: m.proveedores?.razon_social ?? "—",
+          tipo: esTransferencia ? "Transferencia" : TIPOS_GRILLA[m.tipo],
+          // Número de la transferencia: el concepto lo trae después de la palabra (ej. "Transferencias 174411668036").
+          numero: m.concepto?.match(/transferencias?\s+([\d-]+)/i)?.[1] ?? "", comp: null, importe: Number(m.importe),
+        };
+      });
+    return [...deComps, ...deMovs].sort((a, b) => (a.fecha === b.fecha ? b.id - a.id : a.fecha < b.fecha ? 1 : -1));
+  }, [comps, movs]);
 
   // Desplegables armados con los datos que llegaron, sin repetir.
   const proveedores = useMemo(() => {
@@ -86,18 +117,16 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [filas]);
 
-  const tipos = useMemo(() => [...new Set(filas.map((f) => f.tipo_))].sort(), [filas]);
-
-  const visibles = useMemo(() => {
-    const lista = filas.filter((f) => (!filtProv || String(f.idProv) === filtProv) && (!filtTipo || f.tipo_ === filtTipo));
-    return ordenDesc ? lista : [...lista].reverse();
-  }, [filas, filtProv, filtTipo, ordenDesc]);
+  const visibles = useMemo(
+    () => filas.filter((f) => (!filtProv || String(f.idProv) === filtProv) && (!filtTipo || f.tipo === filtTipo)),
+    [filas, filtProv, filtTipo]
+  );
 
   const hayFiltro = !!(filtProv || filtTipo);
 
   // Cada cambio pide confirmación antes de guardarse.
   async function cambiar(c: CompGrilla, cambios: Cambios, descripcion: string) {
-    if (!window.confirm(`¿Confirmar: ${labelTipoComprobante(c.tipo_comprobante)} ${c.numero_comprobante} → ${descripcion}?`)) {
+    if (!window.confirm(`¿Confirmar: ${etiquetaTipo(c.tipo_comprobante)} ${c.numero_comprobante} → ${descripcion}?`)) {
       setVersion((n) => n + 1);
       return;
     }
@@ -118,13 +147,11 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
   }
 
   function renderEstado(c: CompGrilla) {
-    const conocidos = ["PENDIENTE", "APROBADO"];
     return (
-      <select className={`${SELECT} w-32`} value={c.estado} aria-label="Estado"
-        onChange={(e) => cambiar(c, { estado: e.target.value }, e.target.value === "APROBADO" ? "Estado: Aprobado" : "Estado: Pendiente")}>
-        <option value="PENDIENTE">Pendiente</option>
-        <option value="APROBADO">Aprobado</option>
-        {!conocidos.includes(c.estado) && <option value={c.estado} disabled>{c.estado}</option>}
+      <select className={`${SELECT} w-36`} value={c.estado} aria-label="Estado"
+        onChange={(e) => cambiar(c, { estado: e.target.value }, `Estado: ${ESTADOS[e.target.value]}`)}>
+        {Object.entries(ESTADOS).map(([valor, etiqueta]) => <option key={valor} value={valor}>{etiqueta}</option>)}
+        {!(c.estado in ESTADOS) && <option value={c.estado} disabled>{c.estado}</option>}
       </select>
     );
   }
@@ -159,11 +186,10 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
         <label className="text-xs text-muted">Tipo
           <select className={`${SELECT} ml-1 w-44`} value={filtTipo} onChange={(e) => setFiltTipo(e.target.value)}>
             <option value="">Todos los tipos</option>
-            {tipos.map((t) => <option key={t} value={t}>{labelTipoComprobante(t)}</option>)}
+            {Object.values(TIPOS_GRILLA).map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </label>
         {hayFiltro && <button type="button" className={BTN} onClick={() => { setFiltProv(""); setFiltTipo(""); }}>Limpiar</button>}
-        <span className="ml-auto self-center text-sm text-muted">{visibles.length} registros</span>
       </div>
       {msg && <p className="text-sm text-muted">{msg}</p>}
 
@@ -171,11 +197,7 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs font-semibold text-muted">
-              <th className="p-2">
-                <button type="button" className="font-semibold" aria-label="Ordenar por fecha" onClick={() => setOrdenDesc((d) => !d)}>
-                  Fecha {ordenDesc ? "▼" : "▲"}
-                </button>
-              </th>
+              <th className="p-2">Fecha</th>
               <th className="p-2">Proveedor</th>
               <th className="p-2">Tipo</th>
               <th className="p-2">Número</th>
@@ -187,28 +209,29 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
           </thead>
           <tbody>
             {visibles.map((f) => {
-              if (f.tipo === "mov") {
+              const c = f.comp;
+              if (!c) {
+                // Movimiento de cuenta (pago o transferencia, haber): no tiene estado ni acción de stock propios en la base.
                 return (
-                  <tr key={`${f.key}-${version}`} className="border-t border-line hover:bg-hover">
+                  <tr key={f.key} className="border-t border-line hover:bg-hover">
                     <td className="p-2 whitespace-nowrap">{fecha(f.fecha)}</td>
                     <td className="p-2">{f.prov}</td>
-                    <td className="p-2">{f.etiqueta}</td>
+                    <td className="p-2">{f.tipo}</td>
                     <td className="p-2 font-mono">{f.numero}</td>
-                    <td className="p-2 text-muted">Movimiento</td>
-                    <td className="p-2 text-muted">—</td>
-                    <td className="p-2 text-muted">—</td>
+                    <td className="p-2"><select disabled className={`${SELECT} w-36`} value="APROBADO" aria-label="Estado"><option value="APROBADO">Procesado</option></select></td>
+                    <td className="p-2"><select disabled className={`${SELECT} w-32`} value="off" aria-label="Stock"><option value="off">Sin acción</option></select></td>
+                    <td className="p-2"><select disabled className={`${SELECT} w-32`} value="resta" aria-label="Cuenta corriente"><option value="resta">Resta</option></select></td>
                     <td className="p-2 text-right font-mono whitespace-nowrap">{money(f.importe)}</td>
                   </tr>
                 );
               }
-              const c = f.comp;
               const alerta = !!c.anotaciones_manuscritas;
               return (
                 <tr key={`${f.key}-${version}`}
                   className={`border-t border-line hover:bg-hover ${alerta ? "bg-amber-100 dark:bg-amber-900/40 font-medium" : ""}`}>
                   <td className="p-2 whitespace-nowrap">{fecha(c.fecha_comprobante)}</td>
                   <td className="p-2">{f.prov}</td>
-                  <td className="p-2">{f.etiqueta}</td>
+                  <td className="p-2">{f.tipo}</td>
                   <td className="p-2 font-mono">
                     {c.numero_comprobante}
                     {alerta && <span className="ml-2 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-semibold text-white" title="Tiene anotaciones a mano (lápiz o birome)">✎ a mano</span>}
@@ -216,7 +239,7 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
                   <td className="p-2">{renderEstado(c)}</td>
                   <td className="p-2">{renderAccion(c, "imputa_stock", c.imputa_stock, "Stock")}</td>
                   <td className="p-2">{renderAccion(c, "imputa_cta_cte", c.imputa_cta_cte, "Cuenta corriente")}</td>
-                  <td className="p-2 text-right font-mono whitespace-nowrap">{money(Number(c.total_comprobante))}</td>
+                  <td className="p-2 text-right font-mono whitespace-nowrap">{money(f.importe)}</td>
                 </tr>
               );
             })}

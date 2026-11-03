@@ -12,8 +12,6 @@ export const metadata = {
 
 type Comp = CompGrilla;
 
-type Mov = MovGrilla;
-
 type Item = {
   id_item: number;
   cantidad: number | string;
@@ -93,7 +91,7 @@ export default async function DrivePage({
   ]);
 
   const compsAll = (compsRes.data ?? []) as unknown as Comp[];
-  const movsAll = (movsRes.data ?? []) as unknown as Mov[];
+  const movsAll = (movsRes.data ?? []) as unknown as MovGrilla[];
   const items = (itemsRes.data ?? []) as unknown as Item[];
   const provs = provsRes.data ?? [];
   // Pestaña Proveedores: todos (activos e inactivos), con su estado
@@ -183,7 +181,7 @@ export default async function DrivePage({
       {tab === "comprobantes" && (
         <section className={card}>
           <div className="mb-3 flex justify-end">
-            {puedeCompras && <Link href="/panel/compras" className={btnCls}>Ir a Comprobantes (carga y edición)</Link>}
+            {puedeCompras && <Link href="/panel/compras" className={btnCls}>Ir a Compras (carga y edición)</Link>}
           </div>
           <GrillaComprobantes comps={compsAll} movs={movsAll} />
         </section>
