@@ -55,5 +55,7 @@ export async function POST(req: NextRequest) {
     .select("id_item");
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, descartados: descartados?.length ?? 0 });
+  // Cuenta el ítem elegido más sus duplicados (sin contarlo dos veces).
+  const ids = new Set<number>([id_item, ...((descartados ?? []).map((d: any) => d.id_item as number))]);
+  return NextResponse.json({ ok: true, descartados: ids.size });
 }
