@@ -54,6 +54,7 @@ const MOVIMIENTOS_GRILLA = new Set(["PAGO", "TRANSFERENCIA"]);
 const ESTADOS: Record<string, string> = {
   APROBADO: "Procesado",
   PENDIENTE: "En revisión",
+  DESCARTADO: "Descartar",
 };
 
 // Anulados y dudas abiertas entran en la grilla aunque su tipo no esté en la lista.
