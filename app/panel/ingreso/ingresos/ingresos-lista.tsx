@@ -86,11 +86,10 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
           </thead>
           <tbody>
             {filas.map((f) => {
-              const puedeActualizar = f.comparacion === "Mayor" && f.id_producto != null;
+              const puedeActualizar = (f.comparacion === "Mayor" || f.comparacion === "Menor") && f.id_producto != null;
               const motivoNoActualizar =
                 f.id_producto == null ? "Ítem sin producto vinculado"
                 : f.comparacion === "Igual" ? "El costo ya coincide"
-                : f.comparacion === "Menor" ? 'Baja de costo: confirmala desde Productos (filtro "Costo bajó")'
                 : f.comparacion == null ? "El producto no tiene costo cargado"
                 : "";
               return (
