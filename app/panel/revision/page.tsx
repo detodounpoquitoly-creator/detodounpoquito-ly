@@ -12,7 +12,7 @@ export default async function RevisionPage() {
 
   const { data: archivos } = await sb
     .from("archivos_procesados")
-    .select("id_archivo_drive, nombre, tipo_documento, numero_comprobante, fecha_documento, estado, id_proveedor, id_comprobante, fecha_registro, confianza")
+    .select("id_archivo_drive, nombre, tipo_documento, numero_comprobante, fecha_documento, estado, id_proveedor, id_comprobante, fecha_registro, confianza, manuscrito")
     .eq("estado", "revision")
     .order("fecha_registro", { ascending: false });
 
