@@ -38,7 +38,7 @@ type Cambios = Partial<Pick<CompGrilla, Campo>>;
 const TIPOS_GRILLA: Record<string, string> = {
   FACTURA_A: "Factura A",
   PAGO: "Pagos",
-  TRANSFERENCIA: "Transferencia",
+  TRANSFERENCIA: "Transferencias",
   RECIBO: "Recibos",
   NOTA_CREDITO_A: "Nota de Crédito A",
   PRESUPUESTO_X: "Presupuesto X",
@@ -54,8 +54,6 @@ const MOVIMIENTOS_GRILLA = new Set(["PAGO", "TRANSFERENCIA"]);
 const ESTADOS: Record<string, string> = {
   APROBADO: "Procesado",
   PENDIENTE: "En revisión",
-  ANULADO: "Anulado",
-  REVISAR: "Dudas abiertas",
 };
 
 // Anulados y dudas abiertas entran en la grilla aunque su tipo no esté en la lista.
@@ -102,7 +100,7 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
         return {
           key: `m${m.id_movimiento_cc}`, id: m.id_movimiento_cc, fecha: m.fecha_operacion,
           idProv: m.id_proveedor, prov: m.proveedores?.razon_social ?? "—",
-          tipo: esTransferencia ? "Transferencia" : TIPOS_GRILLA[m.tipo],
+          tipo: esTransferencia ? "Transferencias" : TIPOS_GRILLA[m.tipo],
           // Número de la transferencia: el concepto lo trae después de la palabra (ej. "Transferencias 174411668036").
           numero: m.concepto?.match(/transferencias?\s+([\d-]+)/i)?.[1] ?? "", comp: null, importe: Number(m.importe),
         };
