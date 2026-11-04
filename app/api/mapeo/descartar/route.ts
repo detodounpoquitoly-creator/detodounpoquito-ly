@@ -25,6 +25,11 @@ export async function POST(req: NextRequest) {
   const comp = Array.isArray(ref.comprobantes_compra) ? ref.comprobantes_compra[0] : ref.comprobantes_compra;
   const id_proveedor = (comp as any)?.id_proveedor;
 
+  // El ítem elegido siempre se descarta, esté o no vinculado a un producto.
+  // Los duplicados sin vincular del mismo proveedor se descartan además (abajo).
+  const { error: repErr } = await sb.from("items_compra").update({ estado_coincidencia: "DESCARTADO" }).eq("id_item", id_item);
+  if (repErr) return NextResponse.json({ error: repErr.message }, { status: 500 });
+
   if (!id_proveedor) {
     // Fallback: descartar solo el ítem
     const { error } = await sb.from("items_compra").update({ estado_coincidencia: "DESCARTADO" }).eq("id_item", id_item);
