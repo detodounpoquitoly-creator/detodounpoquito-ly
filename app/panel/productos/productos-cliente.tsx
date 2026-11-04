@@ -110,13 +110,21 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     }
     return m;
   }, [items]);
-  // Checkbox xN de la grilla: crea el hijo al instante. Requiere "Cant." (cantidad_fraccion) cargada en el padre.
-  async function crearFraccionGrilla(p: Form, n: number) {
+  // Casilla xN faltante de la grilla: primero abre la vista previa con el cálculo; el hijo se crea solo al confirmar. Requiere "Cant." cargada en el padre.
+  const [vistaPrevia, setVistaPrevia] = useState<{ p: Form; n: number } | null>(null);
+  function abrirVistaPreviaFraccion(p: Form, n: number) {
     if (!can("productos.datos")) return;
     if (!(p.cantidad_fraccion && p.cantidad_fraccion > 0)) {
       window.alert(`Primero completá el campo "Cant." de "${p.nombre}" en la grilla (cantidad base del fraccionamiento) y después tildá x${n}.`);
       return;
     }
+    setVistaPrevia({ p, n });
+  }
+  async function confirmarFraccionGrilla() {
+    if (!vistaPrevia) return;
+    const { p, n } = vistaPrevia;
+    setVistaPrevia(null);
+    if (!(p.cantidad_fraccion && p.cantidad_fraccion > 0)) return;
     const pr = presentacionFraccion(margenes, { costoBolsa: p.costo_unitario, contenidoBolsa: p.cantidad_fraccion, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p });
     try {
       const res = await fetch("/api/stock/nuevo", {
@@ -832,8 +840,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                         const quimico = String(p.categoria ?? "").trim().toUpperCase() === "QUÍMICOS";
                         const sinCantidad = quimico && !(p.cantidad_fraccion && p.cantidad_fraccion > 0);
                         return (
-                          <label key={n} title={existe ? `Ya existe ${etiquetaPresentacion(p.categoria, n)}` : sinCantidad ? "Cargá la Cant. de la grilla para habilitar" : `Crear ${etiquetaPresentacion(p.categoria, n)} ahora (usa la Cant. de la grilla)`} className="flex items-center gap-1">
-                            <input type="checkbox" className="accent-accent" checked={existe} disabled={existe || sinCantidad || !can("productos.datos")} onChange={() => crearFraccionGrilla(p, n)} />
+                          <label key={n} title={existe ? `Ya existe ${etiquetaPresentacion(p.categoria, n)}` : sinCantidad ? "Cargá la Cant. de la grilla para habilitar" : `Ver cálculo y crear ${etiquetaPresentacion(p.categoria, n)} (usa la Cant. de la grilla)`} className="flex items-center gap-1">
+                            <input type="checkbox" className="accent-accent" checked={existe} disabled={existe || sinCantidad || !can("productos.datos")} onChange={() => abrirVistaPreviaFraccion(p, n)} />
                             {etiquetaPresentacion(p.categoria, n)}
                           </label>
                         );
@@ -876,6 +884,41 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
           </div>
         </div>
       )}
+
+      {vistaPrevia && (() => {
+        const { p, n } = vistaPrevia;
+        const cant = Number(p.cantidad_fraccion);
+        const pr = presentacionFraccion(margenes, { costoBolsa: p.costo_unitario, contenidoBolsa: cant, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p });
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div className="w-full max-w-lg space-y-3 rounded-lg border border-line bg-panel p-4">
+              <h2 className="text-lg font-semibold">Vista previa: {etiquetaPresentacion(p.categoria, n)}</h2>
+              <p className="text-sm text-muted">Producto padre: {p.nombre}</p>
+              <div className="space-y-1 rounded-md border border-line p-3 text-sm">
+                <div className="flex justify-between"><span>Cant. (cantidad base)</span><b className="font-mono">{cant}</b></div>
+                <div className="flex justify-between"><span>Presentación a crear</span><b className="font-mono">{etiquetaPresentacion(p.categoria, n)}</b></div>
+                <div className="flex justify-between"><span>Nombre del hijo</span><b className="truncate pl-3">{`${p.nombre.trim()} — x${n}${p.tipo_fraccion ? " " + p.tipo_fraccion : ""}`}</b></div>
+                {can("productos.costos") && (
+                  <div className="flex justify-between"><span>Costo del hijo</span><b className="font-mono">{pr.costo > 0 ? "$" + pr.costo.toLocaleString("es-AR") : "—"}</b></div>
+                )}
+                {can("productos.precios") && (
+                  <>
+                    <div className="flex justify-between"><span>Precio público</span><b className="font-mono">{pr.precio > 0 ? "$" + pr.precio.toLocaleString("es-AR") : "sin precio"}</b></div>
+                    <div className="flex justify-between"><span>Precio reventa</span><b className="font-mono">{pr.reventa > 0 ? "$" + pr.reventa.toLocaleString("es-AR") : "sin precio"}</b></div>
+                  </>
+                )}
+              </div>
+              <p className="font-mono text-xs text-muted">
+                Costo = costo del bulto ({p.costo_unitario}) ÷ {cant} × {n} = {pr.costo}
+              </p>
+              <div className="flex justify-end gap-2">
+                <button className={btn} onClick={() => setVistaPrevia(null)}>Cancelar</button>
+                <button className={btn + " !border-accent !bg-accent !text-accent-fg hover:!bg-accent"} onClick={() => confirmarFraccionGrilla()}>Confirmar y crear</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {form && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
