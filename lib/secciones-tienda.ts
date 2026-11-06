@@ -14,6 +14,9 @@ export const SECCIONES_TIENDA: SeccionTienda[] = [
   { key: "hogar", nombre: "Hogar", icono: "🏠" },
 ];
 
+// Sección propia de la tienda: productos que se venden fraccionados (es_fraccion). No sale de las reglas de abajo.
+export const SECCION_FRACCIONADOS = "fraccionados";
+
 const norm = (t: string) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 const ES_PILETA = /pileta|cloro|piscina|nataclor|alguicida/;
