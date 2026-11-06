@@ -16,6 +16,8 @@ const money = (n:number) => n.toLocaleString("es-AR", { style:"currency", curren
 const precioDe = (p:Prod) => Number(p.precio_oferta ?? p.precio_publico ?? 0);
 const num = (s:string) => Number(s.replace(",", ".")) || 0;
 const KEY = CARRITO_KEY;
+// Sección propia: productos que se venden fraccionados (es_fraccion), no sale de lib/secciones-tienda.ts.
+const SECCION_FRACCIONADOS = "fraccionados";
 
 // Foto del producto; si no tiene (o no carga), se muestra el logo del local.
 function Foto({ url, alt }: { url?: string | null; alt: string }) {
@@ -84,7 +86,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const termino = q.trim().toLowerCase();
   const visibles = productos.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
-          (seccion === "" || seccionDe(p) === seccion) &&
+          (seccion === "" || (seccion === SECCION_FRACCIONADOS ? p.es_fraccion : seccionDe(p) === seccion)) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
@@ -221,7 +223,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
               <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-accent">Secciones</h2>
             </div>
             <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
-              {[{ key: "", nombre: "Todas", icono: "✨" }, ...SECCIONES_TIENDA].map((s) => (
+              {[{ key: "", nombre: "Todas", icono: "✨" }, { key: SECCION_FRACCIONADOS, nombre: "Fraccionados", icono: "⚖️" }, ...SECCIONES_TIENDA].map((s) => (
                 <button key={s.key || "todas"} onClick={() => setSeccion(s.key)} aria-pressed={seccion === s.key}
                   className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-2 text-left text-sm transition-all duration-200 active:scale-95 ${seccion === s.key ? "border-accent bg-accent font-semibold text-accent-fg shadow-md shadow-accent/20" : "border-line hover:border-accent/50 hover:bg-hover"}`}>
                   <span aria-hidden className="text-base leading-none">{s.icono}</span>
@@ -252,6 +254,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                   ? <><span className="text-lg font-bold text-accent">{money(Number(p.precio_oferta))}</span><span className="text-sm text-muted line-through">{money(Number(p.precio_publico ?? 0))}</span></>
                   : <span className="text-lg font-bold">{p.precio_publico != null ? money(Number(p.precio_publico)) : "Consultar"}</span>}
               </div>
+              {p.es_fraccion && p.tipo_fraccion && p.precio_publico != null && <p className="mt-0.5 text-xs text-muted">{money(precioDe(p))} por {p.tipo_fraccion}</p>}
               <button onClick={() => agregar(p)} disabled={p.precio_publico == null} className="mt-3 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg transition-transform hover:-translate-y-0.5 active:scale-95 disabled:opacity-40">
                 Agregar
               </button>
