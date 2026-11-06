@@ -47,13 +47,21 @@ body { background:var(--bg); color:var(--fg); font-family:system-ui,-apple-syste
 .dtup-salto:hover, .dtup-aparecer .dtup-salto { animation:dtup-salto .7s ease-out; }
 .dtup-campana:hover svg { animation:dtup-meneo .6s ease-in-out; transform-origin:50% 10%; }
 .dtup-olfatear { animation:dtup-olfatear 1.2s ease-in-out infinite; }
+/* Menú y carrito que se deslizan; pasos del asistente que entran de costado. */
+@keyframes dtup-deslizar { from { transform:translateX(-100%); } to { transform:none; } }
+@keyframes dtup-deslizar-der { from { transform:translateX(100%); } to { transform:none; } }
+@keyframes dtup-paso { from { opacity:0; transform:translateX(16px); } to { opacity:1; transform:none; } }
+.dtup-deslizar { animation:dtup-deslizar .28s ease-out; }
+.dtup-deslizar-der { animation:dtup-deslizar-der .28s ease-out; }
+.dtup-paso { animation:dtup-paso .3s ease-out; }
 /* Las que quedan más abajo aparecen al llegar con el scroll (navegadores que lo soportan; el resto las muestra sin animar). */
 @supports (animation-timeline: view()) {
   .dtup-revelar { animation:dtup-aparecer linear both; animation-timeline:view(); animation-range:entry 0% entry 60%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mascota, .mascota *, .dtup-aparecer, .dtup-pop, .dtup-meneo, .dtup-salto, .dtup-revelar, .dtup-olfatear, .dtup-campana svg {
+  .mascota, .mascota *, .dtup-aparecer, .dtup-pop, .dtup-meneo, .dtup-salto, .dtup-revelar, .dtup-olfatear, .dtup-campana svg,
+  .dtup-deslizar, .dtup-deslizar-der, .dtup-paso {
     animation:none !important; transition:none !important;
   }
 }
