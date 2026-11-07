@@ -10,9 +10,10 @@ const PATRONES: Record<Mascota, RegExp> = {
 
 export const esDe = (nombre: string, m: Mascota) => PATRONES[m].test(nombre);
 
-export function Gatito() {
+// className: tamaño del dibujo. Por defecto, grande (estado vacío de la grilla); el selector lo achica.
+export function Gatito({ className = "h-20 w-24 sm:h-24 sm:w-28" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 120 100" aria-hidden className="h-20 w-24 sm:h-24 sm:w-28">
+    <svg viewBox="0 0 120 100" aria-hidden className={className}>
       <path className="cola cola-gato" d="M82 82 C104 82 110 62 99 50" fill="none" stroke="#e8893a" strokeWidth="8" strokeLinecap="round" />
       <ellipse cx="60" cy="76" rx="27" ry="19" fill="#f6a04d" />
       <ellipse cx="49" cy="92" rx="7" ry="4" fill="#fde1bd" />
@@ -37,9 +38,9 @@ export function Gatito() {
   );
 }
 
-export function Perrito() {
+export function Perrito({ className = "h-20 w-24 sm:h-24 sm:w-28" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 120 100" aria-hidden className="h-20 w-24 sm:h-24 sm:w-28">
+    <svg viewBox="0 0 120 100" aria-hidden className={className}>
       <path className="cola cola-perro" d="M84 78 C98 74 102 62 98 54" fill="none" stroke="#b27a4f" strokeWidth="8" strokeLinecap="round" />
       <ellipse cx="60" cy="77" rx="27" ry="18" fill="#d4a373" />
       <ellipse cx="49" cy="92" rx="7" ry="4" fill="#f1dcc4" />
@@ -63,44 +64,32 @@ export function Perrito() {
   );
 }
 
-// Huellita para la animación de "camina" cuando la mascota está elegida.
-function Huella({ demora }: { demora: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden style={{ animationDelay: `${demora}s` }}>
-      <ellipse cx="12" cy="16" rx="5" ry="4.2" /><circle cx="6" cy="10" r="2.2" /><circle cx="10" cy="6.5" r="2.2" /><circle cx="14" cy="6.5" r="2.2" /><circle cx="18" cy="10" r="2.2" />
-    </svg>
-  );
-}
-
-const OPCIONES: { m: Mascota; titulo: string; Dibujo: () => React.JSX.Element }[] = [
+const OPCIONES: { m: Mascota; titulo: string; Dibujo: (p: { className?: string }) => React.JSX.Element }[] = [
   { m: "gato", titulo: "Gatos", Dibujo: Gatito },
   { m: "perro", titulo: "Perros", Dibujo: Perrito },
 ];
 
+// Pestañas compactas: el dibujo chico, nombre y cantidad en una sola línea. Así ocupan poco alto y el catálogo queda arriba.
 export default function SelectorMascota({ valor, onChange, conteos }: {
   valor: Mascota | null;
   onChange: (m: Mascota | null) => void;
   conteos: Record<Mascota, number>;
 }) {
   return (
-    <div role="group" aria-label="Productos por mascota" className="mb-4 grid grid-cols-2 gap-3">
+    <div role="group" aria-label="Productos por mascota" className="mb-4 flex flex-wrap gap-2">
       {OPCIONES.map(({ m, titulo, Dibujo }) => {
         const activo = valor === m;
         const otro = valor !== null && !activo;
         return (
           <button key={m} type="button" aria-pressed={activo} onClick={() => onChange(activo ? null : m)}
-            className={`mascota group relative flex flex-col items-center gap-1 overflow-hidden rounded-2xl border p-3 text-center transition-all duration-200 sm:flex-row sm:gap-4 sm:p-4 sm:text-left
-              hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent
-              ${activo ? "border-accent bg-accent/10 shadow-md" : "border-line bg-panel hover:border-accent/50"} ${otro ? "opacity-60 saturate-50 hover:opacity-100 hover:saturate-100" : ""}`}>
-            <span className="shrink-0 transition-transform duration-200 group-hover:scale-105"><span className="dibujo block"><Dibujo /></span></span>
-            {activo && <span className="huellas">{[0, 1, 2, 3].map((i) => <Huella key={i} demora={i * 0.3} />)}</span>}
-            <span className="min-w-0">
-              <span className="block text-base font-bold sm:text-lg">{titulo}</span>
-              <span className="block text-xs text-muted sm:text-sm">{conteos[m]} productos</span>
-              <span className={`mt-1 inline-block text-xs font-semibold ${activo ? "text-accent" : "text-muted group-hover:text-accent"}`}>
-                {activo ? "Quitar filtro" : "Ver productos"}
-              </span>
+            className={`mascota group inline-flex items-center gap-2 rounded-full border py-1 pl-1 pr-3.5 text-sm transition-all duration-200
+              hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent
+              ${activo ? "border-accent bg-accent/10 font-semibold text-accent" : "border-line bg-panel hover:border-accent/50"} ${otro ? "opacity-60 saturate-50 hover:opacity-100 hover:saturate-100" : ""}`}>
+            <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-bg transition-transform duration-200 group-hover:scale-105">
+              <span className="dibujo block"><Dibujo className="h-5 w-6" /></span>
             </span>
+            <span className="font-medium">{titulo}</span>
+            <span className="text-xs tabular-nums text-muted"><span className="sr-only">productos: </span>{conteos[m]}</span>
           </button>
         );
       })}

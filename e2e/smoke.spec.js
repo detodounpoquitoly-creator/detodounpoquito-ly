@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const BASE = 'https://dtup-web.vercel.app/';
+const BASE = process.env.BASE_URL || 'https://dtup-web.vercel.app/';
 
 test.describe('smoke dtup-web producción', () => {
   test('1. home responde 200 y título correcto', async ({ page }) => {
@@ -11,8 +11,9 @@ test.describe('smoke dtup-web producción', () => {
 
   test('2. contadores de categorías Perros y Gatos visibles', async ({ page }) => {
     await page.goto(BASE, { waitUntil: 'networkidle' });
-    await expect(page.getByText(/Perros\s*\d+\s*productos/i).first()).toBeVisible();
-    await expect(page.getByText(/Gatos\s*\d+\s*productos/i).first()).toBeVisible();
+    // Pestañas compactas: el botón tiene nombre + cantidad (ver components/mascotas.tsx).
+    await expect(page.getByRole('button', { name: /Perros.*\d+/ }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Gatos.*\d+/ }).first()).toBeVisible();
   });
 
   test('3. catálogo muestra productos con botón Agregar', async ({ page }) => {
