@@ -13,20 +13,35 @@ export type CompCargado = {
   nota_revision: string | null;
   items: number;
   sin_vincular: number;
+  falta_accion: boolean;
 };
+
+type Accion = "suma" | "resta" | "sin_accion";
+const OPCIONES_ACCION: { value: Accion; label: string }[] = [
+  { value: "suma", label: "Suma" },
+  { value: "resta", label: "Resta" },
+  { value: "sin_accion", label: "Sin acción" },
+];
 
 const money = (n: string) =>
   Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const btn = "rounded-md border border-line px-3 py-1.5 text-sm hover:bg-hover disabled:opacity-50";
 const btnGreen = "rounded-md border border-green-500/40 bg-green-500/10 px-3 py-1.5 text-sm font-medium text-green-700 dark:text-green-400 hover:bg-green-500/20 disabled:opacity-50";
+const selAccion = "rounded-md border border-line bg-panel px-2 py-1.5 text-sm outline-none focus:border-accent";
 
 function Fila({
   c,
   onAprobado,
+  onAccion,
 }: {
   c: CompCargado;
   onAprobado: (id: number) => void;
+  onAccion: (idProveedor: number, tipo: string) => void;
 }) {
+  const [accCta, setAccCta] = useState<Accion | "">("");
+  const [accStock, setAccStock] = useState<Accion | "">("");
+  const [guardandoAccion, setGuardandoAccion] = useState(false);
+  const [errorAccion, setErrorAccion] = useState("");
   const [nota, setNota] = useState(c.nota_revision ?? "");
   const [guardada, setGuardada] = useState(c.nota_revision ?? "");
   const [estadoNota, setEstadoNota] = useState<"" | "guardando" | "ok" | "error">("");
@@ -35,6 +50,26 @@ function Fila({
   const [errorAprobar, setErrorAprobar] = useState("");
 
   const listo = c.sin_vincular === 0;
+
+  async function guardarAccion() {
+    if (!accCta || !accStock) return;
+    setGuardandoAccion(true);
+    setErrorAccion("");
+    const r = await fetch("/api/revision/accion", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id_proveedor: c.id_proveedor,
+        tipo_comprobante: c.tipo_comprobante,
+        accion_cta_cte: accCta,
+        accion_stock: accStock,
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    setGuardandoAccion(false);
+    if (!r.ok) { setErrorAccion(j.error ?? "No se pudo guardar la acción"); return; }
+    onAccion(c.id_proveedor, c.tipo_comprobante);
+  }
 
   async function guardar() {
     setEstadoNota("guardando");
@@ -82,6 +117,34 @@ function Fila({
         <p className="text-sm font-semibold">{money(c.total_comprobante)}</p>
       </div>
 
+      {c.falta_accion && (
+        <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 space-y-2">
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            Sin acción para este proveedor y tipo. La acción queda guardada para todos los comprobantes de {c.razon_social} con tipo {c.tipo_comprobante}.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs text-muted flex items-center gap-1.5">
+              Cuenta corriente
+              <select className={selAccion} value={accCta} onChange={(e) => setAccCta(e.target.value as Accion | "")}>
+                <option value="">Elegí…</option>
+                {OPCIONES_ACCION.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+            <label className="text-xs text-muted flex items-center gap-1.5">
+              Stock
+              <select className={selAccion} value={accStock} onChange={(e) => setAccStock(e.target.value as Accion | "")}>
+                <option value="">Elegí…</option>
+                {OPCIONES_ACCION.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+            <button className={btn} disabled={guardandoAccion || !accCta || !accStock} onClick={guardarAccion}>
+              {guardandoAccion ? "Guardando…" : "Guardar acción"}
+            </button>
+            {errorAccion && <span className="text-xs text-red-500">{errorAccion}</span>}
+          </div>
+        </div>
+      )}
+
       <textarea
         className="w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent"
         rows={2}
@@ -127,9 +190,17 @@ export default function ComprobantesCargados({ comprobantes: inicial }: { compro
   const [comprobantes, setComprobantes] = useState(inicial);
   const [tipo, setTipo] = useState("");
   const [prov, setProv] = useState("");
+  const [acc, setAcc] = useState<"" | "falta" | "con">("");
 
   function handleAprobado(id: number) {
     setComprobantes((prev) => prev.filter((c) => c.id_comprobante !== id));
+  }
+
+  // Al guardar una acción, vale para todos los comprobantes de ese proveedor + tipo.
+  function handleAccion(idProveedor: number, tipoComp: string) {
+    setComprobantes((prev) =>
+      prev.map((c) => (c.id_proveedor === idProveedor && c.tipo_comprobante === tipoComp ? { ...c, falta_accion: false } : c))
+    );
   }
 
   const tipos = useMemo(() => Array.from(new Set(comprobantes.map((c) => c.tipo_comprobante))).sort(), [comprobantes]);
@@ -143,11 +214,13 @@ export default function ComprobantesCargados({ comprobantes: inicial }: { compro
     () =>
       porTipo
         .filter((c) => !prov || String(c.id_proveedor) === prov)
+        .filter((c) => !acc || (acc === "falta" ? c.falta_accion : !c.falta_accion))
         .sort((a, b) => a.fecha_comprobante.localeCompare(b.fecha_comprobante) || a.numero_comprobante.localeCompare(b.numero_comprobante)),
-    [porTipo, prov]
+    [porTipo, prov, acc]
   );
 
   if (!comprobantes.length) return null;
+  const sinAccion = comprobantes.filter((c) => c.falta_accion).length;
 
   const listos = comprobantes.filter((c) => c.sin_vincular === 0).length;
   const sel = "rounded-md border border-line bg-panel px-3 py-1.5 text-sm outline-none focus:border-accent";
@@ -174,9 +247,14 @@ export default function ComprobantesCargados({ comprobantes: inicial }: { compro
           <option value="">Todos los proveedores</option>
           {provs.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
         </select>
+        <select className={sel} value={acc} onChange={(e) => setAcc(e.target.value as "" | "falta" | "con")}>
+          <option value="">Todas las acciones</option>
+          <option value="falta">Sin acción asignada ({sinAccion})</option>
+          <option value="con">Con acción asignada</option>
+        </select>
       </div>
       {visibles.map((c) => (
-        <Fila key={c.id_comprobante} c={c} onAprobado={handleAprobado} />
+        <Fila key={c.id_comprobante} c={c} onAprobado={handleAprobado} onAccion={handleAccion} />
       ))}
     </div>
   );
