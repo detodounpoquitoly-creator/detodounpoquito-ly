@@ -203,6 +203,9 @@ export default function ComprobantesCargados({
   }
 
   // Al guardar una acción, vale para todos los comprobantes de ese proveedor + tipo.
+  // Intención: al guardar, se quita falta_accion de TODAS las filas del proveedor+tipo, también de las que
+  // no están visibles por los filtros. Es el comportamiento correcto (la regla es por proveedor+tipo).
+  // No optimizar a "solo visibles": dejaría filas ocultas marcadas como sin acción.
   function handleAccion(idProveedor: number, tipoComp: string) {
     setComprobantes((prev) =>
       prev.map((c) => (c.id_proveedor === idProveedor && c.tipo_comprobante === tipoComp ? { ...c, falta_accion: false } : c))
