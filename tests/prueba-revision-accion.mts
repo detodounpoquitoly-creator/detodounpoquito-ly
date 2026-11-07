@@ -1,3 +1,4 @@
+// @ts-nocheck: @types/node instalado no tipa registerHooks (API de Node 24); la prueba corre con Node directo.
 // Prueba de app/api/revision/accion/route.ts con stubs de supabase-js y de la sesión (sin base real).
 // Verifica el mapeo de validaciones, códigos HTTP y el argumento p_motivo enviado a la RPC.
 import { pathToFileURL } from "node:url";
