@@ -186,7 +186,13 @@ function Fila({
   );
 }
 
-export default function ComprobantesCargados({ comprobantes: inicial }: { comprobantes: CompCargado[] }) {
+export default function ComprobantesCargados({
+  comprobantes: inicial,
+  errorAcciones,
+}: {
+  comprobantes: CompCargado[];
+  errorAcciones?: string | null;
+}) {
   const [comprobantes, setComprobantes] = useState(inicial);
   const [tipo, setTipo] = useState("");
   const [prov, setProv] = useState("");
@@ -238,6 +244,11 @@ export default function ComprobantesCargados({ comprobantes: inicial }: { compro
           <span className="text-sm text-muted">{visibles.length} de {comprobantes.length}</span>
         </div>
       </div>
+      {errorAcciones && (
+        <p role="alert" className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">
+          {errorAcciones}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <select className={sel} value={tipo} onChange={(e) => { setTipo(e.target.value); setProv(""); }}>
           <option value="">Todos los tipos</option>
