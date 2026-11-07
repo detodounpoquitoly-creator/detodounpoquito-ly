@@ -532,13 +532,15 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     if (!can("productos.costos")) return;
     const id = p.id_producto!;
     let updatesProd: any = { ...sello() };
-    let updatesPrec: any = { ...sello() };
+    // precios no tiene usuario_actualizacion (solo productos): el update de precios lleva solo la fecha.
+    let updatesPrec: any = { fecha_actualizacion: new Date().toISOString() };
     
     if (campo === "costo_unitario") updatesPrec.costo_unitario = valor;
     else if (campo === "tiene_iva") updatesProd.tiene_iva = valor;
     else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
     else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
     else if (campo === "descuento_pct") {
+      if (!Number.isFinite(valor) || valor < 0 || valor > 100) return setMsg(`${p.nombre}: el descuento tiene que estar entre 0 y 100 %.`);
       // El costo se recalcula sobre el último precio de lista (sin descuento). Sin lista no hay base: solo se guarda el %.
       const lista = listas.get(id)?.precio;
       updatesProd.descuento_pct = valor;
@@ -552,7 +554,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     try {
       if (Object.keys(updatesProd).length > 1) await sb.from("productos").update(updatesProd).eq("id_producto", id);
       if (Object.keys(updatesPrec).length > 1) {
-        await sb.from("precios").update(updatesPrec).eq("id_producto", id);
+        const rPrec = await sb.from("precios").update(updatesPrec).eq("id_producto", id);
+        if (rPrec.error) return setMsg(`Error actualizando costo de ${p.nombre}: ${rPrec.error.message}`);
         if (campo === "descuento_pct" && updatesPrec.costo_unitario !== undefined) await sb.from("historial_costos").insert({
           id_producto: id, costo_anterior: p.costo_unitario, costo_nuevo: updatesPrec.costo_unitario, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
         });
@@ -627,7 +630,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
   // Recalcula todo en cadena: costo neto (con descuento del proveedor) → margen sugerido → público sobre el costo
   // con IVA + percepción + retención → reventa.
   const recalc = (n: Form, a = aux): Form => {
-    if (a.conDesc) { n.costo_unitario = costoConDescuento(a.lista, a.desc); n.descuento_pct = a.desc; }
+    // Descuento fuera de 0–100 % no se aplica: daría costo negativo.
+    if (a.conDesc && a.desc >= 0 && a.desc <= 100) { n.costo_unitario = costoConDescuento(a.lista, a.desc); n.descuento_pct = a.desc; }
     if (n.margen_publico <= 0) { const m = sugerido(n); if (m != null) n.margen_publico = m; }
     if (n.costo_unitario > 0 && n.margen_publico > 0) n.precio_publico = calc(costoConImpuestos(n.costo_unitario, n), n.margen_publico);
     n.precio_reventa = precioReventa(n.precio_publico, a.pct);
