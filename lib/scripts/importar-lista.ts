@@ -444,7 +444,10 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     else { f.estado = "aplicado"; if (!conAlias.has(id)) f.detalle += " · sin historial por proveedor (el producto no tiene alias con este proveedor)"; }
   }
   // Trazabilidad: una fila por importación aplicada (tabla listas_importadas).
+  // Si ninguna fila cambió nada (segunda pasada), no hay importación que registrar.
   const estadoFinal = fallas ? "aplicado_con_errores" : "aplicado";
+  const huboCambios = filas.some((f) => f.estado === "aplicado" || f.estado === "error");
+  if (!huboCambios) return fin(estadoFinal, filas, []);
   const resumenLista: Record<string, number> = {};
   for (const f of filas) resumenLista[f.estado] = (resumenLista[f.estado] ?? 0) + 1;
   const traza = await sb.from("listas_importadas").insert({

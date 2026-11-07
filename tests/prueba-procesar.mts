@@ -220,7 +220,7 @@ await caso("entrada inválida: no llama a Supabase", async () => {
 });
 
 await caso("control: el validador rechaza columnas y parámetros inexistentes", async () => {
-  assert.equal(columnas.size, 35, "se esperaban las 35 tablas del esquema");
+  assert.equal(columnas.size, 36, "se esperaban las 36 tablas del esquema");
   assert.throws(() => validarContraEsquema([{ tipo: "from", nombre: "items_compra", op: "insert", datos: { importe: 1 }, filtros: [] }]));
   assert.throws(() => validarContraEsquema([{ tipo: "rpc", nombre: "ingresar_mercaderia", filtros: [], args: { p_producto: 1 } }]));
   assert.throws(() => validarContraEsquema([{ tipo: "rpc", nombre: "resolver_comprobante", filtros: [], args: { p_id: 1, p_accion: "APROBAR" } }]));
