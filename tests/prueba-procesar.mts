@@ -26,6 +26,7 @@ type Escenario = {
   comprobantesProveedor?: CompProveedor[]; // lo que ve auditarSecuencia (además del comprobante 999 recién cargado)
   conciliacionError?: string; // código de error al escribir comprobantes_compra.conciliacion (p. ej. PGRST204)
   tipoComprobante?: string;
+  productosExistentes?: number[]; // ids que devuelve la consulta a productos (por defecto 11 y 22)
 };
 function responderPara(e: Escenario): Responder {
   return (l) => {
@@ -47,6 +48,7 @@ function responderPara(e: Escenario): Responder {
     if (t === "comprobantes_compra" && op === "update") {
       return e.conciliacionError ? { data: null, error: { code: e.conciliacionError, message: "Could not find the 'conciliacion' column" } } : { data: null, error: null };
     }
+    if (t === "productos") return { data: (e.productosExistentes ?? [11, 22]).map((id) => ({ id_producto: id })), error: null };
     if (t === "alias_producto_proveedor") return { data: [{ descripcion_original: "Piedras sanitarias", id_producto: 22 }], error: null };
     if (t === "comprobantes_compra" && op === "insert") return { data: { id_comprobante: 999, imputa_cta_cte: true, imputa_stock: true }, error: null };
     if (t === "comprobantes_compra" && op === "select") return { data: { imputa_cta_cte: true, imputa_stock: true }, error: null };
@@ -103,6 +105,16 @@ await caso("duplicado con número sin ceros en la base", async () => {
   const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
   validarContraEsquema(log);
   assert.equal(r.estado, "duplicado"); assert.equal(r.id_comprobante, 55);
+  assert.equal(escrituras(log).length, 0);
+});
+
+await caso("id_producto inexistente: inválido y sin escrituras", async () => {
+  const { sb, log } = clienteFalso(responderPara({ productosExistentes: [22] }));
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  validarContraEsquema(log);
+  assert.equal(r.estado, "invalido");
+  assert.equal(r.id_comprobante, null);
+  assert.match(r.pasos.find((p) => p.paso === "validar")!.detalle, /id_producto inexistente: 11/);
   assert.equal(escrituras(log).length, 0);
 });
 

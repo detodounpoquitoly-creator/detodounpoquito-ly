@@ -256,6 +256,17 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     };
   });
 
+  // 4b. Todo id_producto (del formulario o del alias) debe existir: si no, el alta fallaría recién al insertar los
+  // ítems, con un error de clave foránea. Se valida antes de escribir nada.
+  const idsProd = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => x != null))];
+  if (idsProd.length) {
+    const prods = await sb.from("productos").select("id_producto").in("id_producto", idsProd);
+    if (prods.error) { paso("validar", false, prods.error.message); return { estado: "error", id_comprobante: null, pasos }; }
+    const existen = new Set((prods.data ?? []).map((p) => p.id_producto));
+    const faltan = idsProd.filter((id) => !existen.has(id));
+    if (faltan.length) { paso("validar", false, `id_producto inexistente: ${faltan.join(", ")}`); return { estado: "invalido", id_comprobante: null, pasos }; }
+  }
+
   // 5. Alta del comprobante (CARGADO) e ítems. El trigger trg_imputa_cta_cte calcula imputa_cta_cte / imputa_stock.
   const ins = await sb.from("comprobantes_compra").insert({
     id_proveedor: d.id_proveedor, tipo_comprobante: tipo, numero_comprobante: num, fecha_comprobante: d.fecha_comprobante,
