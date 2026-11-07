@@ -6,7 +6,7 @@ const sinSuscripcion = () => () => {};
 const leerAsistenteVisto = () => { try { return !!localStorage.getItem(CLAVE_ASISTENTE); } catch { return true; } };
 const asistenteVistoServidor = () => true;
 import Link from "next/link";
-import { ShoppingCart, X, Trash2, Menu, Plus } from "lucide-react";
+import { X, Trash2, Menu, Plus } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { esDe, Perrito, type Mascota } from "@/components/mascotas";
 import ResumenCliente, { type Item } from "@/components/crecimiento/ResumenCliente";
@@ -55,6 +55,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const [medio, setMedio] = useState(() => (medios[0] ? String(medios[0].id_medio) : "")); const [nota, setNota] = useState("");
   const [msg, setMsg] = useState<{ok:boolean;t:string}|null>(null); const [env, setEnv] = useState(false);
   const [listo, setListo] = useState(false); // carrito leído del navegador: recién ahí se guarda
+  // Orden aleatorio de la grilla: se sortea en el navegador al montar (no en el servidor, para no romper la hidratación).
+  const [orden, setOrden] = useState<number[] | null>(null);
   const [pedidoHecho, setPedidoHecho] = useState(false);
   const [descuento, setDescuento] = useState<{ pct:number; motivo:string } | null>(null);
   // Se abre solo en la primera visita; setAsistente solo fuerza abrir/cerrar tras una acción del usuario.
@@ -83,10 +85,16 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       u.searchParams.delete("repetir"); u.searchParams.delete("carrito");
       window.history.replaceState(null, "", u.pathname + u.search);
     }
+    // Fisher-Yates sobre los IDs: cada recarga muestra el catálogo en otro orden.
+    const ids = productos.map((p) => p.id_producto);
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    setOrden(ids);
     setCart(inicial); setListo(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { if (listo) try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch {} }, [cart, listo]);
+  // Avisa a la cabecera (carrito con perrito) cuando cambia el carrito, y abre el carrito cuando la cabecera lo pide.
+  useEffect(() => { if (listo) try { localStorage.setItem(KEY, JSON.stringify(cart)); window.dispatchEvent(new Event("dtup-carrito-cambio")); } catch {} }, [cart, listo]);
+  useEffect(() => { const abrir = () => setAbierto(true); window.addEventListener("dtup-abrir-carrito", abrir); return () => window.removeEventListener("dtup-abrir-carrito", abrir); }, []);
   // Descuento por recomendación que tendría el próximo pedido (lo decide la base; acá solo se muestra).
   useEffect(() => {
     if (!logueado) return;
@@ -121,7 +129,12 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const enSeccion = (p: Prod) => seccion === ""
     ? !p.es_fraccion
     : seccion === SECCION_FRACCIONADOS ? hijosDe.has(p.id_producto) : seccionesDe(p).includes(seccion);
-  const visibles = productos.filter((p) =>
+  const productosOrdenados = useMemo(() => {
+    if (!orden) return productos;
+    const pos = new Map(orden.map((id, i) => [id, i]));
+    return [...productos].sort((a, b) => (pos.get(a.id_producto) ?? 0) - (pos.get(b.id_producto) ?? 0));
+  }, [productos, orden]);
+  const visibles = productosOrdenados.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
           enSeccion(p) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
@@ -138,7 +151,6 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const subtotal = lineas.reduce((a, p) => a + precioDe(p) * num(cart[p.id_producto]), 0);
   const montoDescuento = descuento ? Math.round(subtotal * descuento.pct) / 100 : 0;
   const total = subtotal - montoDescuento;
-  const cantidadTotal = lineas.length;
 
   // Filtros activos, cada uno con su ✕ para quitarlo.
   const etiquetaSeccion = seccion === SECCION_FRACCIONADOS ? "Fraccionados" : nombreSeccion(seccion);
@@ -268,11 +280,6 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
         <button type="button" onClick={() => setMenuMovil(true)} aria-expanded={menuMovil}
           className="flex shrink-0 items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover lg:hidden">
           <Menu size={16} aria-hidden />Categorías
-        </button>
-        <button onClick={() => setAbierto(true)} className="relative flex shrink-0 items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover">
-          {/* key: se vuelve a animar cada vez que cambia la cantidad */}
-          <ShoppingCart key={`c${cantidadTotal}`} size={16} className={cantidadTotal > 0 ? "dtup-meneo" : ""} />Carrito
-          {cantidadTotal > 0 && <span key={cantidadTotal} className="dtup-pop grid size-5 place-items-center rounded-full bg-accent text-xs text-accent-fg">{cantidadTotal}</span>}
         </button>
       </div>
 

@@ -5,6 +5,7 @@ import { waContacto } from "@/lib/whatsapp";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { traerTodo } from "@/lib/supabase/todo";
 import AvisosOfertas from "@/components/avisos-ofertas";
+import CarritoCabecera from "@/components/carrito-cabecera";
 import Tienda, { type Prod, type Medio } from "@/components/tienda";
 import BannerOferta from "@/components/banner-oferta";
 import { MAX_BANNERS } from "@/lib/ofertas";
@@ -72,6 +73,7 @@ export default async function Home() {
           <ThemeToggle />
           {staff && <Link href="/panel" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-fg sm:px-4">Panel</Link>}
           {user && !staff && <Link href="/pedidos" className="rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover sm:px-4">Mis pedidos</Link>}
+          <CarritoCabecera />
           {user ? <form action="/auth/salir" method="post"><button className="rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover sm:px-4">Salir</button></form>
             : <Link href="/login" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-fg sm:px-4">Ingresar</Link>}
         </div>
