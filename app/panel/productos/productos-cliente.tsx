@@ -533,24 +533,25 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     setMsg(`Costo de ${p.nombre}: ${p.costo_unitario.toLocaleString("es-AR")} → ${c.toLocaleString("es-AR")}.`);
   }
 
-  async function actualizarCostoRapido(p: Form, campo: string, valor: any) {
+  async function actualizarCostoRapido(p: Form, campo: string, valor: number | boolean) {
     if (!can("productos.costos")) return;
     const id = p.id_producto!;
-    let updatesProd: any = { ...sello() };
+    const updatesProd: Record<string, unknown> = { ...sello() };
     // precios no tiene usuario_actualizacion (solo productos): el update de precios lleva solo la fecha.
-    let updatesPrec: any = { fecha_actualizacion: new Date().toISOString() };
-    
+    const updatesPrec: Record<string, unknown> = { fecha_actualizacion: new Date().toISOString() };
+
     if (campo === "costo_unitario") updatesPrec.costo_unitario = valor;
     else if (campo === "tiene_iva") updatesProd.tiene_iva = valor;
     else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
     else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
     else if (campo === "descuento_pct") {
-      if (!Number.isFinite(valor) || valor < 0 || valor > 100) return setMsg(`${p.nombre}: el descuento tiene que estar entre 0 y 100 %.`);
+      const pct = Number(valor);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) return setMsg(`${p.nombre}: el descuento tiene que estar entre 0 y 100 %.`);
       // El costo se recalcula sobre el último precio de lista (sin descuento). Sin lista no hay base: solo se guarda el %.
       const lista = listas.get(id)?.precio;
-      updatesProd.descuento_pct = valor;
+      updatesProd.descuento_pct = pct;
       if (lista && lista > 0) {
-        const nuevo = costoConDescuento(lista, valor);
+        const nuevo = costoConDescuento(lista, pct);
         if (nuevo !== p.costo_unitario) updatesPrec.costo_unitario = nuevo;
       } else setMsg(`${p.nombre}: sin precio de lista cargado; el descuento se guardó pero el costo no cambió.`);
     }
