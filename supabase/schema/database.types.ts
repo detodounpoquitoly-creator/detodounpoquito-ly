@@ -1364,6 +1364,7 @@ export type Database = {
           imagen_url_opcion: string | null
           marca: string | null
           nombre: string
+          descuento_pct: number
           percepcion_pct: number
           precio_referencia: boolean
           retencion_pct: number
@@ -1394,6 +1395,7 @@ export type Database = {
           imagen_url_opcion?: string | null
           marca?: string | null
           nombre: string
+          descuento_pct?: number
           percepcion_pct?: number
           precio_referencia?: boolean
           retencion_pct?: number
@@ -1424,6 +1426,7 @@ export type Database = {
           imagen_url_opcion?: string | null
           marca?: string | null
           nombre?: string
+          descuento_pct?: number
           percepcion_pct?: number
           precio_referencia?: boolean
           retencion_pct?: number
