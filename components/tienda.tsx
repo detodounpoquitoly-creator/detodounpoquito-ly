@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ShoppingCart, X, Trash2, Menu, Plus } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import SelectorMascota, { esDe, Perrito, type Mascota } from "@/components/mascotas";
+import { esDe, Perrito, type Mascota } from "@/components/mascotas";
 import ResumenCliente, { type Item } from "@/components/crecimiento/ResumenCliente";
 import CompartirReferido from "@/components/crecimiento/CompartirReferido";
 import BotonCompartirOferta from "@/components/crecimiento/BotonCompartirOferta";
@@ -88,14 +88,11 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   // El "✓ Agregado" del botón dura un momento y vuelve a "Agregar".
   useEffect(() => { if (recien === null) return; const t = setTimeout(() => setRecien(null), 1400); return () => clearTimeout(t); }, [recien]);
 
-  const cats = useMemo(() => ["Todas", ...Array.from(new Set(productos.map((p) => p.categoria))).sort()], [productos]);
-  const conteos = useMemo(() => ({
-    gato: productos.filter((p) => esDe(p.nombre, "gato")).length,
-    perro: productos.filter((p) => esDe(p.nombre, "perro")).length,
-  }), [productos]);
   // Cantidad por sección para el panel lateral (cuenta sobre todo el catálogo).
+  // "Todas" no cuenta los fraccionados; "Fraccionados" cuenta solo los productos padre.
   const conteosSeccion = useMemo<Conteos>(() => {
-    const c: Conteos = { "": productos.length, [SECCION_FRACCIONADOS]: productos.filter((p) => p.es_fraccion).length };
+    const padres = new Set(productos.filter((h) => h.es_fraccion && h.id_producto_padre != null).map((h) => h.id_producto_padre));
+    const c: Conteos = { "": productos.filter((p) => !p.es_fraccion).length, [SECCION_FRACCIONADOS]: productos.filter((p) => padres.has(p.id_producto)).length };
     for (const p of productos) { const s = seccionDe(p); if (s) c[s] = (c[s] ?? 0) + 1; }
     return c;
   }, [productos]);
@@ -110,12 +107,13 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       hijosDe.set(p.id_producto_padre, lista);
     }
   }
-  const enFraccionados = (p: Prod) => p.es_fraccion
-    ? !(p.id_producto_padre != null && catalogoIds.has(p.id_producto_padre))
-    : hijosDe.has(p.id_producto);
+  // "Todas" no muestra fraccionados (viven bajo su padre); "Fraccionados" muestra solo los padres.
+  const enSeccion = (p: Prod) => seccion === ""
+    ? !p.es_fraccion
+    : seccion === SECCION_FRACCIONADOS ? hijosDe.has(p.id_producto) : seccionDe(p) === seccion;
   const visibles = productos.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
-          (seccion === "" || (seccion === SECCION_FRACCIONADOS ? enFraccionados(p) : seccionDe(p) === seccion)) &&
+          enSeccion(p) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
@@ -251,19 +249,11 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       </div>
       {asistente && <Asistente onAplicar={aplicarAsistente} onSaltar={cerrarAsistente} />}
       {logueado && <ResumenCliente onAgregar={agregarVarios} premioPct={descuento?.motivo === "premio" ? descuento.pct : 0} />}
-      <SelectorMascota valor={mascota} onChange={setMascota} conteos={conteos} />
       <div className="mb-4 flex items-center justify-between gap-3">
         <button type="button" onClick={() => setMenuMovil(true)} aria-expanded={menuMovil}
           className="flex shrink-0 items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover lg:hidden">
           <Menu size={16} aria-hidden />Categorías
         </button>
-        {/* min-w-0: sin esto el contenedor toma el ancho de todos los chips y ensancha la página en el celular */}
-        <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
-          {cats.map((c) => (
-            <button key={c} onClick={() => setCat(c)} aria-pressed={cat === c}
-              className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm transition-colors duration-200 active:scale-95 ${cat === c ? "dtup-pop border-accent bg-accent text-accent-fg" : "border-line hover:bg-hover"}`}>{c}</button>
-          ))}
-        </div>
         <button onClick={() => setAbierto(true)} className="relative flex shrink-0 items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover">
           {/* key: se vuelve a animar cada vez que cambia la cantidad */}
           <ShoppingCart key={`c${cantidadTotal}`} size={16} className={cantidadTotal > 0 ? "dtup-meneo" : ""} />Carrito
