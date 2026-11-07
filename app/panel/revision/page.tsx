@@ -58,7 +58,7 @@ export default async function RevisionPage() {
 
   return (
     <div className="space-y-8">
-      <ComprobantesCargados comprobantes={cargados} errorAcciones={accionesOk ? null : "No se pudieron leer las acciones guardadas. No se pueden cargar acciones hasta recargar la página."} />
+      <ComprobantesCargados comprobantes={cargados} errorAcciones={accionesOk ? null : "No se pudieron leer las acciones guardadas; edición de acciones deshabilitada."} />
       <RevisionCliente archivos={archivos ?? []} proveedores={proveedores ?? []} />
     </div>
   );
