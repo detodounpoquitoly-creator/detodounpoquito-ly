@@ -295,6 +295,25 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   }
   paso("alta", true, `Comprobante ${idComp} con ${items.length} ítems.`);
 
+  // 5b. Alias: un ítem vinculado a mano (MANUAL) enseña al proveedor para la próxima carga. No pisa alias existentes:
+  // (id_proveedor, descripcion_original) y (id_producto, id_proveedor) son únicos, así que se omite si ya hay alias
+  // para la descripción o para el producto. Cada alta es independiente: un fallo no corta el proceso.
+  const yaAliados = new Set((alias.data ?? []).map((a) => a.id_producto));
+  const fallosAlias: string[] = [];
+  let altasAlias = 0;
+  for (const i of items) {
+    if (i.estado !== "MANUAL" || i.id_producto == null || porDesc.has(i.desc) || yaAliados.has(i.id_producto)) continue;
+    yaAliados.add(i.id_producto);
+    const r = await sb.from("alias_producto_proveedor").upsert(
+      { id_proveedor: d.id_proveedor, descripcion_original: i.desc, id_producto: i.id_producto, usuario_responsable: usuario.slice(0, 100) },
+      { onConflict: "id_proveedor,descripcion_original", ignoreDuplicates: true },
+    );
+    if (r.error) fallosAlias.push(`"${i.desc}": ${r.error.message}`);
+    else altasAlias++;
+  }
+  if (fallosAlias.length) paso("alias", false, `No se registraron alias: ${fallosAlias.join("; ")}`);
+  else if (altasAlias) paso("alias", true, `${altasAlias} alias nuevos para próximas cargas.`);
+
   // 6. Controles de cuadre (mismos criterios que cargar_comprobante_compra). Si fallan, va a revisión.
   const tol = tolerancia(d.total_comprobante);
   const sumaTot = d.subtotal + (d.total_iva ?? 0) + (d.total_percepciones ?? 0);

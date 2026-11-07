@@ -118,6 +118,26 @@ await caso("id_producto inexistente: inválido y sin escrituras", async () => {
   assert.equal(escrituras(log).length, 0);
 });
 
+await caso("ítem vinculado a mano registra alias para la próxima carga", async () => {
+  const { sb, log } = clienteFalso(responderPara({}));
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  validarContraEsquema(log);
+  assert.equal(r.estado, "aplicado", JSON.stringify(r.pasos));
+  const altas = log.filter((l) => l.nombre === "alias_producto_proveedor" && l.op === "upsert");
+  assert.equal(altas.length, 1, "solo el ítem MANUAL; el que coincide por alias no se vuelve a registrar");
+  assert.deepEqual(altas[0].datos, { id_proveedor: 7, descripcion_original: "Alimento perro 15kg", id_producto: 11, usuario_responsable: "Prueba" });
+  assert.deepEqual(altas[0].opciones, { onConflict: "id_proveedor,descripcion_original", ignoreDuplicates: true });
+});
+
+await caso("producto que ya tiene alias de otra descripción: no registra alias", async () => {
+  const { sb, log } = clienteFalso(responderPara({}));
+  const d = structuredClone(base); d.items[0].id_producto = 22; // 22 ya tiene alias de este proveedor ("Piedras sanitarias")
+  const r = await procesarComprobante(sb, d, { aprobar: true });
+  validarContraEsquema(log);
+  assert.equal(r.estado, "aplicado", JSON.stringify(r.pasos));
+  assert.equal(log.filter((l) => l.nombre === "alias_producto_proveedor" && l.op === "upsert").length, 0);
+});
+
 await caso("no cuadra: REVISAR con nota y sin cadena", async () => {
   const { sb, log } = clienteFalso(responderPara({}));
   const d = structuredClone(base); d.total_comprobante = 1500;
