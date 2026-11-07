@@ -219,16 +219,16 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
             className="w-full rounded-full border border-line bg-panel py-2.5 pl-10 pr-4 text-sm outline-none focus:border-accent"
           />
         </label>
-                  <div className="flex items-center gap-2 mt-3 text-sm mb-4">
+                  <div className="flex flex-wrap items-center gap-2 mt-3 text-sm">
                     <span className="text-muted">Precio:</span>
-                    <input type="number" min="0" step="100" placeholder="Mín"
+                    <input type="number" min="0" step="100" placeholder="Mín" aria-label="Precio mínimo"
                       value={precioMin ?? ""} onChange={(e) => setPrecioMin(e.target.value ? Number(e.target.value) : null)}
                       className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
                     <span className="text-muted">-</span>
-                    <input type="number" min="0" step="100" placeholder="Máx"
+                    <input type="number" min="0" step="100" placeholder="Máx" aria-label="Precio máximo"
                       value={precioMax ?? ""} onChange={(e) => setPrecioMax(e.target.value ? Number(e.target.value) : null)}
                       className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
-                    {(precioMin || precioMax) && (
+                    {(precioMin !== null || precioMax !== null) && (
                       <button onClick={() => { setPrecioMin(null); setPrecioMax(null); }} className="text-xs text-accent hover:underline">Limpiar</button>
                     )}
                   </div>
