@@ -24,6 +24,7 @@ type Form = {
   tiene_iva: boolean;
   percepcion_pct: number;
   retencion_pct: number;
+  descuento_pct: number;
   es_fraccion: boolean;
   tipo_fraccion: string;
   cantidad_fraccion?: number | null;
@@ -43,7 +44,7 @@ type Form = {
 
 const vacio: Form = {
   codigo_interno: "", nombre: "", categoria: "", marca: "", descripcion: "",
-  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, es_fraccion: false, tipo_fraccion: "",
+  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, descuento_pct: 0, es_fraccion: false, tipo_fraccion: "",
   stock_actual: 0, stock_minimo: 0, estado: "ACTIVO", visible_web: false,
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
@@ -191,6 +192,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
         margen_publico: Number(precios.get(x.id_producto)?.margen_publico ?? 0),
         stock_actual: Number(x.stock_actual), stock_minimo: Number(x.stock_minimo),
         percepcion_pct: Number(x.percepcion_pct ?? 0), retencion_pct: Number(x.retencion_pct ?? 0),
+        descuento_pct: Number(x.descuento_pct ?? 0),
       }))
     );
   }
@@ -536,6 +538,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     else if (campo === "tiene_iva") updatesProd.tiene_iva = valor;
     else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
     else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
+    else if (campo === "descuento_pct") updatesProd.descuento_pct = valor;
     else return;
 
     try {
@@ -799,8 +802,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                       <CeldaEditable valor={p.costo_unitario} onGuardar={(v) => actualizarCostoRapido(p, "costo_unitario", Number(v))} />
                     </td>
                     <td className="p-2 text-center">
-                      {/* El descuento del proveedor no se guarda como campo: ya está aplicado en el costo neto. */}
-                      <span className="text-muted" title="Ya aplicado en el costo neto">—</span>
+                      <CeldaEditable valor={p.descuento_pct} onGuardar={(v) => actualizarCostoRapido(p, "descuento_pct", Number(v))} />
                     </td>
                     <td className="p-2 text-center w-20">
                       <CeldaEditable valor={p.percepcion_pct} onGuardar={(v) => actualizarCostoRapido(p, "percepcion_pct", Number(v))} />
