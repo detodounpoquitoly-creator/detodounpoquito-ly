@@ -24,6 +24,7 @@ type Form = {
   tiene_iva: boolean;
   percepcion_pct: number;
   retencion_pct: number;
+  descuento_pct: number;
   es_fraccion: boolean;
   tipo_fraccion: string;
   cantidad_fraccion?: number | null;
@@ -43,7 +44,7 @@ type Form = {
 
 const vacio: Form = {
   codigo_interno: "", nombre: "", categoria: "", marca: "", descripcion: "",
-  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, es_fraccion: false, tipo_fraccion: "",
+  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, descuento_pct: 0, es_fraccion: false, tipo_fraccion: "",
   stock_actual: 0, stock_minimo: 0, estado: "ACTIVO", visible_web: false,
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
@@ -191,6 +192,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
         margen_publico: Number(precios.get(x.id_producto)?.margen_publico ?? 0),
         stock_actual: Number(x.stock_actual), stock_minimo: Number(x.stock_minimo),
         percepcion_pct: Number(x.percepcion_pct ?? 0), retencion_pct: Number(x.retencion_pct ?? 0),
+        descuento_pct: Number(x.descuento_pct ?? 0),
       }))
     );
   }
@@ -409,7 +411,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     if (can("productos.stock")) prod.stock_minimo = f.stock_minimo;
     // Al cargar el costo real, el precio deja de ser "de referencia".
     if (can("productos.costos") && f.costo_unitario > 0) prod.precio_referencia = false;
-    if (can("productos.costos")) Object.assign(prod, { percepcion_pct: f.percepcion_pct, retencion_pct: f.retencion_pct });
+    if (can("productos.costos")) Object.assign(prod, { percepcion_pct: f.percepcion_pct, retencion_pct: f.retencion_pct, descuento_pct: f.descuento_pct });
     if (can("productos.publicar")) { prod.estado = f.estado; prod.visible_web = f.visible_web; }
     const id = f.id_producto;
     const r = await sb.from("productos").update(prod).eq("id_producto", id);
@@ -530,17 +532,34 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     if (!can("productos.costos")) return;
     const id = p.id_producto!;
     let updatesProd: any = { ...sello() };
-    let updatesPrec: any = { ...sello() };
+    // precios no tiene usuario_actualizacion (solo productos): el update de precios lleva solo la fecha.
+    let updatesPrec: any = { fecha_actualizacion: new Date().toISOString() };
     
     if (campo === "costo_unitario") updatesPrec.costo_unitario = valor;
     else if (campo === "tiene_iva") updatesProd.tiene_iva = valor;
     else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
     else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
+    else if (campo === "descuento_pct") {
+      if (!Number.isFinite(valor) || valor < 0 || valor > 100) return setMsg(`${p.nombre}: el descuento tiene que estar entre 0 y 100 %.`);
+      // El costo se recalcula sobre el último precio de lista (sin descuento). Sin lista no hay base: solo se guarda el %.
+      const lista = listas.get(id)?.precio;
+      updatesProd.descuento_pct = valor;
+      if (lista && lista > 0) {
+        const nuevo = costoConDescuento(lista, valor);
+        if (nuevo !== p.costo_unitario) updatesPrec.costo_unitario = nuevo;
+      } else setMsg(`${p.nombre}: sin precio de lista cargado; el descuento se guardó pero el costo no cambió.`);
+    }
     else return;
 
     try {
       if (Object.keys(updatesProd).length > 1) await sb.from("productos").update(updatesProd).eq("id_producto", id);
-      if (Object.keys(updatesPrec).length > 1) await sb.from("precios").update(updatesPrec).eq("id_producto", id);
+      if (Object.keys(updatesPrec).length > 1) {
+        const rPrec = await sb.from("precios").update(updatesPrec).eq("id_producto", id);
+        if (rPrec.error) return setMsg(`Error actualizando costo de ${p.nombre}: ${rPrec.error.message}`);
+        if (campo === "descuento_pct" && updatesPrec.costo_unitario !== undefined) await sb.from("historial_costos").insert({
+          id_producto: id, costo_anterior: p.costo_unitario, costo_nuevo: updatesPrec.costo_unitario, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
+        });
+      }
       cargar();
     } catch (e: any) {
       setMsg(`Error actualizando ${p.nombre}: ${e.message}`);
@@ -611,7 +630,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
   // Recalcula todo en cadena: costo neto (con descuento del proveedor) → margen sugerido → público sobre el costo
   // con IVA + percepción + retención → reventa.
   const recalc = (n: Form, a = aux): Form => {
-    if (a.conDesc) n.costo_unitario = costoConDescuento(a.lista, a.desc);
+    // Descuento fuera de 0–100 % no se aplica: daría costo negativo.
+    if (a.conDesc && a.desc >= 0 && a.desc <= 100) { n.costo_unitario = costoConDescuento(a.lista, a.desc); n.descuento_pct = a.desc; }
     if (n.margen_publico <= 0) { const m = sugerido(n); if (m != null) n.margen_publico = m; }
     if (n.costo_unitario > 0 && n.margen_publico > 0) n.precio_publico = calc(costoConImpuestos(n.costo_unitario, n), n.margen_publico);
     n.precio_reventa = precioReventa(n.precio_publico, a.pct);
@@ -799,8 +819,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                       <CeldaEditable valor={p.costo_unitario} onGuardar={(v) => actualizarCostoRapido(p, "costo_unitario", Number(v))} />
                     </td>
                     <td className="p-2 text-center">
-                      {/* El descuento del proveedor no se guarda como campo: ya está aplicado en el costo neto. */}
-                      <span className="text-muted" title="Ya aplicado en el costo neto">—</span>
+                      <CeldaEditable valor={p.descuento_pct} onGuardar={(v) => actualizarCostoRapido(p, "descuento_pct", Number(v))} />
                     </td>
                     <td className="p-2 text-center w-20">
                       <CeldaEditable valor={p.percepcion_pct} onGuardar={(v) => actualizarCostoRapido(p, "percepcion_pct", Number(v))} />
@@ -947,7 +966,11 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     <label><input type="checkbox" checked={form.retencion_pct > 0} onChange={(e) => alternarImpuesto("retencion_pct", e.target.checked)} /> Retención</label>
                     {form.retencion_pct > 0 && <input type="number" step="any" aria-label="Retención %" className={input + " w-20 py-1"} value={form.retencion_pct} onChange={numCalc("retencion_pct")} />}
                   </span>
-                  <label><input type="checkbox" checked={aux.conDesc} onChange={(e) => cambiaAux({ conDesc: e.target.checked, lista: form.costo_unitario })} /> Descuento</label>
+                  <label><input type="checkbox" checked={aux.conDesc} onChange={(e) => {
+                    // Con lista cargada, el costo vuelve a calcularse desde la lista con el descuento guardado; sin lista, no se aplica doble descuento.
+                    const lista = listas.get(form.id_producto!)?.precio;
+                    cambiaAux(e.target.checked && lista ? { conDesc: true, lista, desc: form.descuento_pct } : { conDesc: e.target.checked, lista: form.costo_unitario, desc: 0 });
+                  }} /> Descuento{form.descuento_pct > 0 ? ` (${form.descuento_pct}% guardado)` : ""}</label>
                 </div>
                 <p className="text-xs text-muted">
                   Costo con impuestos: <b>${costoConImpuestos(form.costo_unitario, form).toLocaleString("es-AR")}</b>. El margen se aplica sobre el costo con IVA{form.tiene_iva ? ` (${IVA_PCT}%)` : " (sin IVA)"} + percepción + retención.
