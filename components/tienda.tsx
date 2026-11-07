@@ -16,6 +16,8 @@ export type Prod = { id_producto:number; nombre:string; marca:string|null; categ
 export type Medio = { id_medio:number; nombre:string };
 const money = (n:number) => n.toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
 const precioDe = (p:Prod) => Number(p.precio_oferta ?? p.precio_publico ?? 0);
+// Rótulo de una presentación: "1 kg", "3 kg", "20 kg". Si no tiene cantidad/unidad, usa el nombre.
+const etiquetaPresentacion = (p:Prod) => p.cantidad_fraccion != null && p.tipo_fraccion ? `${Number(p.cantidad_fraccion)} ${p.tipo_fraccion}` : p.nombre;
 const num = (s:string) => Number(s.replace(",", ".")) || 0;
 const KEY = CARRITO_KEY;
 // Se guarda al cerrar el asistente, para no volver a mostrarlo en cada visita.
@@ -312,12 +314,13 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                 </button>
               </div>
               {seccion === SECCION_FRACCIONADOS && hijosDe.get(p.id_producto) && (
-                <div className="mt-3 hidden space-y-2 rounded-lg border border-line bg-panel p-2 group-hover:block">
+                <div className="mt-3 space-y-2 rounded-lg border border-line bg-panel p-2">
                   <p className="text-xs font-semibold text-muted">Fraccionados</p>
-                  {hijosDe.get(p.id_producto)!.map((h) => (
+                  {/* Presentaciones de menor a mayor (1 kg, 3 kg, 5 kg) y al final el producto entero. Precio = total de esa presentación. */}
+                  {[...[...hijosDe.get(p.id_producto)!].sort((a, b) => Number(a.cantidad_fraccion) - Number(b.cantidad_fraccion)), p].map((h) => (
                     <div key={h.id_producto} className="flex items-center justify-between gap-2 text-xs">
-                      <span className="min-w-0 truncate">{h.nombre}</span>
-                      <span className="shrink-0 text-muted">{h.precio_publico != null ? `${money(precioDe(h))} por ${h.tipo_fraccion ?? "unidad"}` : "Consultar"}</span>
+                      <span className="min-w-0 truncate">{etiquetaPresentacion(h)}</span>
+                      <span className="shrink-0 text-muted">{h.precio_publico != null ? money(precioDe(h)) : "Consultar"}</span>
                     </div>
                   ))}
                 </div>
