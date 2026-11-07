@@ -27,15 +27,20 @@ const NOMBRES_BASE: Record<string, string> = {
   TRANSFERENCIA: "Transferencia",
 };
 
-// Normaliza valores históricos ("factura a", "FACTURA A") al formato del catálogo ("FACTURA_A").
-export const normalizarTipo = (t: string) => t.trim().toUpperCase().replace(/[\s-]+/g, "_");
+// Nombre literal del tipo tal como viene del papel ("Presupuesto X" se guarda como "Presupuesto X").
+// Solo recorta espacios: no cambia mayúsculas ni convierte espacios en "_".
+export const normalizarTipo = (t: string) => t.trim().replace(/\s+/g, " ");
 
-export const esTipoPago = (t: string) => (TIPOS_PAGO as readonly string[]).includes(normalizarTipo(t));
-export const esNotaCredito = (t: string) => normalizarTipo(t).startsWith("NOTA_CREDITO");
+// Clave interna solo para comparar con el catálogo ("factura a" y "FACTURA_A" dan "FACTURA_A").
+// No usar para guardar ni para mostrar: un nombre literal como "Presupuesto X" no es el código "PRESUPUESTO_X".
+export const claveTipo = (t: string) => t.trim().toUpperCase().replace(/[\s-]+/g, "_");
+
+export const esTipoPago = (t: string) => (TIPOS_PAGO as readonly string[]).includes(claveTipo(t));
+export const esNotaCredito = (t: string) => claveTipo(t).startsWith("NOTA_CREDITO");
 
 // Etiqueta legible: "FACTURA_A" → "Factura A", "NOTA_CREDITO_B" → "Nota de Crédito B", "REMITO" → "Remito".
 export function labelTipoComprobante(t: string): string {
-  const up = normalizarTipo(t);
+  const up = claveTipo(t);
   const m = up.match(/^(FACTURA|NOTA_CREDITO|NOTA_DEBITO|RECIBO|REMITO)(?:_([ABCMX]))?$/);
   if (m) return m[2] ? `${NOMBRES_BASE[m[1]]} ${m[2]}` : NOMBRES_BASE[m[1]];
   return NOMBRES_BASE[up] ?? t.replace(/_/g, " ");
@@ -43,7 +48,7 @@ export function labelTipoComprobante(t: string): string {
 
 // Movimiento contable por defecto de un tipo (lo que la base guarda en tipos_comprobante.movimiento).
 export function movimientoDeTipo(t: string): Movimiento {
-  const up = normalizarTipo(t);
+  const up = claveTipo(t);
   if (/^(PAGO|TRANSFERENCIA|RECIBO|NOTA_CREDITO)/.test(up)) return "haber";
   if (/^(FACTURA|NOTA_DEBITO)/.test(up)) return "debe";
   return "neutral";

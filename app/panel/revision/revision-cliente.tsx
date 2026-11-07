@@ -15,6 +15,7 @@ type Archivo = {
   id_comprobante: number | null;
   fecha_registro: string | null;
   confianza?: number | null;
+  manuscrito?: boolean | null;
 };
 type Prov = { id_proveedor: number; razon_social: string; cuit: string };
 
@@ -153,6 +154,11 @@ export default function RevisionCliente({ archivos: init, proveedores }: { archi
                       className={`rounded-full px-2 py-0.5 text-xs font-medium ${a.confianza >= 0.8 ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" : a.confianza >= 0.6 ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200" : "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"}`}
                     >
                       Reconocimiento {Math.round(Number(a.confianza) * 100)}%
+                    </span>
+                  )}
+                  {a.manuscrito && (
+                    <span title="Documento con texto manuscrito" className="rounded-full px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-200">
+                      Manuscrito
                     </span>
                   )}
                   {a.tipo_documento && (

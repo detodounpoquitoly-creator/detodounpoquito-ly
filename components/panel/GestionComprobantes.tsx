@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { labelTipoComprobante, movimientoDeTipo, normalizarTipo } from "@/lib/tipos-comprobante";
+import { claveTipo, labelTipoComprobante, movimientoDeTipo } from "@/lib/tipos-comprobante";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type Movimiento = "debe" | "haber" | "neutral";
@@ -330,8 +330,8 @@ export default function GestionComprobantes() {
   function resumen(lista: Comp[]) {
     const suma = (f: (c: Comp) => number) => r2(lista.reduce((s, c) => s + f(c), 0));
     return {
-      facturasA: suma((c) => (normalizarTipo(c.tipo_comprobante) === "FACTURA_A" ? Number(c.total_comprobante) : 0)),
-      ncA: suma((c) => (normalizarTipo(c.tipo_comprobante) === "NOTA_CREDITO_A" ? Number(c.total_comprobante) : 0)),
+      facturasA: suma((c) => (claveTipo(c.tipo_comprobante) === "FACTURA_A" ? Number(c.total_comprobante) : 0)),
+      ncA: suma((c) => (claveTipo(c.tipo_comprobante) === "NOTA_CREDITO_A" ? Number(c.total_comprobante) : 0)),
       percepcion: suma((c) => Number(c.total_percepciones) || 0),
       retencion: suma((c) => Number(c.retenciones) || 0),
       iva: suma((c) => Number(c.total_iva) || 0),
