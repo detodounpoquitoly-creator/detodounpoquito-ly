@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
 import { btn, btnPrimary, fechaCorta, inputCls } from "./ui";
-import ComprobanteManual from "./comprobante-manual";
+import NuevoComprobante from "./nuevo-comprobante";
 import CargarLista from "./cargar-lista";
 import EditarComprobante from "./editar-comprobante";
 import BorrarComprobante from "./borrar-comprobante";
@@ -456,7 +456,7 @@ export default function ProveedoresPage() {
       )}
 
       {comprobantePara && (
-        <ComprobanteManual inicial={comprobantePara} onCerrar={() => setComprobantePara(null)} onListo={recargar} />
+        <NuevoComprobante inicial={comprobantePara} onCerrar={() => setComprobantePara(null)} onListo={recargar} />
       )}
       {listaDe && <CargarLista proveedor={listaDe} onCerrar={() => setListaDe(null)} onListo={recargar} />}
       {editandoComprobante && (

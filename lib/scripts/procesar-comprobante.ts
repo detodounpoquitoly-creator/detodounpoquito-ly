@@ -45,6 +45,8 @@ export type OpcionesProceso = {
   // con la sesión del usuario siempre da vacío y el control de ingresos repetidos no vería nada. Las rutas pasan
   // supabaseAdmin() después de verificar que quien llama es administrador. Solo se usa para esa lectura.
   lectorIngresos?: SupabaseClient;
+  // Si es false no se aplican costos al aprobar (tilde "Actualizar costos" del formulario). Por defecto sí.
+  actualizarCostos?: boolean;
 };
 
 // aviso: no se completó pero no es un error (p. ej. desajuste de cuenta corriente conciliado); el flujo sigue.
@@ -365,6 +367,7 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
 
   // 10. Costos: v_costos_comprobante excluye NOTA_%; toma el último comprobante APROBADO de cada producto.
   if (tipo.startsWith("NOTA_")) paso("aplicar_costos_comprobantes", true, "Las notas no actualizan costos.");
+  else if (op.actualizarCostos === false) paso("aplicar_costos_comprobantes", true, "Costos no actualizados (tilde desactivada).");
   else {
     const ids = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => !!x))];
     const r = await sb.rpc("aplicar_costos_comprobantes", { p_productos: ids });

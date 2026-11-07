@@ -1,4 +1,5 @@
 "use client";
+import NuevoComprobante from "@/app/panel/proveedores/nuevo-comprobante";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { claveTipo, labelTipoComprobante, movimientoDeTipo } from "@/lib/tipos-comprobante";
@@ -91,6 +92,7 @@ export default function GestionComprobantes() {
   const [filtHasta, setFiltHasta] = useState("");
   const [refresco, setRefresco] = useState(0);
   const [msgGrilla, setMsgGrilla] = useState("");
+  const [nuevo, setNuevo] = useState(false);
 
   // ── Balances ──
   const hoy = new Date();
@@ -353,212 +355,13 @@ export default function GestionComprobantes() {
   // ─── Render ──────────────────────────────────────────────────────────────────
   return (
     <div className="space-y-6">
-      {/* ── 1. Carga manual ── */}
-      <section className="space-y-4 rounded-lg border border-line bg-panel p-4">
-        <h2 className="text-lg font-semibold">Carga manual</h2>
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-sm">
-            Tipo de comprobante
-            <div className="flex gap-2">
-              <select className={I} value={tipo} onChange={(e) => {
-                if (e.target.value === "__nuevo__") setCreandoTipo(true);
-                else { setTipo(e.target.value); setCreandoTipo(false); }
-              }}>
-                {opcionesTipo.map((n) => <option key={n} value={n}>{etiquetaTipo(n)}</option>)}
-                <option value="__nuevo__">+ Crear tipo…</option>
-              </select>
-            </div>
-          </label>
-
-          <label className="text-sm sm:col-span-2">
-            Emisor / Receptor
-            <div className="flex gap-2">
-              <select className={I} value={idProv} onChange={(e) => setIdProv(e.target.value)}>
-                <option value="">Elegir proveedor…</option>
-                {provs.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
-              </select>
-              <button type="button" className={BTN} onClick={() => setCreandoProv((v) => !v)}>+ Nuevo</button>
-            </div>
-            {cuitProveedor && <p className="mt-1 text-xs text-muted">CUIT: {cuitProveedor}</p>}
-          </label>
-        </div>
-
-        {creandoTipo && (
-          <div className="grid gap-2 rounded-md border border-line bg-hover p-3 sm:grid-cols-4">
-            <label className="text-xs font-semibold sm:col-span-4">Nuevo tipo de comprobante</label>
-            <input className={I + " sm:col-span-2"} placeholder="Nombre (ej. ORDEN_COMPRA)" value={nuevoTipo.nombre}
-              onChange={(e) => setNuevoTipo((v) => ({ ...v, nombre: e.target.value }))} />
-            <select className={I} value={nuevoTipo.movimiento} onChange={(e) => setNuevoTipo((v) => ({ ...v, movimiento: e.target.value as Movimiento }))}>
-              <option value="debe">Debe (suma deuda)</option>
-              <option value="haber">Haber (reduce deuda)</option>
-              <option value="neutral">Neutral (no afecta)</option>
-            </select>
-            <div className="flex gap-2">
-              <button className={BTN + " flex-1"} disabled={guardandoTipo} onClick={crearTipo}>{guardandoTipo ? "…" : "Crear"}</button>
-              <button className={BTN} onClick={() => { setCreandoTipo(false); setTipoMsg(""); }}>✕</button>
-            </div>
-            {tipoMsg && <p className="text-xs text-red-500 sm:col-span-4">{tipoMsg}</p>}
-          </div>
-        )}
-
-        {creandoProv && (
-          <div className="grid gap-2 rounded-md border border-line bg-hover p-3 sm:grid-cols-4">
-            <label className="text-xs font-semibold sm:col-span-4">Nuevo proveedor</label>
-            <input className={I + " sm:col-span-2"} placeholder="Razón social" value={nuevoProv.razon_social}
-              onChange={(e) => setNuevoProv((v) => ({ ...v, razon_social: e.target.value }))} />
-            <input className={I} placeholder="CUIT (11 dígitos)" value={nuevoProv.cuit}
-              onChange={(e) => setNuevoProv((v) => ({ ...v, cuit: e.target.value }))} />
-            <div className="flex gap-2">
-              <button className={BTN + " flex-1"} disabled={guardandoProv} onClick={crearProveedor}>{guardandoProv ? "…" : "Guardar"}</button>
-              <button className={BTN} onClick={() => setCreandoProv(false)}>✕</button>
-            </div>
-          </div>
-        )}
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-sm">
-            N° comprobante
-            <input className={I} value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="0001-00001234" />
-          </label>
-          <label className="text-sm">
-            Fecha
-            <input type="date" className={I} value={fecha} onChange={(e) => setFecha(e.target.value)} />
-          </label>
-        </div>
-
-        {/* Tres acciones independientes */}
-        <div className="flex flex-wrap gap-4 rounded-md border border-line p-3">
-          <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
-            <input type="checkbox" className="size-4 accent-accent" checked={imputaCta} onChange={(e) => setImputaCta(e.target.checked)} />
-            <span>Acción en cuenta corriente</span>
-            <span className="text-xs text-muted">({movimiento === "debe" ? "suma" : movimiento === "haber" ? "resta" : "sin efecto"})</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
-            <input type="checkbox" className="size-4 accent-accent" checked={imputaStock} onChange={(e) => setImputaStock(e.target.checked)} />
-            <span>Acción en stock</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
-            <input type="checkbox" className="size-4 accent-accent" checked={imputaCosto} onChange={(e) => setImputaCosto(e.target.checked)} />
-            <span>Acción en costo</span>
-          </label>
-        </div>
-
-        {/* Detalle de productos */}
-        <div className="space-y-3 rounded-md border border-line p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-medium">Detalle de productos</p>
-            <div className="flex items-center gap-4 text-xs">
-              <label className="flex cursor-pointer items-center gap-2 select-none">
-                <input type="checkbox" className="accent-accent" checked={soloEsteProv} onChange={(e) => setSoloEsteProv(e.target.checked)} />
-                Filtrar del proveedor
-              </label>
-              <a href="/panel/productos/nuevo" target="_blank" rel="noreferrer" className="underline text-accent">+ Crear producto nuevo</a>
-            </div>
-          </div>
-
-          <div className="grid items-start gap-2 sm:grid-cols-12">
-            <div className="relative sm:col-span-4">
-              {prodElegido ? (
-                <div className="flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-2 text-sm">
-                  <span className="flex-1 truncate">{prodElegido.nombre}</span>
-                  <button type="button" className="text-muted hover:text-fg" onClick={() => setProdElegido(null)}>✕</button>
-                </div>
-              ) : (
-                <>
-                  <input className={I} placeholder="Buscar producto…" value={qProd}
-                    onFocus={() => setBuscando(true)} onChange={(e) => { setQProd(e.target.value); setBuscando(true); }} />
-                  {buscando && prodsParaBuscar.length > 0 && (
-                    <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-line bg-panel shadow-lg">
-                      {prodsParaBuscar.map((p) => (
-                        <li key={p.id_producto}>
-                          <button type="button" className="flex w-full justify-between px-3 py-2 text-left text-xs hover:bg-hover"
-                            onMouseDown={(e) => { e.preventDefault(); elegirProducto(p); }}>
-                            <span>{p.nombre}</span>
-                            <span className="text-muted">stock {Number(p.stock_actual)}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </>
-              )}
-            </div>
-            <label className="text-xs text-muted sm:col-span-1">Costo unit.
-              <input type="number" step="any" className={I} value={campos.costo} onChange={(e) => setCampos((c) => ({ ...c, costo: e.target.value }))} />
-            </label>
-            <label className="text-xs text-muted sm:col-span-1">Cantidad
-              <input type="number" step="any" className={I} value={campos.cantidad} onChange={(e) => setCampos((c) => ({ ...c, cantidad: e.target.value }))} />
-            </label>
-            <label className="text-xs text-muted sm:col-span-1">% IVA
-              <input type="number" step="any" className={I} value={campos.iva} onChange={(e) => setCampos((c) => ({ ...c, iva: e.target.value }))} />
-            </label>
-            <label className="text-xs text-muted sm:col-span-1">% Percep.
-              <input type="number" step="any" className={I} value={campos.perc} onChange={(e) => setCampos((c) => ({ ...c, perc: e.target.value }))} />
-            </label>
-            <label className="text-xs text-muted sm:col-span-1">% Retenc.
-              <input type="number" step="any" className={I} value={campos.ret} onChange={(e) => setCampos((c) => ({ ...c, ret: e.target.value }))} />
-            </label>
-            <label className="text-xs text-muted sm:col-span-1">% Desc.
-              <input type="number" step="any" className={I} value={campos.desc} onChange={(e) => setCampos((c) => ({ ...c, desc: e.target.value }))} />
-            </label>
-            <button type="button" className={BTN + " sm:col-span-2 self-end"} onClick={agregarLinea}>Agregar</button>
-          </div>
-
-          {lineas.length > 0 && (
-            <div className="overflow-x-auto rounded-md border border-line">
-              <table className="w-full text-xs">
-                <thead className="bg-hover text-left text-muted">
-                  <tr>
-                    <th className="p-2">Producto</th>
-                    <th className="p-2 text-right">Costo</th>
-                    <th className="p-2 text-right">Cant.</th>
-                    <th className="p-2 text-right">% IVA</th>
-                    <th className="p-2 text-right">% Percep.</th>
-                    <th className="p-2 text-right">% Retenc.</th>
-                    <th className="p-2 text-right">% Desc.</th>
-                    <th className="p-2 text-right">Subtotal</th>
-                    <th className="p-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lineas.map((l) => (
-                    <tr key={l.uid} className="border-t border-line">
-                      <td className="p-2">{l.nombre}</td>
-                      <td className="p-2 text-right">{money(l.costo)}</td>
-                      <td className="p-2 text-right">{l.cantidad}</td>
-                      <td className="p-2 text-right">{l.iva}</td>
-                      <td className="p-2 text-right">{l.perc}</td>
-                      <td className="p-2 text-right">{l.ret}</td>
-                      <td className="p-2 text-right">{l.desc}</td>
-                      <td className="p-2 text-right">{money(baseLinea(l))}</td>
-                      <td className="p-2 text-right">
-                        <button type="button" className="text-muted hover:text-fg" onClick={() => setLineas((ls) => ls.filter((x) => x.uid !== l.uid))}>✕</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Totales */}
-          <div className="grid gap-2 border-t border-line pt-3 text-sm sm:grid-cols-5">
-            <div><div className="text-xs text-muted">Subtotal</div><div className="font-semibold">{money(subtotal)}</div></div>
-            <div><div className="text-xs text-muted">Total percepción</div><div className="font-semibold">{money(totalPerc)}</div></div>
-            <div><div className="text-xs text-muted">Total retención</div><div className="font-semibold">{money(totalRet)}</div></div>
-            <div><div className="text-xs text-muted">Total IVA</div><div className="font-semibold">{money(totalIva)}</div></div>
-            <div><div className="text-xs text-muted">Total del comprobante</div><div className="text-base font-bold">{money(totalComprobante)}</div></div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button className={BTN + " border-transparent bg-accent text-accent-fg"} disabled={busy} onClick={registrar}>
-            {busy ? "Guardando…" : "Registrarlo"}
-          </button>
-          {msg && <span className={`text-sm ${msg.startsWith("✓") ? "text-green-600" : "text-muted"}`}>{msg}</span>}
-        </div>
-      </section>
+      {/* ── 1. Alta: el mismo formulario que Proveedores ── */}
+      <div className="flex justify-end">
+        <button className={BTN + " border-transparent bg-accent text-accent-fg"} onClick={() => setNuevo(true)}>Cargar comprobante</button>
+      </div>
+      {nuevo && (
+        <NuevoComprobante onCerrar={() => setNuevo(false)} onListo={() => { cargarComps(); setMsgGrilla("✓ Comprobante cargado."); }} />
+      )}
 
       {/* ── 2. Grilla ── */}
       <section className="space-y-2">
