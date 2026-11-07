@@ -14,6 +14,7 @@ export type CompCargado = {
   items: number;
   sin_vincular: number;
   falta_accion: boolean;
+  regla_parcial_falta: "cuenta corriente" | "stock" | null;
 };
 
 type Accion = "suma" | "resta" | "sin_accion";
@@ -122,7 +123,9 @@ function Fila({
       {c.falta_accion && (
         <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 space-y-2">
           <p className="text-xs text-amber-700 dark:text-amber-400">
-            Sin acción para este proveedor y tipo. La acción queda guardada para todos los comprobantes de {c.razon_social} con tipo {c.tipo_comprobante}.
+            {c.regla_parcial_falta
+              ? `Regla incompleta: falta la acción de ${c.regla_parcial_falta} para ${c.razon_social} con tipo ${c.tipo_comprobante}. Completala para que los comprobantes de este tipo se clasifiquen bien.`
+              : `Sin acción para este proveedor y tipo. La acción queda guardada para todos los comprobantes de ${c.razon_social} con tipo ${c.tipo_comprobante}.`}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <label className="text-xs text-muted flex items-center gap-1.5">
@@ -217,7 +220,7 @@ export default function ComprobantesCargados({
   // No optimizar a "solo visibles": dejaría filas ocultas marcadas como sin acción.
   function handleAccion(idProveedor: number, tipoComp: string) {
     setComprobantes((prev) =>
-      prev.map((c) => (c.id_proveedor === idProveedor && c.tipo_comprobante === tipoComp ? { ...c, falta_accion: false } : c))
+      prev.map((c) => (c.id_proveedor === idProveedor && c.tipo_comprobante === tipoComp ? { ...c, falta_accion: false, regla_parcial_falta: null } : c))
     );
   }
 

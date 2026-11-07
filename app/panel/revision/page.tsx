@@ -36,12 +36,21 @@ export default async function RevisionPage() {
   const conAccion = new Set(
     reglas.filter((r) => r.accion_cta_cte && r.accion_stock).map((r) => `${r.id_proveedor}|${r.tipo_comprobante}`)
   );
+  // Regla parcial: la fila existe pero solo tiene una de las dos acciones. Indica cuál falta.
+  const parciales = new Map<string, "cuenta corriente" | "stock">();
+  for (const r of reglas) {
+    if (!!r.accion_cta_cte !== !!r.accion_stock) {
+      parciales.set(`${r.id_proveedor}|${r.tipo_comprobante}`, r.accion_cta_cte ? "stock" : "cuenta corriente");
+    }
+  }
 
   const cargados: CompCargado[] = (res.data ?? []).map((c: any) => {
     const prov = Array.isArray(c.proveedores) ? c.proveedores[0] : c.proveedores;
     const items: any[] = c.items_compra ?? [];
+    const clave = `${c.id_proveedor}|${c.tipo_comprobante}`;
     return {
-      falta_accion: accionesOk && !conAccion.has(`${c.id_proveedor}|${c.tipo_comprobante}`),
+      falta_accion: accionesOk && !conAccion.has(clave),
+      regla_parcial_falta: accionesOk ? (parciales.get(clave) ?? null) : null,
       id_comprobante: c.id_comprobante,
       tipo_comprobante: c.tipo_comprobante,
       numero_comprobante: c.numero_comprobante,
