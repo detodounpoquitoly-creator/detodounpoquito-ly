@@ -44,7 +44,7 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
       <div className="flex flex-col gap-1">
         <Item activo={seccion === ""} onClick={() => elegir("")} icono="✨" nombre="Todas" n={conteos[""] ?? 0} />
         <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Control comercial</p>
-        <Item activo={seccion === SECCION_FRACCIONADOS} onClick={() => elegir(SECCION_FRACCIONADOS)} icono="⚖️" nombre="Fraccionados / Sueltos" n={conteos[SECCION_FRACCIONADOS] ?? 0} />
+        <Item activo={seccion === SECCION_FRACCIONADOS} onClick={() => elegir(SECCION_FRACCIONADOS)} icono="⚖️" nombre="Fraccionados" n={conteos[SECCION_FRACCIONADOS] ?? 0} />
         {SECCIONES_PANEL.map((s) => (
           <div key={s.key} className="flex flex-col gap-1">
             {s.key === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
