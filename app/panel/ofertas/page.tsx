@@ -19,6 +19,7 @@ export default function OfertasPage() {
   const [hasta, setHasta] = useState("");
   const [msg, setMsg] = useState("");
   const [esBanner, setEsBanner] = useState(false);
+  const [buscar, setBuscar] = useState("");
 
   async function cargar() {
     const [p, o] = await Promise.all([
@@ -36,6 +37,10 @@ export default function OfertasPage() {
 
   const nombre = (id: number) => prods.find((p) => p.id_producto === id)?.nombre ?? `#${id}`;
   const normal = (id: number) => prods.find((p) => p.id_producto === id)?.precio_publico ?? null;
+  // Búsqueda sin distinguir mayúsculas ni tildes; el producto ya elegido siempre queda en la lista.
+  const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const termino = sinTildes(buscar.trim());
+  const prodsFiltrados = prods.filter((p) => p.id_producto === Number(idp) || !termino || sinTildes(p.nombre).includes(termino));
 
   async function crear() {
     const pr = Number(precio), p = prods.find((x) => x.id_producto === Number(idp));
@@ -69,11 +74,14 @@ export default function OfertasPage() {
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Ofertas</h1>
       <div className="grid gap-3 rounded-md border border-line bg-panel p-3 sm:grid-cols-4">
-        <label className="text-sm sm:col-span-2">Producto
-          <select className={input} value={idp} onChange={(e) => setIdp(e.target.value)}>
-            <option value="">Elegir…</option>
-            {prods.map((p) => <option key={p.id_producto} value={p.id_producto}>{p.nombre}{p.precio_publico != null ? ` — ${money(Number(p.precio_publico))}` : ""}</option>)}
-          </select></label>
+        <div className="space-y-2 text-sm sm:col-span-2">
+          <input type="search" className={input} placeholder="Buscar producto…" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar producto" />
+          <label className="block">Producto
+            <select className={`${input} mt-1`} value={idp} onChange={(e) => setIdp(e.target.value)}>
+              <option value="">Elegir…</option>
+              {prodsFiltrados.map((p) => <option key={p.id_producto} value={p.id_producto}>{p.nombre}{p.precio_publico != null ? ` — ${money(Number(p.precio_publico))}` : ""}</option>)}
+            </select></label>
+        </div>
         <label className="text-sm">Precio de oferta<input type="number" step="any" className={input} value={precio} onChange={(e) => setPrecio(e.target.value)} /></label>
         <label className="text-sm">Hasta (opcional)<input type="date" className={input} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
         <div className="flex items-center gap-3 sm:col-span-4">
