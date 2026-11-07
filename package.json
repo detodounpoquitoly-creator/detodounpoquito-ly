@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-procesar.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-importar-lista.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-proveedores.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-listas-proveedores.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-semejanza.mts tests/prueba-semejanza.mts"tests/prueba-semejanza.mts" node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-revision-accion.mts"
+    "test": "node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-procesar.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-importar-lista.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-proveedores.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-listas-proveedores.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-semejanza.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-revision-accion.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
