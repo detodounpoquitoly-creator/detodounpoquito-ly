@@ -44,7 +44,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     const [precioMax, setPrecioMax] = useState<number | null>(null);
   const [cart, setCart] = useState<Record<number,string>>({});
   const [abierto, setAbierto] = useState(false);
-  const [medio, setMedio] = useState(""); const [nota, setNota] = useState("");
+  // Medio de pago por defecto: el primero de la lista (la lista viene del servidor, no cambia en la visita).
+  const [medio, setMedio] = useState(() => (medios[0] ? String(medios[0].id_medio) : "")); const [nota, setNota] = useState("");
   const [msg, setMsg] = useState<{ok:boolean;t:string}|null>(null); const [env, setEnv] = useState(false);
   const [listo, setListo] = useState(false); // carrito leído del navegador: recién ahí se guarda
   const [pedidoHecho, setPedidoHecho] = useState(false);
@@ -58,6 +59,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   useEffect(() => {
     let inicial: Record<number,string> = {};
     try { const s = localStorage.getItem(KEY); if (s) inicial = JSON.parse(s); } catch {}
+    // Se lee solo en el navegador, después de montar: en el servidor no hay localStorage y el HTML no debe cambiar al hidratar.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     try { if (!localStorage.getItem(CLAVE_ASISTENTE)) setAsistente(true); } catch {}
     const u = new URL(window.location.href);
     capturarRef(u.searchParams.get("ref"));
@@ -82,7 +85,6 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       setDescuento(d ? { pct: Number(d.pct), motivo: d.motivo } : null);
     }, () => {});
   }, [logueado, pedidoHecho]);
-  useEffect(() => { if (!medio && medios[0]) setMedio(String(medios[0].id_medio)); }, [medios, medio]);
   // El "✓ Agregado" del botón dura un momento y vuelve a "Agregar".
   useEffect(() => { if (recien === null) return; const t = setTimeout(() => setRecien(null), 1400); return () => clearTimeout(t); }, [recien]);
 
@@ -202,7 +204,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
         }).then(r => r.json());
 
         if (mpRes.url) {
-          window.location.href = mpRes.url;
+          window.location.assign(mpRes.url);
           return;
         }
       }
