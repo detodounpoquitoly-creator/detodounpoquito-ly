@@ -196,7 +196,7 @@ export default function GestorPreciosPage() {
       )}
 
       {!loading && productos.length === 0 && !error && (
-        <div className="text-center py-12 text-gray-500">Hacé clic en "Actualizar productos"</div>
+        <div className="text-center py-12 text-gray-500">Hacé clic en &quot;Actualizar productos&quot;</div>
       )}
 
       {/* Modal Historial */}

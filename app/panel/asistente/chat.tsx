@@ -241,7 +241,7 @@ export default function VoiceAssistant() {
         </button>
       </div>
       <div className="text-[10px] text-muted italic">
-        Comandos: "Vendí [cant] [prod]", "Ingresaron [cant] [prod]", "Actualizar costo de [prod] a [precio]"
+        Comandos: &quot;Vendí [cant] [prod]&quot;, &quot;Ingresaron [cant] [prod]&quot;, &quot;Actualizar costo de [prod] a [precio]&quot;
       </div>
     </div>
   );

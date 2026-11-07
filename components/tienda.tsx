@@ -189,7 +189,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
         }).then(r => r.json());
 
         if (mpRes.url) {
-          window.location.href = mpRes.url;
+          window.location.assign(mpRes.url);
           return;
         }
       }
