@@ -21,7 +21,8 @@ export default function RevisionComprobantes() {
   const supabase = useMemo(() => supabaseBrowser(), []);
   const [comps, setComps] = useState<Comp[]>([]);
   const [tab, setTab] = useState<'CARGADO' | 'REVISAR'>('CARGADO');
-  const [selId, setSelId] = useState<number | null>(null);
+  const [selIdElegido, setSelId] = useState<number | null>(null);
+  const [formPara, setFormPara] = useState<number | null | undefined>(undefined);
   const [nota, setNota] = useState('');
   const [ctaCte, setCtaCte] = useState(true);
   const [stock, setStock] = useState(true);
@@ -29,28 +30,39 @@ export default function RevisionComprobantes() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
-  async function cargar(keepSel?: number | null) {
-    setLoading(true);
-    const { data, error } = await supabase.rpc('revision_comprobantes', { p_estados: ['CARGADO', 'REVISAR'] });
+  // Aplica la respuesta de la base (se llama desde promesas, nunca de forma síncrona en un efecto).
+  function aplicarRespuesta(data: unknown, error: { message: string } | null, keepSel?: number | null) {
     if (error) { setMsg('Error: ' + error.message); setLoading(false); return; }
-    const lista = (data || []) as Comp[];
-    setComps(lista);
+    setComps((data || []) as Comp[]);
     setLoading(false);
     if (keepSel !== undefined) setSelId(keepSel);
   }
 
-  useEffect(() => { cargar(); }, []);
+  async function cargar(keepSel?: number | null) {
+    setLoading(true);
+    const { data, error } = await supabase.rpc('revision_comprobantes', { p_estados: ['CARGADO', 'REVISAR'] });
+    aplicarRespuesta(data, error, keepSel);
+  }
+
+  // Carga inicial: la respuesta llega por promesa; si el componente se desmonta antes, se descarta.
+  useEffect(() => {
+    let vigente = true;
+    supabase.rpc('revision_comprobantes', { p_estados: ['CARGADO', 'REVISAR'] }).then(({ data, error }) => {
+      if (vigente) aplicarRespuesta(data, error);
+    });
+    return () => { vigente = false; };
+  }, [supabase]);
 
   const visibles = comps.filter((c) => c.estado === tab);
+  // Selección derivada: si la elegida ya no está en la pestaña, se muestra el primer comprobante visible.
+  const selId = visibles.some((c) => c.id_comprobante === selIdElegido) ? selIdElegido : (visibles[0]?.id_comprobante ?? null);
   const sel = comps.find((c) => c.id_comprobante === selId) || null;
 
-  useEffect(() => {
+  // Al cambiar de comprobante, el formulario toma sus valores (ajuste de estado durante el render, sin efecto).
+  if (formPara !== selId) {
+    setFormPara(selId);
     if (sel) { setNota(sel.nota_revision || ''); setCtaCte(!!sel.imputa_cta_cte); setStock(!!sel.imputa_stock); setMsg(''); }
-  }, [selId]);
-
-  useEffect(() => {
-    if (!visibles.find((c) => c.id_comprobante === selId)) setSelId(visibles[0]?.id_comprobante ?? null);
-  }, [tab, comps]);
+  }
 
   const sumaItems = sel ? sel.items.reduce((a, i) => a + Number(i.importe || 0), 0) : 0;
   const tolItems = sel ? Math.max(1, Math.abs(Number(sel.subtotal)) * 0.005) : 1;
