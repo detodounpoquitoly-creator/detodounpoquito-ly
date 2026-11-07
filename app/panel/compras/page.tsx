@@ -50,7 +50,9 @@ export default function ComprobantesPage() {
   const [lineas, setLineas] = useState<Linea[]>([vacia()]);
   const [soloEsteProv, setSoloEsteProv] = useState(true);
   const [prodsAll, setProdsAll] = useState<Prod[]>([]);
-  const [prodsAlias, setProdsAlias] = useState<ProdAlias[]>([]);
+  // Alias del proveedor elegido; se muestra solo si corresponde al proveedor actual (sin efecto para vaciarlo).
+  const [aliasDe, setAliasDe] = useState<{ prov: string; items: ProdAlias[] }>({ prov: "", items: [] });
+  const prodsAlias = useMemo(() => (idProv && aliasDe.prov === idProv ? aliasDe.items : []), [idProv, aliasDe]);
   const [buscandoProd, setBuscandoProd] = useState<number | null>(null); // uid de la linea buscando
   const [qProd, setQProd] = useState("");
 
@@ -72,26 +74,33 @@ export default function ComprobantesPage() {
   const [editandoComp, setEditandoComp] = useState<number | null>(null);
 
   // ─── Carga inicial ───────────────────────────────────────────────────────────
-  const cargar = useCallback(async () => {
-    const [tRes, pRes, cRes] = await Promise.all([
-      fetch("/api/admin/tipos-comprobante").then((r) => r.json()),
-      sb.from("proveedores").select("id_proveedor,razon_social,cuit").ilike("estado", "activo").order("razon_social"),
-      sb.from("comprobantes_compra")
-        .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte,imputa_stock,proveedores(id_proveedor,razon_social)")
-        .order("fecha_comprobante", { ascending: false })
-        .order("id_comprobante", { ascending: false })
-        .limit(2000),
-    ]);
+  // Consulta sin tocar estado; el resultado se aplica después (en el montaje, dentro de una promesa).
+  const pedir = useCallback(() => Promise.all([
+    fetch("/api/admin/tipos-comprobante").then((r) => r.json()),
+    sb.from("proveedores").select("id_proveedor,razon_social,cuit").ilike("estado", "activo").order("razon_social"),
+    sb.from("comprobantes_compra")
+      .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte,imputa_stock,proveedores(id_proveedor,razon_social)")
+      .order("fecha_comprobante", { ascending: false })
+      .order("id_comprobante", { ascending: false })
+      .limit(2000),
+  ]), []);
+  const aplicar = useCallback(([tRes, pRes, cRes]: Awaited<ReturnType<typeof pedir>>) => {
     if (Array.isArray(tRes)) setTipos(tRes as TipoComp[]);
     if (!pRes.error) setProvs((pRes.data ?? []) as Prov[]);
     if (!cRes.error) setComps((cRes.data ?? []) as unknown as Comp[]);
   }, []);
+  const cargar = useCallback(async () => aplicar(await pedir()), [aplicar, pedir]);
 
-  useEffect(() => { cargar(); }, [cargar]);
+  useEffect(() => {
+    let vigente = true;
+    pedir().then((r) => { if (vigente) aplicar(r); });
+    return () => { vigente = false; };
+  }, [aplicar, pedir]);
 
   // Cuando cambia el proveedor: recargar alias + todos los productos
   useEffect(() => {
-    if (!idProv) { setProdsAlias([]); return; }
+    // Sin proveedor, prodsAlias (derivado abajo) queda vacío; no hace falta un setState aquí.
+    if (!idProv) return;
     sb.from("alias_producto_proveedor")
       .select("id_producto, productos(id_producto,nombre,codigo_interno,stock_actual)")
       .eq("id_proveedor", parseInt(idProv))
@@ -102,7 +111,7 @@ export default function ComprobantesPage() {
             return p ? { id_producto: p.id_producto, nombre: p.nombre, codigo_interno: p.codigo_interno, stock_actual: p.stock_actual } : null;
           })
           .filter(Boolean) as ProdAlias[];
-        setProdsAlias(prods);
+        setAliasDe({ prov: idProv, items: prods });
       });
     if (prodsAll.length === 0) {
       sb.from("productos").select("id_producto,nombre,codigo_interno,stock_actual,es_fraccion").eq("estado", "ACTIVO").order("nombre").limit(2000)
