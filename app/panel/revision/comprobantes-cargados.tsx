@@ -258,11 +258,13 @@ export default function ComprobantesCargados({
           <option value="">Todos los proveedores</option>
           {provs.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
         </select>
-        <select className={sel} value={acc} onChange={(e) => setAcc(e.target.value as "" | "falta" | "con")}>
-          <option value="">Todas las acciones</option>
-          <option value="falta">Sin acción asignada ({sinAccion})</option>
-          <option value="con">Con acción asignada</option>
-        </select>
+        {!errorAcciones && (
+          <select className={sel} value={acc} onChange={(e) => setAcc(e.target.value as "" | "falta" | "con")}>
+            <option value="">Todas las acciones</option>
+            <option value="falta">Sin acción asignada ({sinAccion})</option>
+            <option value="con">Con acción asignada</option>
+          </select>
+        )}
       </div>
       {visibles.map((c) => (
         <Fila key={c.id_comprobante} c={c} onAprobado={handleAprobado} onAccion={handleAccion} />
