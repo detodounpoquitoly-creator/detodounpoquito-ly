@@ -12,14 +12,20 @@ const g = globalThis as unknown as {
   __rpc: Rpc[];
   __sesion: Sesion;
   __respuesta: RpcRespuesta;
+  __proveedorExiste: (id: number) => boolean;
 };
 g.__rpc = [];
+g.__proveedorExiste = () => true;
 g.__sesion = { user: { id: "u1", email: "admin@test" }, rol: "administrador" };
 g.__respuesta = { data: { ok: true }, error: null };
 
 const stubSupabase = `
 export function createClient() {
-  return { rpc: async (nombre, args) => { globalThis.__rpc.push({ nombre, args }); return globalThis.__respuesta; } };
+  return {
+    rpc: async (nombre, args) => { globalThis.__rpc.push({ nombre, args }); return globalThis.__respuesta; },
+    from: () => ({ select: () => ({ eq: (_c, id) => ({ maybeSingle: async () => ({
+      data: globalThis.__proveedorExiste(id) ? { id_proveedor: id } : null, error: null }) }) }) }),
+  };
 }`;
 const stubSesion = `
 export async function usuarioActual() { return { user: globalThis.__sesion.user, rol: globalThis.__sesion.rol }; }`;
@@ -47,6 +53,7 @@ async function caso(nombre: string, fn: () => Promise<void>) {
   g.__rpc.length = 0;
   g.__sesion = { user: { id: "u1", email: "admin@test" }, rol: "administrador" };
   g.__respuesta = { data: { ok: true }, error: null };
+  g.__proveedorExiste = () => true;
   try { await fn(); console.log("OK  ", nombre); }
   catch (e) { fallos++; console.log("FALLO", nombre, "\n     ", (e as Error).message); }
 }
@@ -62,6 +69,11 @@ await caso("usuario no administrador -> 403", async () => {
 await caso("proveedor inválido -> 400", async () => {
   const r = await llamar({ ...BASE, id_proveedor: 0 });
   assert.equal(r.status, 400); assert.equal(r.json.error, "Proveedor inválido");
+});
+await caso("proveedor inexistente -> 400 'Proveedor inexistente' y no llama a la RPC", async () => {
+  g.__proveedorExiste = () => false;
+  const r = await llamar(BASE);
+  assert.equal(r.status, 400); assert.equal(r.json.error, "Proveedor inexistente"); assert.equal(g.__rpc.length, 0);
 });
 await caso("falta tipo -> 400", async () => {
   const r = await llamar({ ...BASE, tipo_comprobante: "" });

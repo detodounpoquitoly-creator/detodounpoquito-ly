@@ -34,6 +34,10 @@ export async function POST(req: NextRequest) {
     if (!esAccion(b.accion_cta_cte) || !esAccion(b.accion_stock)) {
       return NextResponse.json({ error: "Acción inválida (suma, resta o sin_accion)" }, { status: 400 });
     }
+    // Sin esta comprobación, la FK de regla_impacto_proveedor devuelve el texto crudo de Postgres.
+    const { data: proveedor, error: errProv } = await supabase.from("proveedores").select("id_proveedor").eq("id_proveedor", idProv).maybeSingle();
+    if (errProv) throw errProv;
+    if (!proveedor) return NextResponse.json({ error: "Proveedor inexistente" }, { status: 400 });
 
     const { data, error } = await supabase.rpc("fijar_accion_proveedor_tipo", {
       p_id_proveedor: idProv,
