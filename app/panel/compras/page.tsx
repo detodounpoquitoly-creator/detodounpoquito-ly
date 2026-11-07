@@ -140,9 +140,10 @@ export default function ComprobantesPage() {
                     <td className="p-2">{labelTipoComprobante(c.tipo_comprobante)}</td>
                     <td className="p-2">{c.numero_comprobante}</td>
                     <td className="p-2">
-                      <select className={I + " min-w-28"} value={aprobado ? "APROBADO" : "CARGADO"}
-                        onChange={(e) => cambiarComp(c, { estado: e.target.value }, e.target.value === "APROBADO" ? "Aprobado" : "Pendiente")}>
+                      <select className={I + " min-w-28"} value={aprobado ? "APROBADO" : c.estado === "REVISAR" ? "REVISAR" : "CARGADO"}
+                        onChange={(e) => cambiarComp(c, { estado: e.target.value }, e.target.value === "APROBADO" ? "Aprobado" : e.target.value === "REVISAR" ? "Revisar" : "Pendiente")}>
                         <option value="CARGADO">Pendiente</option>
+                        <option value="REVISAR">REVISAR</option>
                         <option value="APROBADO">Aprobado</option>
                       </select>
                     </td>
