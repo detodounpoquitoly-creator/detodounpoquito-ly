@@ -329,10 +329,16 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                 <div className="mt-3 space-y-2 rounded-lg border border-line bg-panel p-2">
                   <p className="text-xs font-semibold text-muted">Fraccionados</p>
                   {/* Presentaciones de menor a mayor (1 kg, 3 kg, 5 kg) y al final el producto entero. Precio = total de esa presentación. */}
-                  {[...[...hijosDe.get(p.id_producto)!].sort((a, b) => Number(a.cantidad_fraccion) - Number(b.cantidad_fraccion)), p].map((h) => (
+                  {[...hijosDe.get(p.id_producto)!].sort((a, b) => Number(a.cantidad_fraccion) - Number(b.cantidad_fraccion)).map((h) => (
                     <div key={h.id_producto} className="flex items-center justify-between gap-2 text-xs">
                       <span className="min-w-0 truncate">{etiquetaPresentacion(h)}</span>
-                      <span className="shrink-0 text-muted">{h.precio_publico != null ? money(precioDe(h)) : "Consultar"}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <span className="text-muted">{h.precio_publico != null ? money(precioDe(h)) : "Consultar"}</span>
+                        {h.precio_publico != null && (
+                          <button type="button" onClick={() => agregar(h)} aria-label={`Agregar ${etiquetaPresentacion(h)} al carrito`}
+                            className="rounded-md bg-accent px-2 py-0.5 font-semibold text-accent-fg">{cart[h.id_producto] !== undefined ? "✓" : "+"}</button>
+                        )}
+                      </span>
                     </div>
                   ))}
                 </div>
