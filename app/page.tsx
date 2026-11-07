@@ -55,13 +55,14 @@ export default async function Home() {
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.png" alt="De Todo Un Poquito" className="h-10 w-auto shrink-0 dark:invert sm:h-12" />
+          {/* Siempre visible. Sin cuenta, lleva a crear la cuenta de cliente para cargar la mascota. */}
+          {!staff && <Link href={user ? "/mascotas" : "/login?modo=registro&next=/mascotas"} className="shrink-0 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover">Mis mascotas</Link>}
           <h1 className="text-base font-bold leading-tight tracking-tight sm:text-lg">De Todo Un <span className="text-accent">Poquito</span></h1>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <AvisosOfertas />
           <ThemeToggle />
           {staff && <Link href="/panel" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-fg sm:px-4">Panel</Link>}
-          {user && !staff && <Link href="/mascotas" className="hidden rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover sm:block sm:px-4">Mis mascotas</Link>}
           {user && !staff && <Link href="/pedidos" className="rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover sm:px-4">Mis pedidos</Link>}
           {user ? <form action="/auth/salir" method="post"><button className="rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover sm:px-4">Salir</button></form>
             : <Link href="/login" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-fg sm:px-4">Ingresar</Link>}

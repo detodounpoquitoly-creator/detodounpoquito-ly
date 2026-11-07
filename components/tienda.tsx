@@ -15,7 +15,7 @@ import BotonCompartirOferta from "@/components/crecimiento/BotonCompartirOferta"
 import PanelLateral, { type Conteos } from "@/components/tienda/panel-lateral";
 import Asistente, { type Respuesta } from "@/components/tienda/asistente";
 import { CARRITO_KEY, capturarRef, leerRef, registrarEvento } from "@/lib/crecimiento";
-import { SECCIONES_TIENDA, SECCION_FRACCIONADOS, seccionDe } from "@/lib/secciones-tienda";
+import { SECCION_FRACCIONADOS, nombreSeccion, seccionesDe } from "@/lib/secciones-tienda";
 
 export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null; id_producto_padre?:number|null; cantidad_fraccion?:number|null };
 export type Medio = { id_medio:number; nombre:string };
@@ -101,7 +101,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const conteosSeccion = useMemo<Conteos>(() => {
     const padres = new Set(productos.filter((h) => h.es_fraccion && h.id_producto_padre != null).map((h) => h.id_producto_padre));
     const c: Conteos = { "": productos.filter((p) => !p.es_fraccion).length, [SECCION_FRACCIONADOS]: productos.filter((p) => padres.has(p.id_producto)).length };
-    for (const p of productos) { const s = seccionDe(p); if (s) c[s] = (c[s] ?? 0) + 1; }
+    for (const p of productos) for (const s of seccionesDe(p)) c[s] = (c[s] ?? 0) + 1;
     return c;
   }, [productos]);
   const termino = q.trim().toLowerCase();
@@ -118,7 +118,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   // "Todas" no muestra fraccionados (viven bajo su padre); "Fraccionados" muestra solo los padres.
   const enSeccion = (p: Prod) => seccion === ""
     ? !p.es_fraccion
-    : seccion === SECCION_FRACCIONADOS ? hijosDe.has(p.id_producto) : seccionDe(p) === seccion;
+    : seccion === SECCION_FRACCIONADOS ? hijosDe.has(p.id_producto) : seccionesDe(p).includes(seccion);
   const visibles = productos.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
           enSeccion(p) &&
@@ -134,10 +134,10 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const cantidadTotal = lineas.length;
 
   // Filtros activos, cada uno con su ✕ para quitarlo.
-  const nombreSeccion = seccion === SECCION_FRACCIONADOS ? "Fraccionados" : SECCIONES_TIENDA.find((s) => s.key === seccion)?.nombre;
+  const etiquetaSeccion = seccion === SECCION_FRACCIONADOS ? "Fraccionados" : nombreSeccion(seccion);
   const chips: { k:string; t:string; quitar:() => void }[] = [];
   if (cat !== "Todas") chips.push({ k:"cat", t:cat, quitar:() => setCat("Todas") });
-  if (seccion && nombreSeccion) chips.push({ k:"sec", t:nombreSeccion, quitar:() => setSeccion("") });
+  if (seccion && etiquetaSeccion) chips.push({ k:"sec", t:etiquetaSeccion, quitar:() => setSeccion("") });
   if (mascota) chips.push({ k:"masc", t: mascota === "perro" ? "Perros" : "Gatos", quitar:() => setMascota(null) });
   if (precioMin !== null || precioMax !== null) chips.push({ k:"precio", t:`Precio ${precioMin !== null ? "desde " + money(precioMin) : ""}${precioMin !== null && precioMax !== null ? " " : ""}${precioMax !== null ? "hasta " + money(precioMax) : ""}`, quitar:() => { setPrecioMin(null); setPrecioMax(null); } });
   const hayFiltros = chips.length > 0;
