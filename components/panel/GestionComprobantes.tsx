@@ -607,9 +607,9 @@ export default function GestionComprobantes() {
                     <td className="p-2">{etiquetaTipo(c.tipo_comprobante)}</td>
                     <td className="p-2">{c.numero_comprobante}</td>
                     <td className="p-2">
-                      <select className={I + " min-w-28"} value={c.estado === "APROBADO" ? "APROBADO" : "PENDIENTE"}
+                      <select className={I + " min-w-28"} value={c.estado === "APROBADO" ? "APROBADO" : "CARGADO"}
                         onChange={(e) => cambiarComp(c, { estado: e.target.value }, e.target.value === "APROBADO" ? "Aprobado" : "Pendiente")}>
-                        <option value="PENDIENTE">Pendiente</option>
+                        <option value="CARGADO">Pendiente</option>
                         <option value="APROBADO">Aprobado</option>
                       </select>
                     </td>
