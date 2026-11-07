@@ -260,6 +260,17 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     };
   });
 
+  // 4b. Todo id_producto (del formulario o del alias) debe existir: si no, el alta fallaría recién al insertar los
+  // ítems, con un error de clave foránea. Se valida antes de escribir nada.
+  const idsProd = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => x != null))];
+  if (idsProd.length) {
+    const prods = await sb.from("productos").select("id_producto").in("id_producto", idsProd);
+    if (prods.error) { paso("validar", false, prods.error.message); return { estado: "error", id_comprobante: null, pasos }; }
+    const existen = new Set((prods.data ?? []).map((p) => p.id_producto));
+    const faltan = idsProd.filter((id) => !existen.has(id));
+    if (faltan.length) { paso("validar", false, `id_producto inexistente: ${faltan.join(", ")}`); return { estado: "invalido", id_comprobante: null, pasos }; }
+  }
+
   // 5. Alta del comprobante (CARGADO) e ítems. El trigger trg_imputa_cta_cte calcula imputa_cta_cte / imputa_stock.
   const ins = await sb.from("comprobantes_compra").insert({
     id_proveedor: d.id_proveedor, tipo_comprobante: tipo, numero_comprobante: num, fecha_comprobante: d.fecha_comprobante,
@@ -287,6 +298,25 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     return { estado: "error", id_comprobante: null, pasos };
   }
   paso("alta", true, `Comprobante ${idComp} con ${items.length} ítems.`);
+
+  // 5b. Alias: un ítem vinculado a mano (MANUAL) enseña al proveedor para la próxima carga. No pisa alias existentes:
+  // (id_proveedor, descripcion_original) y (id_producto, id_proveedor) son únicos, así que se omite si ya hay alias
+  // para la descripción o para el producto. Cada alta es independiente: un fallo no corta el proceso.
+  const yaAliados = new Set((alias.data ?? []).map((a) => a.id_producto));
+  const fallosAlias: string[] = [];
+  let altasAlias = 0;
+  for (const i of items) {
+    if (i.estado !== "MANUAL" || i.id_producto == null || porDesc.has(i.desc) || yaAliados.has(i.id_producto)) continue;
+    yaAliados.add(i.id_producto);
+    const r = await sb.from("alias_producto_proveedor").upsert(
+      { id_proveedor: d.id_proveedor, descripcion_original: i.desc, id_producto: i.id_producto, usuario_responsable: usuario.slice(0, 100) },
+      { onConflict: "id_proveedor,descripcion_original", ignoreDuplicates: true },
+    );
+    if (r.error) fallosAlias.push(`"${i.desc}": ${r.error.message}`);
+    else altasAlias++;
+  }
+  if (fallosAlias.length) paso("alias", false, `No se registraron alias: ${fallosAlias.join("; ")}`);
+  else if (altasAlias) paso("alias", true, `${altasAlias} alias nuevos para próximas cargas.`);
 
   // 6. Controles de cuadre (mismos criterios que cargar_comprobante_compra). Si fallan, va a revisión.
   const tol = tolerancia(d.total_comprobante);
