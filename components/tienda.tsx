@@ -129,6 +129,11 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
           (precioMin === null || precioDe(p) >= precioMin) &&
           (precioMax === null || precioDe(p) <= precioMax)
         );
+  // Truncado: 12 productos por vista; "Ver más" expande. Se reinicia solo al cambiar filtros o búsqueda.
+  const [verMasClave, setVerMasClave] = useState<string | null>(null);
+  const claveFiltro = `${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}|${termino}`;
+  const expandido = verMasClave === claveFiltro;
+  const mostrados = expandido ? visibles : visibles.slice(0, 12);
   const lineas = productos.filter((p) => cart[p.id_producto] !== undefined);
   const subtotal = lineas.reduce((a, p) => a + precioDe(p) * num(cart[p.id_producto]), 0);
   const montoDescuento = descuento ? Math.round(subtotal * descuento.pct) / 100 : 0;
@@ -298,7 +303,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       ) : (
         // key: al cambiar un filtro (no al tipear en el buscador) la grilla se arma de nuevo y las tarjetas entran escalonadas; las de más abajo, al llegar con el scroll.
         <div key={`${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
-          {visibles.map((p, i) => (
+          {mostrados.map((p, i) => (
             <article key={p.id_producto} className={`group flex flex-col rounded-2xl border border-line bg-panel p-3 transition-shadow duration-200 hover:shadow-lg sm:p-4 ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
               style={i < 12 ? { animationDelay: `${i * 35}ms` } : undefined}>
               <Foto url={p.imagen_url} alt={p.nombre} />
@@ -336,6 +341,14 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
               {p.precio_oferta != null && <BotonCompartirOferta id_producto={p.id_producto} nombre={p.nombre} precio={money(Number(p.precio_oferta))} className="mt-2 border-line hover:bg-hover" />}
             </article>
           ))}
+        </div>
+      )}
+      {visibles.length > 12 && (
+        <div className="mt-6 flex justify-center">
+          <button type="button" onClick={() => setVerMasClave(expandido ? null : claveFiltro)}
+            className="rounded-lg border border-accent px-5 py-2 text-sm font-semibold text-accent hover:bg-accent hover:text-accent-fg">
+            {expandido ? "Ver menos" : `Ver más productos (${visibles.length - 12} más)`}
+          </button>
         </div>
       )}
 

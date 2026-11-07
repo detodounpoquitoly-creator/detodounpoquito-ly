@@ -28,7 +28,6 @@ export const SECCIONES_PANEL: SeccionPanel[] = [
       { key: "gatos", nombre: "Gatos", icono: "🐱" },
       { key: "gatitos", nombre: "Gatitos", icono: "🐈" },
       { key: "otros", nombre: "Otros animales", icono: "🐰" },
-      { key: SECCION_FRACCIONADOS, nombre: "Fraccionados", icono: "⚖️" },
     ],
   },
   { key: "accesorios", nombre: "Accesorios para mascotas", icono: "🎀" },
