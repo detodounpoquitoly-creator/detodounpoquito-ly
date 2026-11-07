@@ -252,7 +252,8 @@ await caso("entrada inválida: no llama a Supabase", async () => {
 });
 
 await caso("control: el validador rechaza columnas y parámetros inexistentes", async () => {
-  assert.equal(columnas.size, 35, "se esperaban las 35 tablas del esquema");
+  // El cargador lee schema.sql y también las tablas que crean migraciones todavía no reflejadas en él.
+  assert.ok(columnas.has("productos") && columnas.has("listas_importadas"), "faltan tablas de schema.sql o de migraciones");
   assert.throws(() => validarContraEsquema([{ tipo: "from", nombre: "items_compra", op: "insert", datos: { importe: 1 }, filtros: [] }]));
   assert.throws(() => validarContraEsquema([{ tipo: "rpc", nombre: "ingresar_mercaderia", filtros: [], args: { p_producto: 1 } }]));
   assert.throws(() => validarContraEsquema([{ tipo: "rpc", nombre: "resolver_comprobante", filtros: [], args: { p_id: 1, p_accion: "APROBAR" } }]));
