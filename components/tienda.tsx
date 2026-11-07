@@ -50,6 +50,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const [medio, setMedio] = useState(() => (medios[0] ? String(medios[0].id_medio) : "")); const [nota, setNota] = useState("");
   const [msg, setMsg] = useState<{ok:boolean;t:string}|null>(null); const [env, setEnv] = useState(false);
   const [listo, setListo] = useState(false); // carrito leído del navegador: recién ahí se guarda
+  // Orden aleatorio de la grilla: se sortea en el navegador al montar (no en el servidor, para no romper la hidratación).
+  const [orden, setOrden] = useState<number[] | null>(null);
   const [pedidoHecho, setPedidoHecho] = useState(false);
   const [descuento, setDescuento] = useState<{ pct:number; motivo:string } | null>(null);
   const [asistente, setAsistente] = useState(false); // se abre solo en la primera visita
@@ -75,6 +77,10 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       u.searchParams.delete("repetir"); u.searchParams.delete("carrito");
       window.history.replaceState(null, "", u.pathname + u.search);
     }
+    // Fisher-Yates sobre los IDs: cada recarga muestra el catálogo en otro orden.
+    const ids = productos.map((p) => p.id_producto);
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    setOrden(ids);
     setCart(inicial); setListo(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -113,7 +119,12 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const enSeccion = (p: Prod) => seccion === ""
     ? !p.es_fraccion
     : seccion === SECCION_FRACCIONADOS ? hijosDe.has(p.id_producto) : seccionesDe(p).includes(seccion);
-  const visibles = productos.filter((p) =>
+  const productosOrdenados = useMemo(() => {
+    if (!orden) return productos;
+    const pos = new Map(orden.map((id, i) => [id, i]));
+    return [...productos].sort((a, b) => (pos.get(a.id_producto) ?? 0) - (pos.get(b.id_producto) ?? 0));
+  }, [productos, orden]);
+  const visibles = productosOrdenados.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
           enSeccion(p) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
