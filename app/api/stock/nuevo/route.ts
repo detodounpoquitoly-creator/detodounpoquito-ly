@@ -17,7 +17,7 @@ type ProductoIn = {
   codigo_interno: string; nombre: string; marca?: string | null; categoria: string; codigo_ean?: string | null;
   tipo_fraccion?: string | null; cantidad_fraccion?: number | null;
   stock_minimo?: number; stock_actual?: number; estado?: string; visible_web?: boolean;
-  tiene_iva: boolean; percepcion_pct?: number; retencion_pct?: number;
+  tiene_iva: boolean; percepcion_pct?: number; retencion_pct?: number; descuento_pct?: number;
   descripcion?: string | null; imagen_url?: string | null;
 };
 type PreciosIn = { costo_unitario: number; precio_publico: number; precio_reventa: number };
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
     es_fraccion: false, tipo_fraccion: p.tipo_fraccion || null, cantidad_fraccion: p.cantidad_fraccion || null,
     tiene_iva: p.tiene_iva, descripcion: p.descripcion || null, stock_actual: stock, usuario_actualizacion: user.email,
   };
-  if (puede("productos.costos")) Object.assign(fila, { percepcion_pct: Number(p.percepcion_pct) || 0, retencion_pct: Number(p.retencion_pct) || 0 });
+  if (puede("productos.costos")) Object.assign(fila, { percepcion_pct: Number(p.percepcion_pct) || 0, retencion_pct: Number(p.retencion_pct) || 0, descuento_pct: Number(p.descuento_pct) || 0 });
   if (puede("productos.stock")) fila.stock_minimo = Number(p.stock_minimo) || 0;
   if (puede("productos.publicar")) Object.assign(fila, { estado: p.estado || "ACTIVO", visible_web: !!p.visible_web });
   if (puede("productos.imagen") && p.imagen_url) fila.imagen_url = p.imagen_url;

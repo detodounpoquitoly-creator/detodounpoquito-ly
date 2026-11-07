@@ -1,0 +1,43 @@
+import { createClient } from "@supabase/supabase-js";
+import { NextResponse, type NextRequest } from "next/server";
+import { usuarioActual } from "@/lib/supabase/server";
+
+const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+
+const ACCIONES = ["suma", "resta", "sin_accion"] as const;
+type Accion = (typeof ACCIONES)[number];
+const esAccion = (v: unknown): v is Accion => ACCIONES.includes(v as Accion);
+
+// POST /api/revision/accion
+// body: { id_proveedor, tipo_comprobante, accion_cta_cte, accion_stock }
+// Fija la acción de cuenta corriente y de stock para proveedor + tipo (función fijar_accion_proveedor_tipo).
+// El nombre del tipo se usa tal cual viene del comprobante: no se normaliza ni se traduce.
+export async function POST(req: NextRequest) {
+  const { user, rol } = await usuarioActual();
+  if (!user) return NextResponse.json({ error: "Sin sesión" }, { status: 401 });
+  if (rol !== "administrador") return NextResponse.json({ error: "Sin permisos" }, { status: 403 });
+
+  const b = (await req.json().catch(() => ({}))) as {
+    id_proveedor?: number;
+    tipo_comprobante?: string;
+    accion_cta_cte?: unknown;
+    accion_stock?: unknown;
+  };
+  const idProv = Number(b.id_proveedor);
+  if (!Number.isInteger(idProv) || idProv <= 0) return NextResponse.json({ error: "Proveedor inválido" }, { status: 400 });
+  if (!b.tipo_comprobante) return NextResponse.json({ error: "Falta el tipo de comprobante" }, { status: 400 });
+  if (!esAccion(b.accion_cta_cte) || !esAccion(b.accion_stock)) {
+    return NextResponse.json({ error: "Acción inválida (suma, resta o sin_accion)" }, { status: 400 });
+  }
+
+  const { data, error } = await supabase.rpc("fijar_accion_proveedor_tipo", {
+    p_id_proveedor: idProv,
+    p_tipo: b.tipo_comprobante,
+    p_accion_cta: b.accion_cta_cte,
+    p_accion_stock: b.accion_stock,
+    p_usuario: user.email ?? user.id,
+    p_motivo: null,
+  });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true, ...(typeof data === "object" && data ? data : {}) });
+}

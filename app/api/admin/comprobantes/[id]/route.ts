@@ -84,10 +84,30 @@ export async function PUT(
 
     const body = await request.json();
     const upd: Record<string, unknown> = {};
-    const campos = ['fecha_comprobante','tipo_comprobante','numero_comprobante','subtotal','total_iva','total_percepciones','total_comprobante','imputa_cta_cte','imputa_stock','estado','nota_revision'] as const;
+    const campos = ['fecha_comprobante','tipo_comprobante','numero_comprobante','subtotal','total_iva','total_percepciones','total_comprobante','estado','nota_revision'] as const;
     for (const c of campos) if (body[c] !== undefined) upd[c] = body[c];
 
-    if (Object.keys(upd).length === 0) return NextResponse.json({ error: 'Nada para guardar' }, { status: 400 });
+    // Correcciones de cuenta corriente y stock: pasan por corregir_impacto_comprobante (revierte, aplica, actualiza memoria e historial).
+    const corrige = body.imputa_cta_cte !== undefined || body.imputa_stock !== undefined;
+    if (corrige) {
+      const { data: actual, error: errActual } = await supabase
+        .from('comprobantes_compra')
+        .select('imputa_cta_cte,imputa_stock')
+        .eq('id_comprobante', idComp)
+        .single();
+      if (errActual) throw errActual;
+      if (!actual) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
+      const { error: errCorr } = await supabase.rpc('corregir_impacto_comprobante', {
+        p_id: idComp,
+        p_cta: body.imputa_cta_cte ?? actual.imputa_cta_cte,
+        p_stock: body.imputa_stock ?? actual.imputa_stock,
+        p_usuario: user.email ?? user.id,
+        p_motivo: typeof body.motivo === 'string' ? body.motivo : null,
+      });
+      if (errCorr) throw errCorr;
+    }
+
+    if (Object.keys(upd).length === 0 && !corrige) return NextResponse.json({ error: 'Nada para guardar' }, { status: 400 });
 
     // Aprobar con este endpoint aplica el mismo control que /api/revision/aprobar: no se aprueba con ítems sin vincular.
     if (upd.estado === 'APROBADO') {
@@ -104,12 +124,19 @@ export async function PUT(
       }
     }
 
-    const { data, error } = await supabase
+    const base = supabase
       .from('comprobantes_compra')
-      .update(upd)
-      .eq('id_comprobante', idComp)
       .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte')
+      .eq('id_comprobante', idComp)
       .single();
+    const { data, error } = Object.keys(upd).length === 0
+      ? await base
+      : await supabase
+          .from('comprobantes_compra')
+          .update(upd)
+          .eq('id_comprobante', idComp)
+          .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte')
+          .single();
 
     if (error) throw error;
     if (!data) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });

@@ -167,7 +167,8 @@ await caso("segunda pasada con los costos ya cargados: todo sin cambio", async (
   const { sb, log } = clienteFalso(responder({ precios: yaCargados }));
   const r = await importarLista(sb, entrada, { aplicar: true });
   assert.deepEqual([fila(r, 2).estado, fila(r, 3).estado, fila(r, 4).estado], ["sin_cambio", "sin_cambio", "sin_cambio"]);
-  assert.equal(escrituras(log).length, 0);
+  // Sin cambios de precios ni historial; solo la fila de trazabilidad (listas_importadas): una por importación aplicada.
+  assert.deepEqual(escrituras(log).map((l) => l.nombre), ["listas_importadas"]);
 });
 
 await caso("mapeo desde configuraciones_mapeo: debe ser del mismo proveedor y activo", async () => {

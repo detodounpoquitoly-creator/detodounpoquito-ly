@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { labelTipoComprobante, movimientoDeTipo, type Movimiento } from "@/lib/tipos-comprobante";
+import { TIPOS_COMPROBANTE, labelTipoComprobante, movimientoDeTipo, type Movimiento } from "@/lib/tipos-comprobante";
 
 // Grilla de comprobantes de la pestaña Comprobantes de Drive. Los datos llegan del servidor;
 // los filtros se aplican acá, sin botón. Cada cambio de Estado, Stock o Cuenta pide confirmación.
@@ -36,10 +36,13 @@ type Cambios = Partial<Pick<CompGrilla, Campo>>;
 
 // Tipos que pueden aparecer en la grilla, con su nombre en pantalla. Clave: valor guardado en la base.
 const TIPOS_GRILLA: Record<string, string> = {
+  // Todo el catálogo (lib/tipos-comprobante.ts); los nombres propios de la grilla, abajo, pisan la etiqueta por defecto.
+  ...Object.fromEntries(TIPOS_COMPROBANTE.map((t) => [t, labelTipoComprobante(t)])),
   FACTURA_A: "Factura A",
   PAGO: "Pagos",
   TRANSFERENCIA: "Transferencias",
   RECIBO: "Recibos",
+  RECIBOS: "Recibos",
   NOTA_CREDITO_A: "Nota de Crédito A",
   PRESUPUESTO_X: "Presupuesto X",
   REMITO_X: "Remito X",

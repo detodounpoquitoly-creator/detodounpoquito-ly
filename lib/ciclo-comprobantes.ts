@@ -7,7 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 
 export const CARPETA_COMPROBANTES = 'Comprobantes Recibidos';
 const SUBCARPETAS_IGNORADAS = ['procesados', 'revisar', 'revision', 'listas'];
-const TIPOS_DOCUMENTO = ['factura', 'pago', 'remito', 'no_valido', 'otro'];
+const TIPOS_DOCUMENTO = ['factura', 'pago', 'remito', 'no_valido', 'otro', 'recibo'];
 const PROVEEDORES_PROHIBIDOS = ['de todo un poquito', 'pino lee ann'];
 const MODELO = process.env.GROQ_COMPROBANTES_MODEL || 'openai/gpt-oss-20b';
 
