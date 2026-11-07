@@ -16,11 +16,11 @@ const nombreTipo = labelTipoComprobante;
 
 type Prod = { id_producto: number; nombre: string; codigo_interno: string };
 type Prov = { id_proveedor: number; razon_social: string; cuit: string | null };
-type Linea = { uid: number; id_producto: number | null; nombre: string; texto: string; cantidad: string; precio: string; desc: string; q: string };
+type Linea = { uid: number; id_producto: number | null; nombre: string; texto: string; cantidad: string; precio: string; desc: string; q: string; costo: number | null; descartar: boolean };
 type Resultado = { estado: string; id_comprobante: number | null; pasos: Paso[]; proveedor?: { razon_social: string; creado: boolean }; error?: string };
 
 let uid = 0;
-const nueva = (): Linea => ({ uid: ++uid, id_producto: null, nombre: "", texto: "", cantidad: "1", precio: "", desc: "0", q: "" });
+const nueva = (): Linea => ({ uid: ++uid, id_producto: null, nombre: "", texto: "", cantidad: "1", precio: "", desc: "0", q: "", costo: null, descartar: false });
 
 const sb = supabaseBrowser();
 
@@ -39,6 +39,9 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
   const [prods, setProds] = useState<Prod[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [res, setRes] = useState<Resultado | null>(null);
+  const [subtotalManual, setSubtotalManual] = useState("");
+  const [nuevoTipo, setNuevoTipo] = useState<{ nombre: string; movimiento: string } | null>(null);
+  const [msgTipo, setMsgTipo] = useState("");
 
   const esPago = TIPOS_PAGO.includes(f.tipo);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
@@ -54,7 +57,7 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
       .then(({ data }) => setProds((data ?? []) as Prod[]));
   }, []);
 
-  const subtotal = useMemo(() => Math.round(lineas.reduce((s, l) => {
+  const subtotalLineas = useMemo(() => Math.round(lineas.reduce((s, l) => {
     const c = parsearNumero(l.cantidad) ?? 0, p = parsearNumero(l.precio) ?? 0, d = parsearNumero(l.desc) ?? 0;
     return s + c * p * (1 - d / 100);
   }, 0) * 100) / 100, [lineas]);
@@ -66,17 +69,42 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
   // Línea válida: cantidad > 0, precio >= 0 y un producto elegido o un texto.
   const itemsValidos = lineas.filter((l) => (l.id_producto || l.texto.trim()) && (parsearNumero(l.cantidad) ?? 0) > 0 && (parsearNumero(l.precio) ?? -1) >= 0);
   const lineasIncompletas = lineas.length - itemsValidos.length;
+  // Sin ítems el subtotal se carga a mano (comprobante sin detalle).
+  const subtotal = itemsValidos.length > 0 ? subtotalLineas : Math.round((parsearNumero(subtotalManual) ?? 0) * 100) / 100;
 
   function elegirProveedor(id: string) {
     const p = provs.find((x) => String(x.id_proveedor) === id);
     set({ idProv: id, cuit: p?.cuit ?? "", razon_social: p?.razon_social ?? "" });
   }
 
-  async function elegirProducto(u: number, p: Prod) {
-    setL(u, { id_producto: p.id_producto, nombre: p.nombre, q: "" });
-    const { data } = await sb.from("precios").select("costo_unitario").eq("id_producto", p.id_producto).maybeSingle();
-    if (data?.costo_unitario) setL(u, { precio: String(data.costo_unitario) });
+  // Crea un tipo de comprobante desde la UI (mismo endpoint que usaban Compras y Gestión) y lo selecciona.
+  async function crearTipo() {
+    if (!nuevoTipo || !nuevoTipo.nombre.trim()) return setMsgTipo("Ingresá el nombre.");
+    const r = await fetch("/api/admin/tipos-comprobante", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nombre: nuevoTipo.nombre, movimiento: nuevoTipo.movimiento }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return setMsgTipo(j.error ?? "No se pudo crear el tipo.");
+    const nombre = String(j.nombre ?? nuevoTipo.nombre.trim().toUpperCase().replace(/\s+/g, "_"));
+    setTipos((ts) => (ts.includes(nombre) ? ts : [...ts, nombre]));
+    set({ tipo: nombre });
+    setNuevoTipo(null); setMsgTipo("");
   }
+
+  async function elegirProducto(u: number, p: Prod) {
+    setL(u, { id_producto: p.id_producto, nombre: p.nombre, q: "", descartar: false });
+    const { data } = await sb.from("precios").select("costo_unitario").eq("id_producto", p.id_producto).maybeSingle();
+    const costo = data?.costo_unitario != null ? Number(data.costo_unitario) : null;
+    setL(u, { costo, precio: costo ? String(costo) : "" });
+  }
+
+  // Comparación con el costo actual: "Mayor", "Menor" o "Igual" según el precio cargado.
+  const comparar = (l: Linea) => {
+    if (l.costo == null) return null;
+    const p = parsearNumero(l.precio) ?? 0;
+    return p > l.costo ? "Mayor" : p < l.costo ? "Menor" : "Igual";
+  };
 
   async function enviar() {
     setEnviando(true); setRes(null);
@@ -97,6 +125,7 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
               cuit: f.cuit, razon_social: f.razon_social, tipo_comprobante: f.tipo, numero_comprobante: f.numero, fecha_comprobante: f.fecha,
               subtotal, iva, percepciones: perc, retencion: f.conRet ? { tipo: f.retTipo, importe: ret } : null, items,
               aprobar: f.aprobar, actualizar_costos: f.actualizarCostos,
+              costos_descartados: lineas.filter((l) => l.descartar && l.id_producto && l.costo != null).map((l) => l.id_producto),
             }),
       });
       const j: Resultado = await r.json();
@@ -109,7 +138,7 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
 
   const puedeEnviar = !enviando && f.cuit.trim() && (esPago
     ? importePago > 0
-    : f.numero.trim() && itemsValidos.length > 0 && lineasIncompletas === 0 && (!f.conRet || ret > 0));
+    : f.numero.trim() && (itemsValidos.length > 0 || subtotal > 0) && lineasIncompletas === 0 && (!f.conRet || ret > 0));
 
   return (
     <Modal titulo={esPago ? `Registrar ${nombreTipo(f.tipo).toLowerCase()}` : "Cargar comprobante"}
@@ -131,6 +160,26 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
               <optgroup label="Pagos (Haber)">{TIPOS_PAGO.map((t) => <option key={t} value={t}>{nombreTipo(t)}</option>)}</optgroup>
             </select>
           </label>
+          {!esPago && (
+            <div className="sm:col-span-2">
+              {nuevoTipo ? (
+                <div className="grid gap-2 rounded-md border border-line bg-hover p-2 sm:grid-cols-4">
+                  <input className={inputCls + " sm:col-span-2"} placeholder="Nombre del tipo (ej. REMITO_X)" value={nuevoTipo.nombre}
+                    onChange={(e) => setNuevoTipo({ ...nuevoTipo, nombre: e.target.value })} />
+                  <select className={inputCls} value={nuevoTipo.movimiento} onChange={(e) => setNuevoTipo({ ...nuevoTipo, movimiento: e.target.value })}>
+                    <option value="debe">Suma (debe)</option><option value="haber">Resta (haber)</option><option value="neutral">Neutral</option>
+                  </select>
+                  <div className="flex gap-2">
+                    <button className={btn + " flex-1"} onClick={crearTipo}>Crear tipo</button>
+                    <button className={btn} onClick={() => { setNuevoTipo(null); setMsgTipo(""); }}>✕</button>
+                  </div>
+                  {msgTipo && <p className="text-xs text-muted sm:col-span-4">{msgTipo}</p>}
+                </div>
+              ) : (
+                <button className={btn} onClick={() => setNuevoTipo({ nombre: "", movimiento: "debe" })}>+ Nuevo tipo de comprobante</button>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             {esPago
               ? <label><span className={etiqueta}>Importe</span><input className={inputCls} inputMode="decimal" value={f.importe} onChange={(e) => set({ importe: e.target.value })} placeholder="0,00" /></label>
@@ -181,6 +230,18 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
                       <button className={btn} onClick={() => setLineas((ls) => ls.length > 1 ? ls.filter((x) => x.uid !== l.uid) : ls)} aria-label="Quitar línea">✕</button>
                     </div>
                   </div>
+                  {comparar(l) && (
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <span className="text-muted">Costo actual {money(l.costo ?? 0)} → nuevo {money(parsearNumero(l.precio) ?? 0)}</span>
+                      <span className={"font-semibold " + (comparar(l) === "Mayor" ? "text-orange-600" : comparar(l) === "Menor" ? "text-green-600" : "text-muted")}>{comparar(l)}</span>
+                      {comparar(l) !== "Igual" && (
+                        <label className="flex items-center gap-1">
+                          <input type="checkbox" className="accent-accent" checked={l.descartar} onChange={(e) => setL(l.uid, { descartar: e.target.checked })} />
+                          Descartar (no actualizar costo)
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -206,6 +267,10 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
             </div>
           </div>
 
+          {itemsValidos.length === 0 && (
+            <label className="block"><span className={etiqueta}>Subtotal (comprobante sin ítems)</span>
+              <input className={inputCls} inputMode="decimal" value={subtotalManual} onChange={(e) => setSubtotalManual(e.target.value)} placeholder="0,00" /></label>
+          )}
           <div className="rounded-md bg-hover p-3 text-sm space-y-0.5">
             <div className="flex justify-between"><span className="text-muted">Subtotal ({itemsValidos.length} ítems)</span><span>{money(subtotal)}</span></div>
             {f.conIva && <div className="flex justify-between"><span className="text-muted">IVA</span><span>{money(iva)}</span></div>}

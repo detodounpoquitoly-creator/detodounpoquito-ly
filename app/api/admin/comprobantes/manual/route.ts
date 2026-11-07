@@ -18,7 +18,7 @@ const TIPOS_PAGO = ['PAGO', 'TRANSFERENCIA'] as const;
 type Body = {
   cuit?: string; razon_social?: string; tipo_comprobante?: string; numero_comprobante?: string; fecha_comprobante?: string;
   subtotal?: number; iva?: number | null; percepciones?: number | null;
-  retencion?: { tipo?: string; importe?: number } | null; items?: ItemComprobante[]; aprobar?: boolean; actualizar_costos?: boolean;
+  retencion?: { tipo?: string; importe?: number } | null; items?: ItemComprobante[]; aprobar?: boolean; actualizar_costos?: boolean; costos_descartados?: number[];
   importe?: number; medio?: string; referencia?: string; observaciones?: string;
 };
 
@@ -72,7 +72,9 @@ export async function POST(request: NextRequest) {
     total_comprobante: Math.round((subtotal + iva + perc) * 100) / 100,
     items: Array.isArray(b.items) ? b.items : [],
     usuario_responsable: nombre || user.email || 'admin',
-  }, { aprobar: b.aprobar === true, actualizarCostos: b.actualizar_costos !== false, lectorIngresos: supabaseAdmin() });
+  }, { aprobar: b.aprobar === true, actualizarCostos: b.actualizar_costos !== false,
+    productosSinCosto: Array.isArray(b.costos_descartados) ? b.costos_descartados.map(Number) : [],
+    lectorIngresos: supabaseAdmin() });
 
   if (ret && res.id_comprobante && !['duplicado', 'invalido', 'sin_permiso', 'error'].includes(res.estado)) {
     const nota = `Retención ${ret.tipo}: $${ret.importe.toFixed(2)} (no incluida en el total)`;

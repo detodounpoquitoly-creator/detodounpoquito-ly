@@ -1,15 +1,11 @@
 "use client";
 import NuevoComprobante from "@/app/panel/proveedores/nuevo-comprobante";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { supabaseBrowser } from "@/lib/supabase/client";
 import { claveTipo, labelTipoComprobante, movimientoDeTipo } from "@/lib/tipos-comprobante";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type Movimiento = "debe" | "haber" | "neutral";
 type TipoComp = { id?: number; nombre: string; movimiento: Movimiento; es_custom?: boolean };
-type Prov = { id_proveedor: number; razon_social: string; cuit: string | null; condicion_iva: string | null };
-type Prod = { id_producto: number; nombre: string; codigo_interno: string; stock_actual: number };
-type Linea = { uid: number; id_producto: number; nombre: string; costo: number; cantidad: number; iva: number; perc: number; ret: number; desc: number };
 type Comp = {
   id_comprobante: number;
   tipo_comprobante: string;
@@ -45,46 +41,12 @@ const I = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outli
 const BTN = "rounded-md border border-line px-3 py-2 text-sm font-medium hover:bg-hover";
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const num = (s: string) => (Number.isFinite(Number(s)) ? Number(s) : 0);
 
-let uidSeq = 0;
-const sb = supabaseBrowser();
 
 export default function GestionComprobantes() {
   // ── Catálogos ──
   const [tipos, setTipos] = useState<TipoComp[]>([]);
-  const [provs, setProvs] = useState<Prov[]>([]);
-  const [prodsAll, setProdsAll] = useState<Prod[]>([]);
-  const [prodsAlias, setProdsAlias] = useState<Prod[]>([]);
   const [comps, setComps] = useState<Comp[]>([]);
-
-  // ── Carga manual: cabecera ──
-  const [tipo, setTipo] = useState("FACTURA_A");
-  const [creandoTipo, setCreandoTipo] = useState(false);
-  const [nuevoTipo, setNuevoTipo] = useState({ nombre: "", movimiento: "debe" as Movimiento });
-  const [tipoMsg, setTipoMsg] = useState("");
-  const [guardandoTipo, setGuardandoTipo] = useState(false);
-  const [idProv, setIdProv] = useState("");
-  const [creandoProv, setCreandoProv] = useState(false);
-  const [nuevoProv, setNuevoProv] = useState({ razon_social: "", cuit: "" });
-  const [guardandoProv, setGuardandoProv] = useState(false);
-  const [numero, setNumero] = useState("");
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
-  const [imputaCta, setImputaCta] = useState(true);
-  const [imputaStock, setImputaStock] = useState(true);
-  const [imputaCosto, setImputaCosto] = useState(false);
-
-  // ── Carga manual: detalle de productos ──
-  const [soloEsteProv, setSoloEsteProv] = useState(false);
-  const [qProd, setQProd] = useState("");
-  const [buscando, setBuscando] = useState(false);
-  const [prodElegido, setProdElegido] = useState<Prod | null>(null);
-  const [campos, setCampos] = useState({ costo: "", cantidad: "1", iva: "21", perc: "0", ret: "0", desc: "0" });
-  const [lineas, setLineas] = useState<Linea[]>([]);
-
-  // ── Estado UI carga ──
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
 
   // ── Grilla ──
   const [filtCondicion, setFiltCondicion] = useState("");
@@ -109,186 +71,17 @@ export default function GestionComprobantes() {
   }, []);
 
   const cargarTodo = useCallback(async () => {
-    const [tRes, pRes] = await Promise.all([
-      fetch("/api/admin/tipos-comprobante").then((r) => r.json()).catch(() => []),
-      sb.from("proveedores").select("id_proveedor,razon_social,cuit,condicion_iva").ilike("estado", "activo").order("razon_social"),
-    ]);
+    const tRes = await fetch("/api/admin/tipos-comprobante").then((r) => r.json()).catch(() => []);
     if (Array.isArray(tRes)) setTipos(tRes as TipoComp[]);
-    if (!pRes.error) setProvs((pRes.data ?? []) as Prov[]);
     await cargarComps();
   }, [cargarComps]);
 
   useEffect(() => { cargarTodo(); }, [cargarTodo]);
 
-  // Catálogo de productos: una sola vez
-  useEffect(() => {
-    sb.from("productos").select("id_producto,nombre,codigo_interno,stock_actual").eq("estado", "ACTIVO").order("nombre").limit(2000)
-      .then(({ data }) => setProdsAll((data ?? []) as Prod[]));
-  }, []);
-
-  // Productos del proveedor elegido (alias), usados cuando está tildado "Filtrar del proveedor"
-  useEffect(() => {
-    if (!idProv) return setProdsAlias([]);
-    sb.from("alias_producto_proveedor")
-      .select("productos(id_producto,nombre,codigo_interno,stock_actual)")
-      .eq("id_proveedor", parseInt(idProv))
-      .then(({ data }) => {
-        const prods = (data ?? [])
-          .map((a: { productos: unknown }) => a.productos as Prod | null)
-          .filter((p): p is Prod => !!p);
-        setProdsAlias(prods);
-      });
-  }, [idProv]);
-
-  // ─── Tipos ───────────────────────────────────────────────────────────────────
-  // Lista del desplegable: iniciales + los que ya existan en la base (sin repetir).
-  const opcionesTipo = useMemo(() => {
-    const nombres = [...TIPOS_INICIALES.map((t) => t.nombre)];
-    for (const t of tipos) if (!nombres.includes(t.nombre)) nombres.push(t.nombre);
-    return nombres;
-  }, [tipos]);
-
   const etiquetaTipo = (nombre: string) => ETIQUETA_INICIAL[nombre] ?? labelTipoComprobante(nombre);
 
   const movimientoDe = (nombre: string): Movimiento =>
     tipos.find((t) => t.nombre === nombre)?.movimiento ?? movimientoDeTipo(nombre);
-
-  const movimiento = movimientoDe(tipo);
-
-  async function crearTipo() {
-    if (!nuevoTipo.nombre.trim()) return setTipoMsg("Ingresá el nombre.");
-    setGuardandoTipo(true);
-    const r = await fetch("/api/admin/tipos-comprobante", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nombre: nuevoTipo.nombre.trim().toUpperCase().replace(/\s+/g, "_"), movimiento: nuevoTipo.movimiento }),
-    });
-    const j = await r.json().catch(() => ({}));
-    setGuardandoTipo(false);
-    if (!r.ok) return setTipoMsg(j.error ?? "Error al crear el tipo");
-    setTipos((ts) => [...ts, j as TipoComp]);
-    setTipo(j.nombre);
-    setCreandoTipo(false);
-    setNuevoTipo({ nombre: "", movimiento: "debe" });
-    setTipoMsg("");
-  }
-
-  // ─── Proveedor ───────────────────────────────────────────────────────────────
-  const cuitProveedor = provs.find((p) => String(p.id_proveedor) === idProv)?.cuit ?? "";
-
-  async function crearProveedor() {
-    const cuit = nuevoProv.cuit.replace(/\D/g, "");
-    if (!nuevoProv.razon_social.trim() || cuit.length !== 11) return setMsg("Razón social y CUIT de 11 dígitos.");
-    setGuardandoProv(true);
-    const { data, error } = await sb.from("proveedores")
-      .insert({ razon_social: nuevoProv.razon_social.trim(), cuit, estado: "activo" })
-      .select("id_proveedor")
-      .single();
-    setGuardandoProv(false);
-    if (error) return setMsg(error.message);
-    setCreandoProv(false);
-    setNuevoProv({ razon_social: "", cuit: "" });
-    await cargarTodo();
-    setIdProv(String(data.id_proveedor));
-    setMsg("Proveedor creado.");
-  }
-
-  // ─── Detalle de productos ────────────────────────────────────────────────────
-  const prodsParaBuscar = useMemo(() => {
-    const base = soloEsteProv ? prodsAlias : prodsAll;
-    const q = qProd.trim().toLowerCase();
-    const lista = q ? base.filter((p) => p.nombre.toLowerCase().includes(q) || p.codigo_interno.toLowerCase().includes(q)) : base;
-    return lista.slice(0, 8);
-  }, [soloEsteProv, prodsAlias, prodsAll, qProd]);
-
-  async function elegirProducto(p: Prod) {
-    setProdElegido(p);
-    setBuscando(false);
-    setQProd("");
-    // Costo sugerido: el último costo registrado del producto
-    const { data } = await sb.from("precios").select("costo_unitario").eq("id_producto", p.id_producto).maybeSingle();
-    setCampos((c) => ({ ...c, costo: data?.costo_unitario != null ? String(data.costo_unitario) : c.costo }));
-  }
-
-  function agregarLinea() {
-    if (!prodElegido) return setMsg("Elegí un producto.");
-    const cantidad = num(campos.cantidad);
-    const costo = num(campos.costo);
-    if (!(cantidad > 0)) return setMsg("La cantidad tiene que ser mayor a cero.");
-    if (!(costo > 0)) return setMsg("Ingresá el costo unitario.");
-    setLineas((ls) => [
-      ...ls,
-      {
-        uid: ++uidSeq,
-        id_producto: prodElegido.id_producto,
-        nombre: prodElegido.nombre,
-        costo,
-        cantidad,
-        iva: num(campos.iva),
-        perc: num(campos.perc),
-        ret: num(campos.ret),
-        desc: num(campos.desc),
-      },
-    ]);
-    setProdElegido(null);
-    setCampos((c) => ({ ...c, costo: "", cantidad: "1" }));
-    setMsg("");
-  }
-
-  // ─── Totales ─────────────────────────────────────────────────────────────────
-  const baseLinea = (l: Linea) => l.cantidad * l.costo * (1 - l.desc / 100);
-  const subtotal = r2(lineas.reduce((s, l) => s + baseLinea(l), 0));
-  const totalIva = r2(lineas.reduce((s, l) => s + baseLinea(l) * l.iva / 100, 0));
-  const totalPerc = r2(lineas.reduce((s, l) => s + baseLinea(l) * l.perc / 100, 0));
-  const totalRet = r2(lineas.reduce((s, l) => s + baseLinea(l) * l.ret / 100, 0));
-  // Total = subtotal + IVA + percepciones − retenciones (la retención la retiene el comprador, no se suma).
-  const totalComprobante = r2(subtotal + totalIva + totalPerc - totalRet);
-
-  // ─── Registrar ───────────────────────────────────────────────────────────────
-  async function registrar() {
-    if (!idProv) return setMsg("Seleccioná un proveedor.");
-    if (!numero.trim()) return setMsg("Ingresá el número de comprobante.");
-    if (!lineas.length) return setMsg("Agregá al menos un producto.");
-
-    if (!window.confirm(`¿Registrar ${etiquetaTipo(tipo)} ${numero.trim()} por ${money(totalComprobante)}?`)) return;
-
-    setBusy(true);
-    setMsg("Guardando…");
-    const r = await fetch("/api/admin/comprobantes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id_proveedor: parseInt(idProv),
-        tipo_comprobante: tipo,
-        movimiento_tipo: movimiento,
-        numero_comprobante: numero.trim(),
-        fecha_comprobante: fecha,
-        subtotal,
-        total_iva: totalIva,
-        total_percepciones: totalPerc,
-        retenciones: totalRet,
-        total_comprobante: totalComprobante,
-        imputa_cta_cte: imputaCta,
-        imputa_stock: imputaStock,
-        items: lineas.map((l) => ({
-          id_producto: l.id_producto,
-          descripcion: l.nombre,
-          cantidad: l.cantidad,
-          precio_unitario: l.costo,
-          descuento_pct: l.desc,
-          actualizar_costo: imputaCosto,
-        })),
-      }),
-    });
-    const j = await r.json().catch(() => ({}));
-    setBusy(false);
-    if (!r.ok) return setMsg(j.error ?? "Error al guardar");
-
-    setNumero("");
-    setLineas([]);
-    setMsg("✓ Comprobante registrado correctamente.");
-    cargarComps();
-  }
 
   // ─── Grilla ──────────────────────────────────────────────────────────────────
   const condiciones = useMemo(
