@@ -6,7 +6,7 @@ const sinSuscripcion = () => () => {};
 const leerAsistenteVisto = () => { try { return !!localStorage.getItem(CLAVE_ASISTENTE); } catch { return true; } };
 const asistenteVistoServidor = () => true;
 import Link from "next/link";
-import { ShoppingCart, X, Trash2, Menu } from "lucide-react";
+import { ShoppingCart, X, Trash2, Menu, Plus } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import SelectorMascota, { esDe, Perrito, type Mascota } from "@/components/mascotas";
 import ResumenCliente, { type Item } from "@/components/crecimiento/ResumenCliente";
@@ -17,7 +17,7 @@ import Asistente, { type Respuesta } from "@/components/tienda/asistente";
 import { CARRITO_KEY, capturarRef, leerRef, registrarEvento } from "@/lib/crecimiento";
 import { SECCIONES_TIENDA, SECCION_FRACCIONADOS, seccionDe } from "@/lib/secciones-tienda";
 
-export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null };
+export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null; id_producto_padre?:number|null; cantidad_fraccion?:number|null };
 export type Medio = { id_medio:number; nombre:string };
 const money = (n:number) => n.toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
 const precioDe = (p:Prod) => Number(p.precio_oferta ?? p.precio_publico ?? 0);
@@ -31,7 +31,7 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
   const [falla, setFalla] = useState(false);
   const logo = !url || falla;
   return (
-    <div className="mb-3 grid aspect-square place-items-center overflow-hidden rounded-lg bg-bg">
+    <div className="mb-3 grid aspect-square place-items-center overflow-hidden rounded-xl bg-bg">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={logo ? "/logo.png" : url!} alt={logo ? "De Todo Un Poquito" : alt} loading="lazy"
         onError={() => { if (!logo) setFalla(true); }}
@@ -49,9 +49,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     const [precioMax, setPrecioMax] = useState<number | null>(null);
   const [cart, setCart] = useState<Record<number,string>>({});
   const [abierto, setAbierto] = useState(false);
-  const [medioElegido, setMedio] = useState(""); const [nota, setNota] = useState("");
-  // Por defecto, el primer medio de pago disponible (derivado en render, sin efecto).
-  const medio = medioElegido || (medios[0] ? String(medios[0].id_medio) : "");
+  // Medio de pago por defecto: el primero de la lista (la lista viene del servidor, no cambia en la visita).
+  const [medio, setMedio] = useState(() => (medios[0] ? String(medios[0].id_medio) : "")); const [nota, setNota] = useState("");
   const [msg, setMsg] = useState<{ok:boolean;t:string}|null>(null); const [env, setEnv] = useState(false);
   const [listo, setListo] = useState(false); // carrito leído del navegador: recién ahí se guarda
   const [pedidoHecho, setPedidoHecho] = useState(false);
@@ -68,6 +67,9 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   useEffect(() => {
     let inicial: Record<number,string> = {};
     try { const s = localStorage.getItem(KEY); if (s) inicial = JSON.parse(s); } catch {}
+    // Se lee solo en el navegador, después de montar: en el servidor no hay localStorage y el HTML no debe cambiar al hidratar.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    try { if (!localStorage.getItem(CLAVE_ASISTENTE)) setAsistente(true); } catch {}
     const u = new URL(window.location.href);
     capturarRef(u.searchParams.get("ref"));
     const p = productos.find((x) => x.id_producto === Number(u.searchParams.get("p")));
@@ -106,9 +108,22 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     return c;
   }, [productos]);
   const termino = q.trim().toLowerCase();
+  // Fraccionados: los que tienen padre visible se despliegan bajo el padre; el resto se lista suelto.
+  const catalogoIds = new Set(productos.map((p) => p.id_producto));
+  const hijosDe = new Map<number, Prod[]>();
+  for (const p of productos) {
+    if (p.es_fraccion && p.id_producto_padre != null && catalogoIds.has(p.id_producto_padre)) {
+      const lista = hijosDe.get(p.id_producto_padre) ?? [];
+      lista.push(p);
+      hijosDe.set(p.id_producto_padre, lista);
+    }
+  }
+  const enFraccionados = (p: Prod) => p.es_fraccion
+    ? !(p.id_producto_padre != null && catalogoIds.has(p.id_producto_padre))
+    : hijosDe.has(p.id_producto);
   const visibles = productos.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
-          (seccion === "" || (seccion === SECCION_FRACCIONADOS ? p.es_fraccion : seccionDe(p) === seccion)) &&
+          (seccion === "" || (seccion === SECCION_FRACCIONADOS ? enFraccionados(p) : seccionDe(p) === seccion)) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
@@ -215,31 +230,32 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const campo = "w-full rounded-lg border border-line bg-panel px-3 py-2.5 text-sm outline-none focus:border-accent";
   return (
     <>
-      <div className="mb-3">
-        <label className="relative block">
+      {/* Buscador y precio en una sola línea: el precio queda al lado del buscador; en el celular baja de renglón. */}
+      <div className="mb-4 flex flex-wrap items-center gap-2 sm:gap-3">
+        <label className="relative block min-w-0 basis-full sm:flex-1 sm:basis-auto">
           <span className="sr-only">Buscar productos</span>
-          <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+          <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
           <input
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Buscar por nombre, marca o categoría"
-            className="w-full rounded-full border border-line bg-panel py-2.5 pl-10 pr-4 text-sm outline-none focus:border-accent"
+            className="h-10 w-full rounded-full border border-line bg-panel pl-10 pr-4 text-sm outline-none transition-colors focus:border-accent"
           />
         </label>
-                  <div className="flex flex-wrap items-center gap-2 mt-3 text-sm">
-                    <span className="text-muted">Precio:</span>
-                    <input type="number" min="0" step="100" placeholder="Mín" aria-label="Precio mínimo"
-                      value={precioMin ?? ""} onChange={(e) => setPrecioMin(e.target.value ? Number(e.target.value) : null)}
-                      className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
-                    <span className="text-muted">-</span>
-                    <input type="number" min="0" step="100" placeholder="Máx" aria-label="Precio máximo"
-                      value={precioMax ?? ""} onChange={(e) => setPrecioMax(e.target.value ? Number(e.target.value) : null)}
-                      className="w-20 rounded-md border border-line bg-panel px-2 py-1.5 text-sm" />
-                    {(precioMin !== null || precioMax !== null) && (
-                      <button onClick={() => { setPrecioMin(null); setPrecioMax(null); }} className="text-xs text-accent hover:underline">Limpiar</button>
-                    )}
-                  </div>
+        <div className="flex shrink-0 items-center gap-1.5 text-sm">
+          <span className="pr-1 text-xs font-semibold uppercase tracking-wide text-muted">Precio:</span>
+          <input type="number" min="0" step="100" placeholder="Mín" aria-label="Precio mínimo"
+            value={precioMin ?? ""} onChange={(e) => setPrecioMin(e.target.value ? Number(e.target.value) : null)}
+            className="h-10 w-20 rounded-full border border-line bg-panel px-3 text-sm outline-none transition-colors focus:border-accent" />
+          <span className="text-muted">-</span>
+          <input type="number" min="0" step="100" placeholder="Máx" aria-label="Precio máximo"
+            value={precioMax ?? ""} onChange={(e) => setPrecioMax(e.target.value ? Number(e.target.value) : null)}
+            className="h-10 w-20 rounded-full border border-line bg-panel px-3 text-sm outline-none transition-colors focus:border-accent" />
+          {(precioMin !== null || precioMax !== null) && (
+            <button type="button" onClick={() => { setPrecioMin(null); setPrecioMax(null); }} className="px-1 text-xs font-medium text-accent hover:underline">Limpiar</button>
+          )}
+        </div>
       </div>
       {asistente && <Asistente onAplicar={aplicarAsistente} onSaltar={cerrarAsistente} />}
       {logueado && <ResumenCliente onAgregar={agregarVarios} premioPct={descuento?.motivo === "premio" ? descuento.pct : 0} />}
@@ -289,24 +305,41 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
         </div>
       ) : (
         // key: al cambiar un filtro (no al tipear en el buscador) la grilla se arma de nuevo y las tarjetas entran escalonadas; las de más abajo, al llegar con el scroll.
-        <div key={`${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4">
+        <div key={`${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
           {visibles.map((p, i) => (
-            <article key={p.id_producto} className={`flex flex-col rounded-xl border border-line bg-panel p-4 transition-shadow hover:shadow-md ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
+            <article key={p.id_producto} className={`group flex flex-col rounded-2xl border border-line bg-panel p-3 transition-shadow duration-200 hover:shadow-lg sm:p-4 ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
               style={i < 12 ? { animationDelay: `${i * 35}ms` } : undefined}>
               <Foto url={p.imagen_url} alt={p.nombre} />
-              <p className="text-xs text-muted">{p.categoria}{p.marca ? ` · ${p.marca}` : ""}</p>
-              <h2 className="mt-1 font-semibold leading-snug">{p.nombre}</h2>
-              {p.es_fraccion && <p className="mt-1 text-xs text-muted">Se vende fraccionado{p.tipo_fraccion ? ` (por ${p.tipo_fraccion})` : ""}</p>}
-              <div className="mt-3 flex items-baseline gap-2">
-                {p.precio_oferta != null
-                  ? <><span className="text-lg font-bold text-accent">{money(Number(p.precio_oferta))}</span><span className="text-sm text-muted line-through">{money(Number(p.precio_publico ?? 0))}</span></>
-                  : <span className="text-lg font-bold">{p.precio_publico != null ? money(Number(p.precio_publico)) : "Consultar"}</span>}
+              <div className="flex items-start justify-between gap-2">
+                <p className="min-w-0 truncate pt-0.5 text-[11px] font-medium uppercase tracking-wide text-muted">{p.categoria}{p.marca ? ` · ${p.marca}` : ""}</p>
+                {/* Formato de venta: badge chico, fuera del precio. */}
+                {p.es_fraccion && <span className="shrink-0 rounded-full bg-hover px-2 py-0.5 text-[11px] font-semibold text-muted">{p.tipo_fraccion ? `Por ${p.tipo_fraccion}` : "Fraccionado"}</span>}
               </div>
-              {p.es_fraccion && p.tipo_fraccion && p.precio_publico != null && <p className="mt-0.5 text-xs text-muted">{money(precioDe(p))} por {p.tipo_fraccion}</p>}
-              <button onClick={() => agregar(p)} disabled={p.precio_publico == null}
-                className={`mt-3 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg transition-transform hover:-translate-y-0.5 active:scale-95 disabled:opacity-40 ${recien === p.id_producto ? "dtup-pop" : ""}`}>
-                {recien === p.id_producto ? "✓ Agregado" : "Agregar"}
-              </button>
+              <h2 className="mt-1 line-clamp-2 text-sm font-semibold leading-snug sm:text-base">{p.nombre}</h2>
+              {/* mt-auto: el precio y el botón quedan alineados abajo aunque el nombre tenga una o dos líneas. */}
+              <div className="mt-auto pt-3">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  {p.precio_oferta != null
+                    ? <><span className="text-lg font-bold tabular-nums text-accent">{money(Number(p.precio_oferta))}</span><span className="text-xs tabular-nums text-muted line-through">{money(Number(p.precio_publico ?? 0))}</span></>
+                    : <span className="text-lg font-bold tabular-nums">{p.precio_publico != null ? money(Number(p.precio_publico)) : <span className="text-sm font-medium text-muted">Consultar</span>}</span>}
+                </div>
+                {p.es_fraccion && p.tipo_fraccion && p.precio_publico != null && <p className="mt-0.5 text-xs text-muted">{money(precioDe(p))} por {p.tipo_fraccion}</p>}
+                <button onClick={() => agregar(p)} disabled={p.precio_publico == null}
+                  className={`mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-full bg-accent py-2 text-sm font-semibold text-accent-fg transition-transform hover:-translate-y-0.5 active:scale-95 disabled:opacity-40 ${recien === p.id_producto ? "dtup-pop" : ""}`}>
+                  {recien === p.id_producto ? "✓ Agregado" : <><Plus size={16} strokeWidth={2.5} aria-hidden />Agregar</>}
+                </button>
+              </div>
+              {seccion === SECCION_FRACCIONADOS && hijosDe.get(p.id_producto) && (
+                <div className="mt-3 hidden space-y-2 rounded-lg border border-line bg-panel p-2 group-hover:block">
+                  <p className="text-xs font-semibold text-muted">Fraccionados</p>
+                  {hijosDe.get(p.id_producto)!.map((h) => (
+                    <div key={h.id_producto} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="min-w-0 truncate">{h.nombre}</span>
+                      <span className="shrink-0 text-muted">{h.precio_publico != null ? `${money(precioDe(h))} por ${h.tipo_fraccion ?? "unidad"}` : "Consultar"}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
               {p.precio_oferta != null && <BotonCompartirOferta id_producto={p.id_producto} nombre={p.nombre} precio={money(Number(p.precio_oferta))} className="mt-2 border-line hover:bg-hover" />}
             </article>
           ))}

@@ -43,7 +43,7 @@ interface ProductoBusqueda {
   codigo_interno: string | null;
 }
 
-const ESTADOS_COMP = ["PENDIENTE","CARGADO","REVISAR","APROBADO"];
+const ESTADOS_COMP = ["CARGADO","REVISAR","APROBADO"];
 const ESTADO_COLOR: Record<string, string> = {
   COINCIDENCIA: "text-green-600 dark:text-green-400",
   PENDIENTE: "text-amber-600",

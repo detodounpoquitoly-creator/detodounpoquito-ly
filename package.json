@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:e2e": "playwright test e2e/",
     "test": "node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-procesar.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-importar-lista.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-proveedores.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-listas-proveedores.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-semejanza.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-drive-errores.mts && node --no-warnings --import ./tests/resolver-next.mjs tests/prueba-rutas-admin.mts"
   },
   "dependencies": {

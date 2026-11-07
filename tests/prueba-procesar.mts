@@ -26,6 +26,7 @@ type Escenario = {
   comprobantesProveedor?: CompProveedor[]; // lo que ve auditarSecuencia (además del comprobante 999 recién cargado)
   conciliacionError?: string; // código de error al escribir comprobantes_compra.conciliacion (p. ej. PGRST204)
   tipoComprobante?: string;
+  productosExistentes?: number[]; // ids que devuelve la consulta a productos (por defecto 11 y 22)
 };
 function responderPara(e: Escenario): Responder {
   return (l) => {
@@ -47,6 +48,7 @@ function responderPara(e: Escenario): Responder {
     if (t === "comprobantes_compra" && op === "update") {
       return e.conciliacionError ? { data: null, error: { code: e.conciliacionError, message: "Could not find the 'conciliacion' column" } } : { data: null, error: null };
     }
+    if (t === "productos") return { data: (e.productosExistentes ?? [11, 22]).map((id) => ({ id_producto: id })), error: null };
     if (t === "alias_producto_proveedor") return { data: [{ descripcion_original: "Piedras sanitarias", id_producto: 22 }], error: null };
     if (t === "comprobantes_compra" && op === "insert") return { data: { id_comprobante: 999, imputa_cta_cte: true, imputa_stock: true }, error: null };
     if (t === "comprobantes_compra" && op === "select") return { data: { imputa_cta_cte: true, imputa_stock: true }, error: null };
@@ -104,6 +106,36 @@ await caso("duplicado con número sin ceros en la base", async () => {
   validarContraEsquema(log);
   assert.equal(r.estado, "duplicado"); assert.equal(r.id_comprobante, 55);
   assert.equal(escrituras(log).length, 0);
+});
+
+await caso("id_producto inexistente: inválido y sin escrituras", async () => {
+  const { sb, log } = clienteFalso(responderPara({ productosExistentes: [22] }));
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  validarContraEsquema(log);
+  assert.equal(r.estado, "invalido");
+  assert.equal(r.id_comprobante, null);
+  assert.match(r.pasos.find((p) => p.paso === "validar")!.detalle, /id_producto inexistente: 11/);
+  assert.equal(escrituras(log).length, 0);
+});
+
+await caso("ítem vinculado a mano registra alias para la próxima carga", async () => {
+  const { sb, log } = clienteFalso(responderPara({}));
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  validarContraEsquema(log);
+  assert.equal(r.estado, "aplicado", JSON.stringify(r.pasos));
+  const altas = log.filter((l) => l.nombre === "alias_producto_proveedor" && l.op === "upsert");
+  assert.equal(altas.length, 1, "solo el ítem MANUAL; el que coincide por alias no se vuelve a registrar");
+  assert.deepEqual(altas[0].datos, { id_proveedor: 7, descripcion_original: "Alimento perro 15kg", id_producto: 11, usuario_responsable: "Prueba" });
+  assert.deepEqual(altas[0].opciones, { onConflict: "id_proveedor,descripcion_original", ignoreDuplicates: true });
+});
+
+await caso("producto que ya tiene alias de otra descripción: no registra alias", async () => {
+  const { sb, log } = clienteFalso(responderPara({}));
+  const d = structuredClone(base); d.items[0].id_producto = 22; // 22 ya tiene alias de este proveedor ("Piedras sanitarias")
+  const r = await procesarComprobante(sb, d, { aprobar: true });
+  validarContraEsquema(log);
+  assert.equal(r.estado, "aplicado", JSON.stringify(r.pasos));
+  assert.equal(log.filter((l) => l.nombre === "alias_producto_proveedor" && l.op === "upsert").length, 0);
 });
 
 await caso("no cuadra: REVISAR con nota y sin cadena", async () => {
@@ -220,7 +252,8 @@ await caso("entrada inválida: no llama a Supabase", async () => {
 });
 
 await caso("control: el validador rechaza columnas y parámetros inexistentes", async () => {
-  assert.equal(columnas.size, 36, "se esperaban las 36 tablas del esquema");
+  // El cargador lee schema.sql y también las tablas que crean migraciones todavía no reflejadas en él.
+  assert.ok(columnas.has("productos") && columnas.has("listas_importadas"), "faltan tablas de schema.sql o de migraciones");
   assert.throws(() => validarContraEsquema([{ tipo: "from", nombre: "items_compra", op: "insert", datos: { importe: 1 }, filtros: [] }]));
   assert.throws(() => validarContraEsquema([{ tipo: "rpc", nombre: "ingresar_mercaderia", filtros: [], args: { p_producto: 1 } }]));
   assert.throws(() => validarContraEsquema([{ tipo: "rpc", nombre: "resolver_comprobante", filtros: [], args: { p_id: 1, p_accion: "APROBAR" } }]));

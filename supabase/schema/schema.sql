@@ -474,6 +474,7 @@ CREATE TABLE public.productos (
   cantidad_fraccion numeric,
   percepcion_pct numeric(5,2) DEFAULT 0 NOT NULL,
   retencion_pct numeric(5,2) DEFAULT 0 NOT NULL,
+  descuento_pct numeric(5,2) DEFAULT 0 NOT NULL,
   CONSTRAINT productos_codigo_interno_key UNIQUE (codigo_interno),
   CONSTRAINT productos_pkey PRIMARY KEY (id_producto),
   CONSTRAINT productos_id_producto_padre_fkey FOREIGN KEY (id_producto_padre) REFERENCES productos(id_producto)

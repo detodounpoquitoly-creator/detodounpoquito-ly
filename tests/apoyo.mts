@@ -12,10 +12,15 @@ export const columnas = new Map<string, Set<string>>();
 for (const m of sql.matchAll(/CREATE TABLE public\.(\w+) \(\n([\s\S]*?)\n\);/g)) {
   columnas.set(m[1], new Set(m[2].split("\n").map((l) => l.trim()).filter((l) => !l.startsWith("CONSTRAINT")).map((l) => l.split(" ")[0])));
 }
-// Columnas que agregan migraciones del repo todavía no reflejadas en schema.sql.
+// Tablas y columnas que agregan migraciones del repo todavía no reflejadas en schema.sql.
 export const pendientesMigracion = new Set<string>();
 for (const f of readdirSync(`${REPO}/supabase/migrations`).filter((x) => x.endsWith(".sql"))) {
-  const m = readFileSync(`${REPO}/supabase/migrations/${f}`, "utf8");
+  const m = readFileSync(`${REPO}/supabase/migrations/${f}`, "utf8").replace(/\r\n/g, "\n");
+  for (const t of m.matchAll(/create table if not exists public\.(\w+) \(\n([\s\S]*?)\n\);/gi)) {
+    if (columnas.has(t[1])) continue;
+    columnas.set(t[1], new Set(t[2].split("\n").map((l) => l.trim()).filter((l) => l && !/^(CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN)\b/i.test(l)).map((l) => l.split(" ")[0])));
+    pendientesMigracion.add(`tabla ${t[1]} (${f})`);
+  }
   for (const a of m.matchAll(/alter table public\.(\w+) add column if not exists (\w+)/gi)) {
     if (!columnas.get(a[1])?.has(a[2])) { columnas.get(a[1])?.add(a[2]); pendientesMigracion.add(`${a[1]}.${a[2]} (${f})`); }
   }
