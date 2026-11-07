@@ -254,7 +254,7 @@ export async function GET(request: NextRequest) {
 
     let q = supabase
       .from('comprobantes_compra')
-      .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,total_iva,total_percepciones,retenciones,imputa_cta_cte,imputa_stock,estado,proveedores(id_proveedor,razon_social,condicion_iva)')
+      .select('id_comprobante,id_proveedor,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,total_iva,total_percepciones,retenciones,imputa_cta_cte,imputa_stock,estado,proveedores(id_proveedor,razon_social,condicion_iva)')
       .order('fecha_comprobante', { ascending: false })
       .order('id_comprobante', { ascending: false })
       .limit(limit);
@@ -266,7 +266,22 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await q;
     if (error) throw error;
-    return NextResponse.json(data ?? []);
+
+    // Acciones por proveedor + tipo (regla_impacto_proveedor). Sin regla -> null: la UI muestra "Sin regla (a Revisión)".
+    const { data: reglas, error: errReglas } = await supabase
+      .from('regla_impacto_proveedor')
+      .select('id_proveedor,tipo_comprobante,accion_cta_cte,accion_stock');
+    if (errReglas) throw errReglas;
+    const reglaMap = new Map((reglas ?? []).map((r) => [`${r.id_proveedor}|${r.tipo_comprobante}`, r]));
+    const conAcciones = (data ?? []).map((c) => {
+      const regla = reglaMap.get(`${c.id_proveedor}|${c.tipo_comprobante}`);
+      return {
+        ...c,
+        accion_cta_cte: regla?.accion_cta_cte ?? null,
+        accion_stock: regla?.accion_stock ?? null,
+      };
+    });
+    return NextResponse.json(conAcciones);
   } catch (error) {
     console.error('Error listando comprobantes:', error);
     return NextResponse.json({ error: 'Error al listar comprobantes' }, { status: 500 });

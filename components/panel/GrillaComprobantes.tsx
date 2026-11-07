@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { TIPOS_COMPROBANTE, labelTipoComprobante, movimientoDeTipo, type Movimiento } from "@/lib/tipos-comprobante";
+import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
 
 // Grilla de comprobantes de la pestaña Comprobantes de Drive. Los datos llegan del servidor;
 // los filtros se aplican acá, sin botón. Cada cambio de Estado, Stock o Cuenta pide confirmación.
@@ -17,6 +17,9 @@ export type CompGrilla = {
   // Lápiz o birome en el papel. Todavía no hay dato de origen: mientras no llegue, la alerta no se muestra.
   anotaciones_manuscritas?: boolean;
   id_proveedor: number;
+  // Regla del proveedor + tipo (regla_impacto_proveedor). Null = sin regla: el comprobante va a Revisión.
+  accion_cta_cte?: string | null;
+  accion_stock?: string | null;
   proveedores: { razon_social: string } | null;
 };
 
@@ -68,11 +71,9 @@ const BTN = "rounded-md border border-line px-3 py-1.5 text-sm hover:bg-hover";
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS" });
 const fecha = (f: string) => new Date(f + "T12:00").toLocaleDateString("es-AR");
 
-// El sentido (Suma o Resta) lo fija el tipo de comprobante: la base guarda solo si imputa o no.
-const sentidoDe = (tipo: string): Sentido => {
-  const m: Movimiento = movimientoDeTipo(tipo);
-  return m === "haber" ? "Resta" : m === "debe" ? "Suma" : null;
-};
+// El sentido (Suma o Resta) lo fija la regla del proveedor + tipo (accion_*), no el tipo. Sin regla -> null.
+const sentidoAccion = (accion: string | null | undefined): Sentido =>
+  accion === "suma" ? "Suma" : accion === "resta" ? "Resta" : null;
 
 const valorAccion = (imputa: boolean, sentido: Sentido) => (imputa && sentido ? (sentido === "Resta" ? "resta" : "suma") : "off");
 
@@ -159,8 +160,8 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
 
   // Stock y Cuenta: Suma y Resta solo se pueden elegir si coinciden con el sentido del tipo.
   function renderAccion(c: CompGrilla, campo: "imputa_stock" | "imputa_cta_cte", imputa: boolean, etiqueta: string) {
-    const sentido = sentidoDe(c.tipo_comprobante);
-    const aviso = sentido ? `El sentido lo fija el tipo: ${sentido}` : "Este tipo no tiene sentido: solo Sin acción";
+    const sentido = sentidoAccion(campo === "imputa_stock" ? c.accion_stock : c.accion_cta_cte);
+    const aviso = sentido ? `Regla del proveedor: ${sentido}` : "Sin regla del proveedor para este tipo: va a Revisión";
     return (
       <select className={`${SELECT} w-32`} value={valorAccion(imputa, sentido)} aria-label={etiqueta} title={aviso}
         onChange={(e) => {

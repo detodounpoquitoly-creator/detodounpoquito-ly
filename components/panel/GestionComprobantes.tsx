@@ -21,6 +21,8 @@ type Comp = {
   estado: string;
   imputa_cta_cte: boolean;
   imputa_stock: boolean;
+  accion_cta_cte: string | null; // regla del proveedor + tipo (null = sin regla)
+  accion_stock: string | null;
   proveedores: { id_proveedor: number; razon_social: string; condicion_iva: string | null } | null;
 };
 
@@ -302,7 +304,9 @@ export default function GestionComprobantes() {
     return true;
   }), [comps, filtCondicion, filtDesde, filtHasta]);
 
-  const sentidoDe = (c: Comp) => (movimientoDe(c.tipo_comprobante) === "haber" ? "Resta" : "Suma");
+  // Sentido de Stock/Cuenta: lo fija la regla del proveedor + tipo (accion_*). Sin regla -> null (va a Revisión).
+  const sentidoAccion = (accion: string | null | undefined): "Suma" | "Resta" | null =>
+    accion === "suma" ? "Suma" : accion === "resta" ? "Resta" : null;
 
   // Cada cambio de la grilla pide confirmación antes de guardarse.
   async function cambiarComp(c: Comp, cambios: Partial<Record<"estado" | "imputa_stock" | "imputa_cta_cte", string | boolean>>, etiqueta: string) {
@@ -599,7 +603,8 @@ export default function GestionComprobantes() {
             </thead>
             <tbody>
               {compsGrilla.map((c) => {
-                const sentido = sentidoDe(c);
+                const sentidoStock = sentidoAccion(c.accion_stock);
+                const sentidoCta = sentidoAccion(c.accion_cta_cte);
                 return (
                   <tr key={`${c.id_comprobante}-${refresco}`} className="border-t border-line hover:bg-hover">
                     <td className="p-2 whitespace-nowrap">{new Date(c.fecha_comprobante + "T12:00").toLocaleDateString("es-AR")}</td>
@@ -614,17 +619,17 @@ export default function GestionComprobantes() {
                       </select>
                     </td>
                     <td className="p-2">
-                      <select className={I + " min-w-28"} value={c.imputa_stock ? "on" : "off"}
-                        onChange={(e) => cambiarComp(c, { imputa_stock: e.target.value === "on" }, `Stock: ${e.target.value === "on" ? sentido : "Sin acción"}`)}>
+                      <select className={I + " min-w-28"} value={c.imputa_stock ? "on" : "off"} title={sentidoStock ? undefined : "Sin regla del proveedor para este tipo: va a Revisión"}
+                        onChange={(e) => cambiarComp(c, { imputa_stock: e.target.value === "on" }, `Stock: ${e.target.value === "on" ? (sentidoStock ?? "Sin regla") : "Sin acción"}`)}>
                         <option value="off">Sin acción</option>
-                        <option value="on">{sentido}</option>
+                        <option value="on" disabled={!sentidoStock}>{sentidoStock ?? "Sin regla (a Revisión)"}</option>
                       </select>
                     </td>
                     <td className="p-2">
-                      <select className={I + " min-w-28"} value={c.imputa_cta_cte ? "on" : "off"}
-                        onChange={(e) => cambiarComp(c, { imputa_cta_cte: e.target.value === "on" }, `Cuenta: ${e.target.value === "on" ? sentido : "Sin acción"}`)}>
+                      <select className={I + " min-w-28"} value={c.imputa_cta_cte ? "on" : "off"} title={sentidoCta ? undefined : "Sin regla del proveedor para este tipo: va a Revisión"}
+                        onChange={(e) => cambiarComp(c, { imputa_cta_cte: e.target.value === "on" }, `Cuenta: ${e.target.value === "on" ? (sentidoCta ?? "Sin regla") : "Sin acción"}`)}>
                         <option value="off">Sin acción</option>
-                        <option value="on">{sentido}</option>
+                        <option value="on" disabled={!sentidoCta}>{sentidoCta ?? "Sin regla (a Revisión)"}</option>
                       </select>
                     </td>
                     <td className="p-2 text-right whitespace-nowrap">{money(Number(c.total_comprobante))}</td>
