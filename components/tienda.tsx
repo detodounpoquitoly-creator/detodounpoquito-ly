@@ -315,6 +315,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                     ? <><span className="text-lg font-bold tabular-nums text-accent">{money(Number(p.precio_oferta))}</span><span className="text-xs tabular-nums text-muted line-through">{money(Number(p.precio_publico ?? 0))}</span></>
                     : <span className="text-lg font-bold tabular-nums">{p.precio_publico != null ? money(Number(p.precio_publico)) : <span className="text-sm font-medium text-muted">Consultar</span>}</span>}
                 </div>
+                {p.es_fraccion && p.tipo_fraccion && p.precio_publico != null && <p className="mt-0.5 text-xs text-muted">{money(precioDe(p))} por {p.tipo_fraccion}</p>}
                 <button onClick={() => agregar(p)} disabled={p.precio_publico == null}
                   className={`mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-full bg-accent py-2 text-sm font-semibold text-accent-fg transition-transform hover:-translate-y-0.5 active:scale-95 disabled:opacity-40 ${recien === p.id_producto ? "dtup-pop" : ""}`}>
                   {recien === p.id_producto ? "✓ Agregado" : <><Plus size={16} strokeWidth={2.5} aria-hidden />Agregar</>}
