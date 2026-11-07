@@ -81,22 +81,23 @@ export function seccionDe(p: { nombre: string; categoria?: string | null }): str
 // Accesorios para mascotas: no alimento y con palabras de accesorio o de mascota.
 const ES_ACCESORIO_MASCOTA = /bebedero|comedero|transportadora|\bcama\b|collar|correa|colchoneta|moises|juguete|rascador|pipeta|comprimido|antipulg|antipara|shampoo|champ|\bcana/;
 
+// Palabras de otros animales, como palabra completa.
+const ES_OTROS_PALABRA = /\b(pajaros?|loros?|conejos?|hamsters?|guinea|ratones?|raton|tortugas?|peces|pez|roedores?|viruta|jaula|pecera)\b/;
+
 // Pertenencia múltiple al panel lateral (alimentos, accesorios, limpieza, jardín, pileta, marcas).
 export function seccionesDe(p: { nombre: string; marca?: string | null; categoria?: string | null }): string[] {
   const n = norm(p.nombre);
   const m = norm(p.marca ?? "");
   const out: string[] = [];
   const alimento = (p.categoria ?? "").toUpperCase().startsWith("ALIMENTO") || ES_ALIMENTO.test(n);
-  if (alimento) {
-    out.push("alimentos");
-    if (/cachorr/.test(n)) out.push("cachorros");
-    else if (/gatit/.test(n)) out.push("gatitos");
-    else if (ES_GATO.test(n)) out.push("gatos");
-    else if (ES_PERRO.test(n)) out.push("perros");
-    else if (ES_OTROS.test(n)) out.push("otros");
-  } else if (ES_ACCESORIO_MASCOTA.test(n) || ES_OTROS.test(n)) {
-    out.push("accesorios");
-  }
+  if (alimento) out.push("alimentos");
+  // Palabra completa en el nombre (sin tildes): gatito no entra en gato, y un producto puede estar en varias secciones.
+  if (/\bcachorros?\b/.test(n)) out.push("cachorros");
+  if (/\bgatitos?\b/.test(n)) out.push("gatitos");
+  if (/\bgatos?\b/.test(n)) out.push("gatos");
+  if (/\bperros?\b/.test(n)) out.push("perros");
+  if (ES_OTROS_PALABRA.test(n)) out.push("otros");
+  if (!alimento && (ES_ACCESORIO_MASCOTA.test(n) || ES_OTROS_PALABRA.test(n))) out.push("accesorios");
   if (ES_HOGAR.test(n)) out.push("hogar");
   if (ES_JARDIN.test(n)) out.push("jardin");
   if (ES_PILETA.test(n)) out.push("pileta");
