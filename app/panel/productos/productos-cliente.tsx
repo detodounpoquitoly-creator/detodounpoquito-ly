@@ -84,7 +84,9 @@ const selectCls = "rounded border border-line bg-panel px-2 py-1 text-sm";
 
 function CeldaEditable({ valor, onGuardar, tipo = "number" }: { valor: unknown; onGuardar: (v: string) => void; tipo?: "number" | "boolean" }) {
   const [v, setV] = useState(String(valor));
-  useEffect(() => setV(String(valor)), [valor]);
+  // Al cambiar el valor de origen, se reinicia el borrador (ajuste de estado durante el render, sin efecto).
+  const [valorPrevio, setValorPrevio] = useState(valor);
+  if (valor !== valorPrevio) { setValorPrevio(valor); setV(String(valor)); }
   return (
     <input type={tipo === "number" ? "number" : "text"} 
       className="w-full bg-transparent text-right outline-none focus:bg-hover px-1" 
