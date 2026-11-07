@@ -1,4 +1,4 @@
--- SIN APLICAR: requiere confirmación de Ly.
+-- APLICADA en dtup-petshop (verificado: columnas accion_cta_cte / accion_stock existen).
 -- Acción de cuenta corriente y de stock por proveedor + tipo, con los mismos valores del desplegable:
 --   suma | resta | sin_accion. El signo sale de esta acción, no del campo movimiento del tipo.
 -- Sin valor (NULL) = sin regla: el comprobante va a Revisión.

@@ -28,10 +28,20 @@ export default async function RevisionPage() {
   let res: any = await sb.from("comprobantes_compra").select(`${COMP}, nota_revision`).in("estado", ["CARGADO", "REVISAR"]).order("fecha_comprobante").order("numero_comprobante");
   if (res.error) res = await sb.from("comprobantes_compra").select(COMP).in("estado", ["CARGADO", "REVISAR"]).order("fecha_comprobante").order("numero_comprobante");
 
+  // Acción de cuenta y stock por proveedor + tipo (regla_impacto_proveedor). Sin fila completa = falta acción.
+  // Si no se pueden leer las acciones, no se afirma que falten: no se muestran formularios para no pisar acciones existentes.
+  const { data: reglasRaw, error: errReglas } = await sb.from("regla_impacto_proveedor").select("id_proveedor, tipo_comprobante, accion_cta_cte, accion_stock");
+  const accionesOk = !errReglas;
+  const reglas: any[] = reglasRaw ?? [];
+  const conAccion = new Set(
+    reglas.filter((r) => r.accion_cta_cte && r.accion_stock).map((r) => `${r.id_proveedor}|${r.tipo_comprobante}`)
+  );
+
   const cargados: CompCargado[] = (res.data ?? []).map((c: any) => {
     const prov = Array.isArray(c.proveedores) ? c.proveedores[0] : c.proveedores;
     const items: any[] = c.items_compra ?? [];
     return {
+      falta_accion: accionesOk && !conAccion.has(`${c.id_proveedor}|${c.tipo_comprobante}`),
       id_comprobante: c.id_comprobante,
       tipo_comprobante: c.tipo_comprobante,
       numero_comprobante: c.numero_comprobante,
@@ -48,7 +58,7 @@ export default async function RevisionPage() {
 
   return (
     <div className="space-y-8">
-      <ComprobantesCargados comprobantes={cargados} />
+      <ComprobantesCargados comprobantes={cargados} errorAcciones={accionesOk ? null : "No se pudieron leer las acciones guardadas. No se pueden cargar acciones hasta recargar la página."} />
       <RevisionCliente archivos={archivos ?? []} proveedores={proveedores ?? []} />
     </div>
   );

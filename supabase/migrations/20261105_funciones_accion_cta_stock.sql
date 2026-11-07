@@ -1,4 +1,4 @@
--- SIN APLICAR: requiere confirmación de Ly.
+-- APLICADA en dtup-petshop (verificado: fijar_accion_proveedor_tipo existe).
 -- Depende de 20261104_accion_cta_stock_por_proveedor_tipo.sql (columnas accion_cta_cte / accion_stock).
 -- Pasos 1 y 2 del handoff:
 --   1) clasificar_documento exige acciones no nulas por proveedor+tipo; si falta alguna -> REVISION.
