@@ -222,7 +222,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     <>
       {/* Buscador y precio en una sola línea: el precio queda al lado del buscador; en el celular baja de renglón. */}
       <div className="mb-4 flex flex-wrap items-center gap-2 sm:gap-3">
-        <label className="relative block min-w-0 flex-1">
+        <label className="relative block min-w-0 basis-full sm:flex-1 sm:basis-auto">
           <span className="sr-only">Buscar productos</span>
           <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
           <input
