@@ -24,14 +24,22 @@ export default function CostosComprobantes() {
   const sospechosa = (f: Fila) => { const p = pct(f); return p !== null && Math.abs(p) > 50; };
   const cambia = (f: Fila) => { const p = pct(f); return p === null || Math.abs(p) > 0.5; };
 
-  async function cargar() {
-    const { data, error } = await supabase.from('v_costos_comprobante').select('*').order('nombre');
+  // Consulta sin tocar estado; el resultado se aplica después (en el montaje, dentro de una promesa).
+  function pedirCostos() {
+    return supabase.from('v_costos_comprobante').select('*').order('nombre');
+  }
+  function aplicarCostos({ data, error }: Awaited<ReturnType<typeof pedirCostos>>) {
     if (error) { setMsg('Error: ' + error.message); return; }
     const lista = ((data || []) as Record<string, unknown>[]).map((x) => ({ ...x, costo_comprobante: Number(x.costo_comprobante), costo_actual: Number(x.costo_actual) })) as Fila[];
     setFilas(lista);
     setSel(new Set(lista.filter((f) => cambia(f) && !sospechosa(f)).map((f) => f.id_producto)));
   }
-  useEffect(() => { cargar(); }, []);
+  async function cargar() { aplicarCostos(await pedirCostos()); }
+  useEffect(() => {
+    let vigente = true;
+    pedirCostos().then((r) => { if (vigente) aplicarCostos(r); });
+    return () => { vigente = false; };
+  }, []);
 
   const visibles = filas.filter((f) => (!soloCambios || cambia(f)) && (!q.trim() || f.nombre.toLowerCase().includes(q.trim().toLowerCase())));
 
