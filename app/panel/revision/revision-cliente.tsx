@@ -24,6 +24,7 @@ const TIPO_BADGE: Record<string, string> = {
   remito: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
   no_valido: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200",
   pago: "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200",
+  recibo: "bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200",
 };
 const btn = "rounded-md border border-line px-3 py-1.5 text-sm hover:bg-hover disabled:opacity-50";
 const input = "w-full rounded-md border border-line bg-panel px-2 py-1.5 text-sm outline-none focus:border-accent";
