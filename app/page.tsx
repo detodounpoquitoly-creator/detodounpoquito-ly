@@ -25,6 +25,13 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   };
 }
 
+// Fisher-Yates: en cada carga del servidor el carrusel muestra 4 ofertas al azar.
+function mezclar<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
 export default async function Home() {
   const { sb, user, rol } = await usuarioActual();
   const [p, m, c] = await Promise.all([
@@ -47,6 +54,7 @@ export default async function Home() {
     precio_publico: prodPorId.get(o.id_producto as number)?.precio_publico ?? null,
     imagen_url: prodPorId.get(o.id_producto as number)?.imagen_url ?? null,
   }));
+  const bannersAzar = mezclar(banners).slice(0, 4);
   const staff = rol === "vendedor" || rol === "administrador";
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
@@ -68,7 +76,7 @@ export default async function Home() {
             : <Link href="/login" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-fg sm:px-4">Ingresar</Link>}
         </div>
       </header>
-      {banners.length > 0 && (
+      {bannersAzar.length > 0 && (
         <section className="mb-8" aria-label="Ofertas destacadas">
           <div className="mb-3 flex items-center gap-2">
             <span className="relative flex size-2.5" aria-hidden>
@@ -78,7 +86,7 @@ export default async function Home() {
             <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-accent">Ofertas para tu peludo 🐾</h2>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            {banners.map((b) => <BannerOferta key={b.id_producto} b={b} />)}
+            {bannersAzar.map((b) => <BannerOferta key={b.id_producto} b={b} />)}
           </div>
         </section>
       )}
