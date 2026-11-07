@@ -81,6 +81,7 @@ export async function POST(request: NextRequest) {
         imputa_cta_cte: !!imputa_cta_cte,
         imputa_stock: !!imputa_stock,
         estado: 'PENDIENTE',
+        usuario_responsable: user.email ?? user.id, // columna NOT NULL en la base
       })
       .select('id_comprobante')
       .single();
@@ -112,21 +113,35 @@ export async function POST(request: NextRequest) {
       const { error: itemsErr } = await supabase.from('items_compra').insert(itemsInsert);
       if (itemsErr) throw itemsErr;
 
-      // 3. Stock (si imputa_stock) — UPDATE directo por producto
+      // 3. Stock (si imputa_stock): actualiza productos y deja movimiento origen='COMPRA' con referencia = id del comprobante
+      //    (misma traza que registrar_compra en schema.sql), para que corregir_impacto_comprobante pueda revertirlo.
       if (imputa_stock) {
         for (const it of items) {
           if (!it.id_producto) continue;
-          const { data: prod } = await supabase
+          const { data: prod, error: errProd } = await supabase
             .from('productos')
             .select('stock_actual')
             .eq('id_producto', it.id_producto)
             .single();
-          if (prod != null) {
-            await supabase
-              .from('productos')
-              .update({ stock_actual: Number(prod.stock_actual) + Number(it.cantidad) })
-              .eq('id_producto', it.id_producto);
-          }
+          if (errProd) throw errProd;
+
+          const stockResultante = Number(prod.stock_actual) + Number(it.cantidad);
+          const { error: errStock } = await supabase
+            .from('productos')
+            .update({ stock_actual: stockResultante })
+            .eq('id_producto', it.id_producto);
+          if (errStock) throw errStock;
+
+          const { error: errMovStock } = await supabase.from('movimientos_stock').insert({
+            id_producto: it.id_producto,
+            tipo_movimiento: 'ENTRADA',
+            cantidad: Number(it.cantidad),
+            stock_resultante: stockResultante,
+            origen: 'COMPRA',
+            referencia_id: String(id_comprobante),
+            usuario_responsable: user.email ?? user.id,
+          });
+          if (errMovStock) throw errMovStock;
         }
       }
 
@@ -177,42 +192,44 @@ export async function POST(request: NextRequest) {
 
       const label = labelTipoComprobante(tipo_comprobante);
 
-      const { error: movErr } = await supabase.from('movimientos_cuenta_proveedor').insert({
-        id_proveedor,
-        tipo: tipoMov,
-        importe: total_comprobante,
-        referencia_id: numero_comprobante,
-        concepto: `${label} ${numero_comprobante}`,
-        fecha_operacion: fecha_comprobante,
-        id_comprobante_ref: id_comprobante,
-      });
-      if (movErr) {
-        // Si la columna id_comprobante_ref no existe, insertar sin ella
-        await supabase.from('movimientos_cuenta_proveedor').insert({
-          id_proveedor,
-          tipo: tipoMov,
-          importe: total_comprobante,
-          referencia_id: numero_comprobante,
-          concepto: `${label} ${numero_comprobante}`,
-          fecha_operacion: fecha_comprobante,
-        });
-      }
-
-      // Actualizar saldo en cuentas_proveedor
-      const { data: ctaActual } = await supabase
+      // Saldo nuevo (se guarda también como saldo_resultante del movimiento, que la base exige NOT NULL)
+      const { data: ctaActual, error: errCtaLeer } = await supabase
         .from('cuentas_proveedor')
         .select('saldo_deuda')
         .eq('id_proveedor', id_proveedor)
-        .single();
+        .maybeSingle();
+      if (errCtaLeer) throw errCtaLeer;
 
       const saldoActual = Number(ctaActual?.saldo_deuda ?? 0);
       const nuevoSaldo = esDebe
         ? Math.round((saldoActual + total_comprobante) * 100) / 100
         : Math.round((saldoActual - total_comprobante) * 100) / 100;
 
-      await supabase
+      // Movimiento de CC: sin id_comprobante_ref (la columna no existe en la base); referencia = número del comprobante
+      const { error: movErr } = await supabase.from('movimientos_cuenta_proveedor').insert({
+        id_proveedor,
+        tipo: tipoMov,
+        importe: total_comprobante,
+        saldo_resultante: nuevoSaldo,
+        referencia_id: numero_comprobante,
+        concepto: `${label} ${numero_comprobante}`,
+        usuario_responsable: user.email ?? user.id,
+        fecha_operacion: fecha_comprobante,
+        es_credito: false,
+      });
+      if (movErr) throw movErr;
+
+      const { error: ctaErr } = await supabase
         .from('cuentas_proveedor')
         .upsert({ id_proveedor, saldo_deuda: nuevoSaldo }, { onConflict: 'id_proveedor' });
+      if (ctaErr) throw ctaErr;
+
+      // Traza de aplicación: sin esto corregir_impacto_comprobante no puede revertir la CC después
+      const { error: marcaErr } = await supabase
+        .from('comprobantes_compra')
+        .update({ cta_cte_aplicada_at: new Date().toISOString(), signo_cta_cte: esDebe ? 1 : -1 })
+        .eq('id_comprobante', id_comprobante);
+      if (marcaErr) throw marcaErr;
     }
 
     return NextResponse.json({ ok: true, id_comprobante, costos_actualizados }, { status: 201 });
