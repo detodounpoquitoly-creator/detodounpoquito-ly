@@ -47,16 +47,16 @@ export default async function Ticket({ params, searchParams }: { params: Promise
   const venta = v.data as unknown as Venta;
 
   // Enrich items with product names and details from the productos table
-  const rawItems = (it.data ?? []) as any[];
+  const rawItems = (it.data ?? []) as (Record<string, unknown> & { id_producto: number })[];
   const enrichedItems: Item[] = await Promise.all(rawItems.map(async (ri) => {
     const { data: p } = await sb.from("productos").select("nombre,es_fraccion,tipo_fraccion").eq("id_producto", ri.id_producto).single();
     return {
       nombre: p?.nombre ?? "Producto desconocido",
       es_fraccion: p?.es_fraccion ?? false,
       tipo_fraccion: p?.tipo_fraccion ?? null,
-      cantidad: ri.cantidad,
-      precio_unitario: ri.precio_unitario,
-      importe_total: ri.importe_total,
+      cantidad: Number(ri.cantidad),
+      precio_unitario: Number(ri.precio_unitario),
+      importe_total: Number(ri.importe_total),
     };
   }));
 

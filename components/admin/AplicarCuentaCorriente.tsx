@@ -25,7 +25,7 @@ export default function AplicarCuentaCorriente() {
     ]);
     setCuentas((c.data || []) as Cuenta[]);
     const m: Record<number, string> = {};
-    (p.data || []).forEach((x: any) => { m[x.id_proveedor] = x.razon_social; });
+    (p.data || []).forEach((x: { id_proveedor: number; razon_social: string }) => { m[x.id_proveedor] = x.razon_social; });
     setNombres(m);
   }
   useEffect(() => { cargarSaldos(); }, []);

@@ -27,7 +27,7 @@ export default function CostosComprobantes() {
   async function cargar() {
     const { data, error } = await supabase.from('v_costos_comprobante').select('*').order('nombre');
     if (error) { setMsg('Error: ' + error.message); return; }
-    const lista = ((data || []) as any[]).map((x) => ({ ...x, costo_comprobante: Number(x.costo_comprobante), costo_actual: Number(x.costo_actual) })) as Fila[];
+    const lista = ((data || []) as Record<string, unknown>[]).map((x) => ({ ...x, costo_comprobante: Number(x.costo_comprobante), costo_actual: Number(x.costo_actual) })) as Fila[];
     setFilas(lista);
     setSel(new Set(lista.filter((f) => cambia(f) && !sospechosa(f)).map((f) => f.id_producto)));
   }
