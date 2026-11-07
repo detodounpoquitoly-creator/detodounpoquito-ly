@@ -430,6 +430,11 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
         ? await sb.from("precios").update(precio).eq("id_producto", id)
         : await sb.from("precios").insert(precio);
       if (r2.error) return setMsg(r2.error.message);
+      // Mismo registro que la celda de costo: queda en el historial cuando el costo cambia desde el formulario.
+      const costoAntes = items.find((x) => x.id_producto === id)?.costo_unitario ?? f.costo_unitario;
+      if (f.costo_unitario !== costoAntes) await sb.from("historial_costos").insert({
+        id_producto: id, costo_anterior: costoAntes, costo_nuevo: f.costo_unitario, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
+      });
     } else if (can("productos.precios")) {
       // Edita precios sin ver costos: pasa por una función que no expone la tabla de costos.
       const r2 = await sb.rpc("fijar_precios", { p_id_producto: id, p_publico: f.precio_publico, p_reventa: f.precio_reventa });
