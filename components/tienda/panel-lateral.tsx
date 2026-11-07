@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { X, Sparkles } from "lucide-react";
-import { SECCIONES_PANEL, SECCION_FRACCIONADOS } from "@/lib/secciones-tienda";
+import { SECCIONES_PANEL } from "@/lib/secciones-tienda";
 
 // Conteos por sección: "" = todos los productos; cada key de sección; SECCION_FRACCIONADOS.
 export type Conteos = Record<string, number>;
@@ -51,7 +51,6 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
             ))}
           </div>
         ))}
-        <Item activo={seccion === SECCION_FRACCIONADOS} onClick={() => elegir(SECCION_FRACCIONADOS)} icono="⚖️" nombre="Fraccionados" n={conteos[SECCION_FRACCIONADOS] ?? 0} />
       </div>
     </>
   );
