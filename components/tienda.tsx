@@ -12,7 +12,7 @@ import Asistente, { type Respuesta } from "@/components/tienda/asistente";
 import { CARRITO_KEY, capturarRef, leerRef, registrarEvento } from "@/lib/crecimiento";
 import { SECCIONES_TIENDA, SECCION_FRACCIONADOS, seccionDe } from "@/lib/secciones-tienda";
 
-export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null };
+export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null; id_producto_padre?:number|null; cantidad_fraccion?:number|null };
 export type Medio = { id_medio:number; nombre:string };
 const money = (n:number) => n.toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
 const precioDe = (p:Prod) => Number(p.precio_oferta ?? p.precio_publico ?? 0);
@@ -98,9 +98,22 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     return c;
   }, [productos]);
   const termino = q.trim().toLowerCase();
+  // Fraccionados: los que tienen padre visible se despliegan bajo el padre; el resto se lista suelto.
+  const catalogoIds = new Set(productos.map((p) => p.id_producto));
+  const hijosDe = new Map<number, Prod[]>();
+  for (const p of productos) {
+    if (p.es_fraccion && p.id_producto_padre != null && catalogoIds.has(p.id_producto_padre)) {
+      const lista = hijosDe.get(p.id_producto_padre) ?? [];
+      lista.push(p);
+      hijosDe.set(p.id_producto_padre, lista);
+    }
+  }
+  const enFraccionados = (p: Prod) => p.es_fraccion
+    ? !(p.id_producto_padre != null && catalogoIds.has(p.id_producto_padre))
+    : hijosDe.has(p.id_producto);
   const visibles = productos.filter((p) =>
           (cat === "Todas" || p.categoria === cat) &&
-          (seccion === "" || (seccion === SECCION_FRACCIONADOS ? p.es_fraccion : seccionDe(p) === seccion)) &&
+          (seccion === "" || (seccion === SECCION_FRACCIONADOS ? enFraccionados(p) : seccionDe(p) === seccion)) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
@@ -283,7 +296,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
         // key: al cambiar un filtro (no al tipear en el buscador) la grilla se arma de nuevo y las tarjetas entran escalonadas; las de más abajo, al llegar con el scroll.
         <div key={`${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4">
           {visibles.map((p, i) => (
-            <article key={p.id_producto} className={`flex flex-col rounded-xl border border-line bg-panel p-4 transition-shadow hover:shadow-md ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
+            <article key={p.id_producto} className={`group flex flex-col rounded-xl border border-line bg-panel p-4 transition-shadow hover:shadow-md ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
               style={i < 12 ? { animationDelay: `${i * 35}ms` } : undefined}>
               <Foto url={p.imagen_url} alt={p.nombre} />
               <p className="text-xs text-muted">{p.categoria}{p.marca ? ` · ${p.marca}` : ""}</p>
@@ -299,6 +312,17 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                 className={`mt-3 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg transition-transform hover:-translate-y-0.5 active:scale-95 disabled:opacity-40 ${recien === p.id_producto ? "dtup-pop" : ""}`}>
                 {recien === p.id_producto ? "✓ Agregado" : "Agregar"}
               </button>
+              {seccion === SECCION_FRACCIONADOS && hijosDe.get(p.id_producto) && (
+                <div className="mt-3 hidden space-y-2 rounded-lg border border-line bg-panel p-2 group-hover:block">
+                  <p className="text-xs font-semibold text-muted">Fraccionados</p>
+                  {hijosDe.get(p.id_producto)!.map((h) => (
+                    <div key={h.id_producto} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="min-w-0 truncate">{h.nombre}</span>
+                      <span className="shrink-0 text-muted">{h.precio_publico != null ? `${money(precioDe(h))} por ${h.tipo_fraccion ?? "unidad"}` : "Consultar"}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
               {p.precio_oferta != null && <BotonCompartirOferta id_producto={p.id_producto} nombre={p.nombre} precio={money(Number(p.precio_oferta))} className="mt-2 border-line hover:bg-hover" />}
             </article>
           ))}
