@@ -77,6 +77,17 @@ export async function POST(request: NextRequest) {
       await (sb as unknown as SupabaseClient).from('comprobantes_compra').update({ retenciones }).eq('id_comprobante', res.id_comprobante);
     }
 
+    // cargado / en_revision: el comprobante existe pero NO se aplicó. Los formularios solo miran el código HTTP
+    // (if (!r.ok)), así que se responde 422 con el motivo para que no muestren "guardado" como si estuviera aplicado.
+    if (res.estado === 'cargado' || res.estado === 'en_revision') {
+      const motivo = res.pasos.filter((p) => !p.ok).map((p) => p.detalle).join('; ');
+      const queda = res.estado === 'en_revision' ? 'queda en revisión' : 'queda cargado para revisión';
+      return NextResponse.json(
+        { ok: false, error: `Comprobante ${res.id_comprobante} guardado, pero no aplicado (${queda}): ${motivo}`, id_comprobante: res.id_comprobante, estado: res.estado, pasos: res.pasos },
+        { status: 422 }
+      );
+    }
+
     return NextResponse.json(
       { ok: true, id_comprobante: res.id_comprobante, estado: res.estado, pasos: res.pasos },
       { status: 201 }
