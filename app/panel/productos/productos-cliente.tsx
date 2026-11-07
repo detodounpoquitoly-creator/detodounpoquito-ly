@@ -51,7 +51,7 @@ const vacio: Form = {
 
 export type Filtro = "todos" | "alza" | "revisar" | "lista" | "bajo" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
 const POR_PAGINA = 50;
-type Baja = { fuente: string; documento: string | null; proveedor: string | null; fecha: string; costo: number; variacion_pct: number };
+type Baja = { fuente: string; documento: string | null; proveedor: string | null; fecha: string; costo: number; variacion_pct: number; descuento_pct?: number | null };
 type Vinculo = { id_producto: number | null; id_proveedor: number | null };
 type DecisionBaja = "APLICADA" | "OFERTA" | "MANTENER" | "ERROR";
 const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
@@ -572,6 +572,17 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     }
   }
 
+  // Foto desde la grilla: mismo campo que el formulario (productos.imagen_url), sin tocar costos.
+  async function guardarImagenGrilla(p: Form, raw: string) {
+    if (!can("productos.imagen")) return;
+    const url = raw.trim();
+    if (url === (p.imagen_url ?? "")) return;
+    if (url && !/^https?:\/\//i.test(url)) return setMsg(`${p.nombre}: la foto tiene que ser una URL http(s).`);
+    const r = await sb.from("productos").update({ imagen_url: url || null, ...sello() }).eq("id_producto", p.id_producto!);
+    if (r.error) return setMsg(`Error con la foto de ${p.nombre}: ${r.error.message}`);
+    setItems((xs) => xs.map((x) => (x.id_producto === p.id_producto ? { ...x, imagen_url: url } : x)));
+  }
+
   // Cant. = cantidad_fraccion del producto padre. Solo toca productos (no el bulto de las presentaciones hijas).
   async function actualizarCantidadFraccion(p: Form, raw: string) {
     if (!can("productos.datos")) return;
@@ -826,6 +837,12 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     </td>
                     <td className="p-2 text-center">
                       <CeldaEditable valor={p.descuento_pct} onGuardar={(v) => actualizarCostoRapido(p, "descuento_pct", Number(v))} />
+                      {/* Aviso de costo pendiente: muestra el descuento que trae la lista o comprobante, aún no aplicado. */}
+                      {(() => {
+                        const av = bajas.get(p.id_producto!) ?? alzas.get(p.id_producto!);
+                        const d = Number(av?.descuento_pct ?? 0);
+                        return d > 0 ? <span className="block text-xs text-accent" title="Descuento del aviso de costo (pendiente de aplicar)">aviso {d}%</span> : null;
+                      })()}
                     </td>
                     <td className="p-2 text-center w-20">
                       <CeldaEditable valor={p.percepcion_pct} onGuardar={(v) => actualizarCostoRapido(p, "percepcion_pct", Number(v))} />
@@ -875,9 +892,22 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   )}
                 </td>
                 <td className="p-2">
-                  {imagenEfectiva(p) ? (
-                    <img src={imagenEfectiva(p)} alt="" className="size-8 rounded border border-line object-contain" />
-                  ) : <span className="text-xs text-muted">No</span>}
+                  <div className="flex items-center gap-1">
+                    {imagenEfectiva(p) ? (
+                      <img src={imagenEfectiva(p)} alt="" className="size-8 shrink-0 rounded border border-line object-contain" />
+                    ) : <span className="shrink-0 text-xs text-muted">No</span>}
+                    <input
+                      key={`img-${p.id_producto}-${p.imagen_url}`}
+                      type="url" disabled={!can("productos.imagen")}
+                      defaultValue={p.imagen_url ?? ""}
+                      aria-label={`URL de imagen de ${p.nombre}`}
+                      title="URL de la foto. Vacío = sin foto."
+                      placeholder="URL"
+                      className="w-24 rounded border border-line bg-panel px-1 py-0.5 text-xs disabled:opacity-60"
+                      onBlur={(e) => guardarImagenGrilla(p, e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                    />
+                  </div>
                 </td>
                 <td className="p-2 text-right">
                   <div className="flex justify-end gap-1">

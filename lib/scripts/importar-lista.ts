@@ -395,7 +395,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     // Bajas: solo se guarda el precio de lista (con alias) para que aparezcan en v_costos_bajaron.
     if (f.estado === "baja" && conAlias.has(f.id_producto!)) {
       const h = await sb.from("historial_costos_producto").upsert({
-        id_producto: f.id_producto!, id_proveedor: e.id_proveedor, precio_unitario: f.costo_nuevo!, fecha_documento: e.fecha_lista,
+        id_producto: f.id_producto!, id_proveedor: e.id_proveedor, precio_unitario: f.costo_nuevo!, descuento_pct: f.descuento_pct, fecha_documento: e.fecha_lista,
         tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
       }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true });
       if (h.error) { f.estado = "error"; f.detalle = "historial_costos_producto: " + h.error.message; fallas++; }
@@ -434,7 +434,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
         : Promise.resolve({ error: null }),
       conAlias.has(id)
         ? sb.from("historial_costos_producto").upsert({
-            id_producto: id, id_proveedor: e.id_proveedor, precio_unitario: costo, fecha_documento: e.fecha_lista,
+            id_producto: id, id_proveedor: e.id_proveedor, precio_unitario: costo, descuento_pct: f.descuento_pct, fecha_documento: e.fecha_lista,
             tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
           }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true })
         : Promise.resolve({ error: null }),

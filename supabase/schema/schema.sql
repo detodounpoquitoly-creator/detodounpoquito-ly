@@ -217,6 +217,7 @@ CREATE TABLE public.historial_costos_producto (
   tipo_fuente character varying(20) NOT NULL,
   numero_documento character varying(50),
   cantidad_unitaria integer,
+  descuento_pct numeric(5,2) DEFAULT 0 NOT NULL,
   fecha_registro timestamp with time zone DEFAULT now(),
   CONSTRAINT historial_costos_producto_id_producto_id_proveedor_precio_u_key UNIQUE (id_producto, id_proveedor, precio_unitario, fecha_documento),
   CONSTRAINT historial_costos_producto_pkey PRIMARY KEY (id_historial),
