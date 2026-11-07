@@ -7,7 +7,6 @@ export default function ComprobantesAdmin({ initialData }: { initialData: any[] 
 
   const totalComprobantes = comprobantes.length;
   const totalItems = comprobantes.reduce((sum, c) => sum + (c.items_compra?.length || 0), 0);
-  const totalCargado = comprobantes.reduce((sum, c) => sum + (Number(c.total_comprobante) || 0), 0);
   const sinVincular = comprobantes.reduce((sum, c) => 
     sum + (c.items_compra?.filter((i: any) => !i.id_producto).length || 0), 0
   );
@@ -24,10 +23,6 @@ export default function ComprobantesAdmin({ initialData }: { initialData: any[] 
         <div className="bg-slate-700 p-4 rounded">
           <div className="text-sm text-gray-400">Total items</div>
           <div className="text-2xl font-bold">{totalItems}</div>
-        </div>
-        <div className="bg-slate-700 p-4 rounded">
-          <div className="text-sm text-gray-400">Total $ cargado</div>
-          <div className="text-2xl font-bold">${totalCargado.toLocaleString()}</div>
         </div>
         <div className="bg-slate-700 p-4 rounded">
           <div className="text-sm text-gray-400">Sin vincular</div>

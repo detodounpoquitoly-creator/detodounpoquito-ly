@@ -45,6 +45,10 @@ export type OpcionesProceso = {
   // con la sesión del usuario siempre da vacío y el control de ingresos repetidos no vería nada. Las rutas pasan
   // supabaseAdmin() después de verificar que quien llama es administrador. Solo se usa para esa lectura.
   lectorIngresos?: SupabaseClient;
+  // Si es false no se aplican costos al aprobar (tilde "Actualizar costos" del formulario). Por defecto sí.
+  actualizarCostos?: boolean;
+  // Productos cuyo costo no se actualiza aunque el comprobante se apruebe (línea marcada como "Descartar").
+  productosSinCosto?: number[];
 };
 
 // aviso: no se completó pero no es un error (p. ej. desajuste de cuenta corriente conciliado); el flujo sigue.
@@ -112,7 +116,7 @@ function validarEntrada(d: ComprobanteLimpio): string[] {
   for (const k of ["subtotal", "total_comprobante"] as const) if (!finito(d[k])) e.push(`${k} no es un número`);
   for (const k of ["total_iva", "total_percepciones"] as const) if (d[k] !== undefined && !finito(d[k])) e.push(`${k} no es un número`);
   if ((d.usuario_responsable ?? "").length > 150) e.push("usuario_responsable de más de 150 caracteres");
-  if (!Array.isArray(d.items) || d.items.length === 0) e.push("el comprobante no tiene ítems");
+  // Sin ítems es válido (comprobante sin detalle): no imputa stock ni costos y el control de suma no aplica.
   (d.items ?? []).forEach((it, i) => {
     const p = `ítem ${i + 1}`;
     if (!it.descripcion_original?.trim() || it.descripcion_original.length > 250) e.push(`${p}: descripción vacía o de más de 250 caracteres`);
@@ -271,7 +275,7 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   // resolver_comprobante tiene dos sobrecargas; pasar p_cta_cte/p_stock elige la de 5 parámetros (si no, PostgREST
   // no puede decidir). Se envían los valores que calculó trg_imputa_cta_cte, así no se modifican.
   const imputa = { p_cta_cte: ins.data.imputa_cta_cte, p_stock: ins.data.imputa_stock };
-  const insItems = await sb.from("items_compra").insert(items.map(({ it, desc, id_producto, estado }) => ({
+  const insItems = items.length === 0 ? { error: null } : await sb.from("items_compra").insert(items.map(({ it, desc, id_producto, estado }) => ({
     id_comprobante: idComp, id_producto, codigo_proveedor: it.codigo_proveedor ?? null, descripcion_original: desc,
     cantidad: it.cantidad, precio_unitario: it.precio_unitario, descuento_pct: it.descuento_pct ?? 0,
     importe_total: it.importe_total, factor_unidad: it.factor_unidad ?? 1, estado_coincidencia: estado,
@@ -291,7 +295,7 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   const sinProducto = items.filter((i) => !i.id_producto).length;
   const problemas = [
     Math.abs(sumaTot - d.total_comprobante) > tol && `subtotal+IVA+percepciones=${sumaTot.toFixed(2)} vs total=${d.total_comprobante}`,
-    Math.abs(sumaItems - d.subtotal) > tol && `ítems=${sumaItems.toFixed(2)} vs subtotal=${d.subtotal}`,
+    d.items.length > 0 && Math.abs(sumaItems - d.subtotal) > tol && `ítems=${sumaItems.toFixed(2)} vs subtotal=${d.subtotal}`,
     sinProducto > 0 && `${sinProducto} ítems sin producto vinculado`,
   ].filter(Boolean) as string[];
   if (problemas.length) {
@@ -365,8 +369,10 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
 
   // 10. Costos: v_costos_comprobante excluye NOTA_%; toma el último comprobante APROBADO de cada producto.
   if (tipo.startsWith("NOTA_")) paso("aplicar_costos_comprobantes", true, "Las notas no actualizan costos.");
+  else if (op.actualizarCostos === false) paso("aplicar_costos_comprobantes", true, "Costos no actualizados (tilde desactivada).");
   else {
-    const ids = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => !!x))];
+    const descartados = new Set(op.productosSinCosto ?? []);
+    const ids = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => !!x && !descartados.has(x)))];
     const r = await sb.rpc("aplicar_costos_comprobantes", { p_productos: ids });
     paso("aplicar_costos_comprobantes", !r.error, r.error?.message ?? `${r.data} costos actualizados de ${ids.length} productos.`);
   }
