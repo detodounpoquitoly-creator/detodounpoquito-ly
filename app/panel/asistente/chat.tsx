@@ -11,24 +11,32 @@ export default function VoiceAssistant() {
   const [escuchando, setEscuchando] = useState(false);
   const [error, setError] = useState("");
 
-  const recognitionRef = useRef<any>(null);
+  type VozReco = {
+    lang: string; continuous: boolean; interimResults: boolean;
+    onresult: ((event: { results: { transcript: string }[][] }) => void) | null;
+    onend: (() => void) | null;
+    onerror: ((event: { error: string }) => void) | null;
+    start: () => void; stop: () => void;
+  };
+  const recognitionRef = useRef<VozReco | null>(null);
 
   useEffect(() => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const ventana = window as unknown as { SpeechRecognition?: new () => VozReco; webkitSpeechRecognition?: new () => VozReco };
+    const SpeechRecognition = ventana.SpeechRecognition || ventana.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognitionRef.current = new SpeechRecognition();
       recognitionRef.current.lang = "es-AR";
       recognitionRef.current.continuous = false;
       recognitionRef.current.interimResults = false;
 
-      recognitionRef.current.onresult = (event: any) => {
+      recognitionRef.current.onresult = (event) => {
         const transcript = event.results[0][0].transcript;
         setTxt(transcript);
         procesarComando(transcript);
       };
 
       recognitionRef.current.onend = () => setEscuchando(false);
-      recognitionRef.current.onerror = (event: any) => {
+      recognitionRef.current.onerror = (event) => {
         console.error("Speech recognition error", event.error);
         setError(`Error de voz: ${event.error}`);
         setEscuchando(false);
@@ -165,9 +173,9 @@ export default function VoiceAssistant() {
       });
 
       setMsgs([...nuevos, { rol: "model", texto: resultadoTexto }]);
-    } catch (e: any) {
-      setError(e.message);
-      setMsgs([...nuevos, { rol: "model", texto: `❌ Error: ${e.message}` }]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setMsgs([...nuevos, { rol: "model", texto: `❌ Error: ${e instanceof Error ? e.message : String(e)}` }]);
     } finally {
       setCargando(false);
     }
@@ -233,7 +241,7 @@ export default function VoiceAssistant() {
         </button>
       </div>
       <div className="text-[10px] text-muted italic">
-        Comandos: "Vendí [cant] [prod]", "Ingresaron [cant] [prod]", "Actualizar costo de [prod] a [precio]"
+        Comandos: &quot;Vendí [cant] [prod]&quot;, &quot;Ingresaron [cant] [prod]&quot;, &quot;Actualizar costo de [prod] a [precio]&quot;
       </div>
     </div>
   );

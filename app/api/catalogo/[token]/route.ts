@@ -29,10 +29,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   if (c.device_id && c.device_id !== device) return json({ error: "Este catálogo es personal y ya se abrió en otro dispositivo. Pedí uno nuevo por WhatsApp.", otro: true }, 403);
   if (!c.device_id) await sb.from("catalogos_envio").update({ device_id: device, abierto_en: new Date().toISOString() }).eq("id", token).is("device_id", null);
 
-  const prods = await todo<any>((a, b) => sb.from("catalogo_web").select("*").order("categoria").order("nombre").order("id_producto").range(a, b));
+  type FilaCatalogo = {
+    id_producto: number; nombre: string; marca: string | null; categoria: string | null; imagen_url: string | null;
+    es_fraccion: boolean | null; tipo_fraccion: string | null; disponible: boolean | null; precio_publico: number | string | null; precio_oferta: number | string | null;
+  };
+  const prods = await todo<FilaCatalogo>((a, b) => sb.from("catalogo_web").select("*").order("categoria").order("nombre").order("id_producto").range(a, b));
   let precio = new Map<number, number>();
   if (c.lista === "reventa") {
-    const pr = await todo<any>((a, b) => sb.from("precios").select("id_producto,precio_reventa").gt("precio_reventa", 0).order("id_producto").range(a, b));
+    const pr = await todo<{ id_producto: number; precio_reventa: number | string }>((a, b) => sb.from("precios").select("id_producto,precio_reventa").gt("precio_reventa", 0).order("id_producto").range(a, b));
     precio = new Map(pr.map((x) => [x.id_producto, Number(x.precio_reventa)]));
   }
   const productos = prods.flatMap((p) => {

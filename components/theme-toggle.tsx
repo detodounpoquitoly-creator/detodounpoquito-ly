@@ -1,11 +1,12 @@
 "use client";
 import { useTheme } from "next-themes";
 import { Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+const suscribir = () => () => {};
 export default function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
-  const [ok, setOk] = useState(false);
-  useEffect(() => setOk(true), []);
+  // Montado en cliente: true solo después de hidratar, sin setState en efecto.
+  const ok = useSyncExternalStore(suscribir, () => true, () => false);
   if (!ok) return <span className="size-9" />;
   const dark = resolvedTheme === "dark";
   return (

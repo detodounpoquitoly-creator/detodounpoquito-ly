@@ -292,6 +292,23 @@ CREATE TABLE public.items_venta (
 );
 ALTER TABLE public.items_venta ENABLE ROW LEVEL SECURITY;
 
+-- tabla: listas_importadas
+CREATE TABLE public.listas_importadas (
+  id_lista_importada bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  id_proveedor integer NOT NULL,
+  nombre_lista text NOT NULL,
+  fecha_lista date NOT NULL,
+  usuario_responsable text NOT NULL,
+  filas_totales integer DEFAULT 0 NOT NULL,
+  resumen jsonb DEFAULT '{}'::jsonb NOT NULL,
+  estado_final text NOT NULL,
+  fecha_registro timestamp without time zone DEFAULT now() NOT NULL,
+  CONSTRAINT listas_importadas_pkey PRIMARY KEY (id_lista_importada),
+  CONSTRAINT listas_importadas_estado_check CHECK ((estado_final = ANY (ARRAY['aplicado'::text, 'aplicado_con_errores'::text])))
+);
+CREATE INDEX listas_importadas_proveedor_idx ON public.listas_importadas USING btree (id_proveedor, fecha_lista DESC);
+ALTER TABLE public.listas_importadas ENABLE ROW LEVEL SECURITY;
+
 -- tabla: margenes_categoria
 CREATE TABLE public.margenes_categoria (
   id_margen integer DEFAULT nextval('margenes_categoria_id_margen_seq'::regclass) NOT NULL,

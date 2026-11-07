@@ -1,5 +1,10 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+
+// Primera visita al asistente: se lee de localStorage sin efecto. En servidor se asume visto (no se abre).
+const sinSuscripcion = () => () => {};
+const leerAsistenteVisto = () => { try { return !!localStorage.getItem(CLAVE_ASISTENTE); } catch { return true; } };
+const asistenteVistoServidor = () => true;
 import Link from "next/link";
 import { ShoppingCart, X, Trash2, Menu, Plus } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -50,7 +55,10 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const [listo, setListo] = useState(false); // carrito leído del navegador: recién ahí se guarda
   const [pedidoHecho, setPedidoHecho] = useState(false);
   const [descuento, setDescuento] = useState<{ pct:number; motivo:string } | null>(null);
-  const [asistente, setAsistente] = useState(false); // se abre solo en la primera visita
+  // Se abre solo en la primera visita; setAsistente solo fuerza abrir/cerrar tras una acción del usuario.
+  const [asistenteForzado, setAsistente] = useState<boolean | null>(null);
+  const asistenteVisto = useSyncExternalStore(sinSuscripcion, leerAsistenteVisto, asistenteVistoServidor);
+  const asistente = asistenteForzado ?? !asistenteVisto;
   const [menuMovil, setMenuMovil] = useState(false);
   const [recien, setRecien] = useState<number | null>(null); // producto recién agregado: su botón muestra "✓ Agregado" un momento
 
@@ -65,11 +73,11 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     const u = new URL(window.location.href);
     capturarRef(u.searchParams.get("ref"));
     const p = productos.find((x) => x.id_producto === Number(u.searchParams.get("p")));
-    if (p) setQ(p.nombre);
+    setQ((actual) => (p ? p.nombre : actual));
     const rep = productos.find((x) => x.id_producto === Number(u.searchParams.get("repetir")));
     if (rep) { registrarEvento("click_reposicion", rep.id_producto); inicial = { ...inicial, [rep.id_producto]: inicial[rep.id_producto] ?? "1" }; }
+    setAbierto((actual) => actual || Boolean(rep || u.searchParams.get("carrito")));
     if (rep || u.searchParams.get("carrito")) {
-      setAbierto(true);
       u.searchParams.delete("repetir"); u.searchParams.delete("carrito");
       window.history.replaceState(null, "", u.pathname + u.search);
     }

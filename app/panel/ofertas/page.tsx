@@ -20,19 +20,27 @@ export default function OfertasPage() {
   const [msg, setMsg] = useState("");
   const [esBanner, setEsBanner] = useState(false);
 
-  async function cargar() {
-    const [p, o] = await Promise.all([
+  // Consulta sin tocar estado; el resultado se aplica después (en el montaje, dentro de una promesa).
+  function pedir() {
+    return Promise.all([
       // Más de 1000 activos: traerTodo pide en tandas (una sola consulta corta en 1000).
       traerTodo<Prod>((a, b) => sb.from("panel_productos").select("id_producto,nombre,precio_publico").eq("estado", "ACTIVO").order("nombre").order("id_producto").range(a, b)),
       sb.from("ofertas").select("*").order("id_oferta", { ascending: false }),
     ]);
+  }
+  function aplicar([p, o]: Awaited<ReturnType<typeof pedir>>) {
     if (p.error || o.error) return setMsg((p.error || o.error)!.message);
     setProds((p.data ?? []) as Prod[]); setOfs((o.data ?? []) as Of[]);
     // /panel/ofertas?producto=ID (desde Productos → Costo bajó → Hacer oferta): deja el producto elegido.
     const id = new URLSearchParams(window.location.search).get("producto");
     if (id) setIdp((actual) => actual || id);
   }
-  useEffect(() => { cargar(); }, []);
+  async function cargar() { aplicar(await pedir()); }
+  useEffect(() => {
+    let vigente = true;
+    pedir().then((r) => { if (vigente) aplicar(r); });
+    return () => { vigente = false; };
+  }, []);
 
   const nombre = (id: number) => prods.find((p) => p.id_producto === id)?.nombre ?? `#${id}`;
   const normal = (id: number) => prods.find((p) => p.id_producto === id)?.precio_publico ?? null;

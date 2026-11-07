@@ -43,7 +43,10 @@ ESTRUCTURA JSON (EXACTAMENTE):
   "confianza": 0.0
 }`;
 
-async function extraerConClaude(base64Data: string, mimeType: string): Promise<any> {
+type ItemExtraido = { codigo?: string | null; descripcion?: string | null; cantidad?: unknown; precio_unitario?: unknown; descuento_pct?: unknown; importe?: unknown };
+type ComprobanteExtraido = { subtotal?: unknown; items?: ItemExtraido[] | null; [campo: string]: unknown };
+
+async function extraerConClaude(base64Data: string, mimeType: string): Promise<ComprobanteExtraido> {
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -119,7 +122,7 @@ Deno.serve(async (req) => {
   const { data: prev } = await db.from("archivos_procesados").select("estado").eq("id_archivo_drive", fileId).maybeSingle();
   if (prev && prev.estado !== "pendiente") return json({ estado: "ya_registrado", detalle: prev.estado });
 
-  let x: any;
+  let x: ComprobanteExtraido;
   try {
     x = await extraerConClaude(base64, mimeType || "image/jpeg");
   } catch (e) {
@@ -199,16 +202,16 @@ Deno.serve(async (req) => {
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
   // Matcheo por EAN: prioridad 1 (el EAN es único). Después alias de proveedor.
   const { data: eans } = await db.from("productos").select("id_producto, codigo_ean").not("codigo_ean", "is", null);
-  const porEan = new Map((eans ?? []).map((p: any) => [String(p.codigo_ean).trim(), p.id_producto as number]));
-  const items = (x.items ?? []).filter((i: any) => i?.descripcion).map((i: any) => {
+  const porEan = new Map((eans ?? []).map((p: { codigo_ean: string; id_producto: number }) => [String(p.codigo_ean).trim(), p.id_producto]));
+  const items = (x.items ?? []).filter((i) => i?.descripcion).map((i) => {
     const idEan = i.codigo ? porEan.get(String(i.codigo).trim()) : undefined;
-    const a = alias?.find((al) => norm(al.descripcion_original) === norm(i.descripcion));
+    const a = alias?.find((al) => norm(al.descripcion_original) === norm(String(i.descripcion)));
     const idProd = idEan ?? a?.id_producto ?? null;
     return {
       id_comprobante: comp.id_comprobante,
       id_producto: idProd,
       codigo_proveedor: i.codigo || null,
-      descripcion_original: i.descripcion,
+      descripcion_original: String(i.descripcion),
       cantidad: num(i.cantidad) ?? 0,
       precio_unitario: num(i.precio_unitario) ?? 0,
       descuento_pct: num(i.descuento_pct),
@@ -226,7 +229,7 @@ Deno.serve(async (req) => {
     }
   }
 
-  const suma = items.reduce((t: number, i: any) => t + (i.importe_total || 0), 0);
+  const suma = items.reduce((t: number, i) => t + (i.importe_total || 0), 0);
   const sub = num(x.subtotal) ?? 0;
   const cuadra = sub > 0 && Math.abs(suma - sub) / sub <= 0.03;
   if (!cuadra) {
@@ -234,7 +237,7 @@ Deno.serve(async (req) => {
   }
 
   // "procesado" = pasó los filtros y está listo para aprobar. Sin cuadre o con ítems sin producto, queda en revisión.
-  const listo = cuadra && items.every((i: any) => i.id_producto);
+  const listo = cuadra && items.every((i) => i.id_producto);
   await registrarArchivo({ ...base, estado: listo ? "procesado" : "revision", id_proveedor: idProv, id_comprobante: comp.id_comprobante, confianza });
   return json({
     estado: "procesado",
@@ -242,7 +245,7 @@ Deno.serve(async (req) => {
     id_proveedor: idProv,
     items: items.length,
     cuadra,
-    sin_coincidencia: items.filter((i: any) => !i.id_producto).length,
+    sin_coincidencia: items.filter((i) => !i.id_producto).length,
     modelo: "openrouter-haiku-4-5",
   });
 });
