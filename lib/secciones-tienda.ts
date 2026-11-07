@@ -15,6 +15,9 @@ export const SECCIONES_TIENDA: SeccionTienda[] = [
   { key: "hogar", nombre: "Hogar", icono: "🏠" },
 ];
 
+// Sección propia de la tienda: productos que se venden fraccionados (es_fraccion). No sale de las reglas de abajo.
+export const SECCION_FRACCIONADOS = "fraccionados";
+
 // Panel lateral de la tienda (en este orden). Una misma publicación puede estar en más de una sección.
 export const SECCIONES_PANEL: SeccionPanel[] = [
   {
@@ -25,6 +28,7 @@ export const SECCIONES_PANEL: SeccionPanel[] = [
       { key: "gatos", nombre: "Gatos", icono: "🐱" },
       { key: "gatitos", nombre: "Gatitos", icono: "🐈" },
       { key: "otros", nombre: "Otros animales", icono: "🐰" },
+      { key: SECCION_FRACCIONADOS, nombre: "Fraccionados", icono: "⚖️" },
     ],
   },
   { key: "accesorios", nombre: "Accesorios para mascotas", icono: "🎀" },
@@ -44,9 +48,6 @@ export function nombreSeccion(key: string): string | undefined {
   }
   return SECCIONES_TIENDA.find((s) => s.key === key)?.nombre;
 }
-
-// Sección propia de la tienda: productos que se venden fraccionados (es_fraccion). No sale de las reglas de abajo.
-export const SECCION_FRACCIONADOS = "fraccionados";
 
 const norm = (t: string) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
