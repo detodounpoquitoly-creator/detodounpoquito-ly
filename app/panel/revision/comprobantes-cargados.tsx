@@ -42,6 +42,7 @@ function Fila({
   const [accStock, setAccStock] = useState<Accion | "">("");
   const [guardandoAccion, setGuardandoAccion] = useState(false);
   const [errorAccion, setErrorAccion] = useState("");
+  const [motivoAccion, setMotivoAccion] = useState("");
   const [nota, setNota] = useState(c.nota_revision ?? "");
   const [guardada, setGuardada] = useState(c.nota_revision ?? "");
   const [estadoNota, setEstadoNota] = useState<"" | "guardando" | "ok" | "error">("");
@@ -63,6 +64,7 @@ function Fila({
         tipo_comprobante: c.tipo_comprobante,
         accion_cta_cte: accCta,
         accion_stock: accStock,
+        motivo: motivoAccion.trim() || null,
       }),
     });
     const j = await r.json().catch(() => ({}));
@@ -137,6 +139,13 @@ function Fila({
                 {OPCIONES_ACCION.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </label>
+            <input
+              className={selAccion}
+              maxLength={200}
+              placeholder="Motivo (opcional)"
+              value={motivoAccion}
+              onChange={(e) => setMotivoAccion(e.target.value)}
+            />
             <button className={btn} disabled={guardandoAccion || !accCta || !accStock} onClick={guardarAccion}>
               {guardandoAccion ? "Guardando…" : "Guardar acción"}
             </button>

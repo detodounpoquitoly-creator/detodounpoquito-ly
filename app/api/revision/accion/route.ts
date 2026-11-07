@@ -23,7 +23,10 @@ export async function POST(req: NextRequest) {
       tipo_comprobante?: string;
       accion_cta_cte?: unknown;
       accion_stock?: unknown;
+      motivo?: unknown;
     };
+    const motivo = typeof b.motivo === "string" ? b.motivo.trim() : "";
+    if (motivo.length > 200) return NextResponse.json({ error: "El motivo no puede superar 200 caracteres" }, { status: 400 });
     // Validaciones tempranas: mensajes más claros que las excepciones SQL.
     const idProv = Number(b.id_proveedor);
     if (!Number.isInteger(idProv) || idProv <= 0) return NextResponse.json({ error: "Proveedor inválido" }, { status: 400 });
@@ -38,7 +41,7 @@ export async function POST(req: NextRequest) {
       p_accion_cta: b.accion_cta_cte,
       p_accion_stock: b.accion_stock,
       p_usuario: user.email ?? user.id,
-      p_motivo: null,
+      p_motivo: motivo || null,
     });
     if (error) {
       // PGRST202: la función no existe (migración pendiente). Reintentar no ayuda: 503.
