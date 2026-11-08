@@ -391,6 +391,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
   const nombre = e.nombre_lista.trim();
   const ahora = new Date().toISOString();
   let fallas = 0;
+  const eanAsignados = new Set<string>();
   for (const f of filas) {
     // Bajas: solo se guarda el precio de lista (con alias) para que aparezcan en v_costos_bajaron.
     if (f.estado === "baja" && conAlias.has(f.id_producto!)) {
@@ -421,8 +422,12 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
       : await sb.from("precios").insert({ id_producto: id, ...valores });
     if (w.error) { f.estado = "error"; f.detalle = "precios: " + w.error.message; fallas++; continue; }
 
+    // EAN: si el producto no tiene código de barras y la lista trae uno de 12–14 dígitos libre, se completa.
+    // Nunca se pisa un EAN distinto ya cargado ni se asigna un EAN que ya tiene otro producto.
+    const eanNuevo = f.codigo && /^\d{12,14}$/.test(f.codigo) && !prodPorId.get(id)!.codigo_ean && !porEan.has(f.codigo) && !eanAsignados.has(f.codigo) ? f.codigo : null;
+    if (eanNuevo) { eanAsignados.add(eanNuevo); porEan.set(eanNuevo, id); }
     const pasos = await Promise.all([
-      sb.from("productos").update({ precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario }).eq("id_producto", id),
+      sb.from("productos").update({ precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario, ...(eanNuevo ? { codigo_ean: eanNuevo } : {}) }).eq("id_producto", id),
       sb.from("historial_costos").insert({ id_producto: id, costo_anterior: f.costo_anterior ?? 0, costo_nuevo: costo, origen_cambio: `LISTA ${nombre}`.slice(0, 50), usuario_responsable: usuario }),
       f.tipo_cambio
         ? sb.from("historial_precios").insert({
