@@ -16,7 +16,6 @@ type Linea = { uid: number; id_producto: string; nombre_producto: string; cantid
 type Comp = { id_comprobante: number; id_proveedor: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number; estado: string; imputa_cta_cte: boolean; imputa_stock: boolean; accion_cta_cte: string | null; accion_stock: string | null; proveedores: { id_proveedor: number; razon_social: string } | null };
 type CostoAviso = { nombre: string; precio_anterior: number | null; precio_nuevo: number };
 
-type Comp = { id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number; estado: string; imputa_cta_cte: boolean; imputa_stock: boolean; proveedores: { id_proveedor: number; razon_social: string } | null };
 
 
 const sb = supabaseBrowser();

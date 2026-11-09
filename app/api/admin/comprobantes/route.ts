@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
+import { labelTipoComprobante, movimientoDeTipo } from '@/lib/tipos-comprobante';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,

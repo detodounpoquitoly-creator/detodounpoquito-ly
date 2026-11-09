@@ -57,8 +57,6 @@ export default async function RevisionPage() {
     const items: any[] = c.items_compra ?? [];
     const clave = `${c.id_proveedor}|${c.tipo_comprobante}`;
 
-    const items = c.items_compra ?? [];
-
     return {
       falta_accion: accionesOk && !conAccion.has(clave),
       regla_parcial_falta: accionesOk ? (parciales.get(clave) ?? null) : null,
