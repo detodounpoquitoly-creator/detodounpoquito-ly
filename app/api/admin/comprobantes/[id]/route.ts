@@ -87,29 +87,20 @@ export async function PUT(
     const campos = ['fecha_comprobante','tipo_comprobante','numero_comprobante','subtotal','total_iva','total_percepciones','total_comprobante','estado','nota_revision'] as const;
     for (const c of campos) if (body[c] !== undefined) upd[c] = body[c];
 
-    // Correcciones de cuenta corriente y stock: pasan por corregir_impacto_comprobante (revierte, aplica, actualiza memoria e historial).
     const corrige = body.imputa_cta_cte !== undefined || body.imputa_stock !== undefined;
-    if (corrige) {
-      const { data: actual, error: errActual } = await supabase
-        .from('comprobantes_compra')
-        .select('imputa_cta_cte,imputa_stock')
-        .eq('id_comprobante', idComp)
-        .single();
-      if (errActual) throw errActual;
-      if (!actual) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
-      const { error: errCorr } = await supabase.rpc('corregir_impacto_comprobante', {
-        p_id: idComp,
-        p_cta: body.imputa_cta_cte ?? actual.imputa_cta_cte,
-        p_stock: body.imputa_stock ?? actual.imputa_stock,
-        p_usuario: user.email ?? user.id,
-        p_motivo: typeof body.motivo === 'string' ? body.motivo : null,
-      });
-      if (errCorr) throw errCorr;
-    }
-
     if (Object.keys(upd).length === 0 && !corrige) return NextResponse.json({ error: 'Nada para guardar' }, { status: 400 });
 
+    // Flags actuales: 404 si el comprobante no existe (antes de cualquier validación o escritura).
+    const { data: actual, error: errActual } = await supabase
+      .from('comprobantes_compra')
+      .select('imputa_cta_cte,imputa_stock')
+      .eq('id_comprobante', idComp)
+      .maybeSingle();
+    if (errActual) throw errActual;
+    if (!actual) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
+
     // Aprobar con este endpoint aplica el mismo control que /api/revision/aprobar: no se aprueba con ítems sin vincular.
+    // Se valida ANTES de la RPC para no dejar cuenta corriente/stock aplicados si la aprobación se rechaza.
     if (upd.estado === 'APROBADO') {
       const { data: sinVincular, error: errCheck } = await supabase
         .from('items_compra')
@@ -124,23 +115,47 @@ export async function PUT(
       }
     }
 
-    const base = supabase
+    // Corrección de impacto + campos en UNA transacción (actualizar_comprobante): si algo falla, no queda nada aplicado.
+    const { data: corr, error: errRpc } = await supabase.rpc('actualizar_comprobante', {
+      p_id: idComp,
+      p_upd: upd,
+      p_corrige: corrige,
+      p_cta: body.imputa_cta_cte ?? actual.imputa_cta_cte,
+      p_stock: body.imputa_stock ?? actual.imputa_stock,
+      p_usuario: user.email ?? user.id,
+      p_motivo: typeof body.motivo === 'string' ? body.motivo : null,
+    });
+    if (errRpc) {
+      // 23505: número duplicado para el proveedor. P0001: error de negocio levantado por la base (mensaje para el admin).
+      if (errRpc.code === '23505') {
+        return NextResponse.json({ error: 'Ya existe un comprobante con ese número para este proveedor' }, { status: 409 });
+      }
+      if (errRpc.code === 'P0001') {
+        const status = /inexistente/i.test(errRpc.message) ? 404 : 422;
+        return NextResponse.json({ error: errRpc.message }, { status });
+      }
+      throw errRpc;
+    }
+
+    const { data, error } = await supabase
       .from('comprobantes_compra')
-      .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte')
+      .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte,imputa_stock')
       .eq('id_comprobante', idComp)
       .single();
-    const { data, error } = Object.keys(upd).length === 0
-      ? await base
-      : await supabase
-          .from('comprobantes_compra')
-          .update(upd)
-          .eq('id_comprobante', idComp)
-          .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte')
-          .single();
-
     if (error) throw error;
     if (!data) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
-    return NextResponse.json(data);
+
+    // Conteos de la corrección (solo si se corrigió impacto): para que la UI pueda avisar qué se aplicó o revirtió.
+    const c = (corr ?? {}) as Record<string, number>;
+    const conteos = corrige
+      ? {
+          aplicaciones_cta: c.aplicaciones_cta ?? 0,
+          reversas_cta: c.reversas_cta ?? 0,
+          aplicaciones_stock: c.aplicaciones_stock ?? 0,
+          reversas_stock: c.reversas_stock ?? 0,
+        }
+      : {};
+    return NextResponse.json({ ...data, ...conteos });
   } catch (error) {
     console.error('Error actualizando comprobante:', error);
     return NextResponse.json({ error: 'Error al actualizar comprobante' }, { status: 500 });

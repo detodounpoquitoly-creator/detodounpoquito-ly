@@ -9,7 +9,14 @@ import { TIPOS_COMPROBANTE, labelTipoComprobante, movimientoDeTipo } from "@/lib
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type TipoComp = { id: number; nombre: string; movimiento: "debe" | "haber" | "neutral"; es_custom: boolean };
 type Prov = { id_proveedor: number; razon_social: string; cuit: string | null };
-type Comp = { id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number; estado: string; imputa_cta_cte: boolean; imputa_stock: boolean; proveedores: { id_proveedor: number; razon_social: string } | null };
+
+type Prod = { id_producto: number; nombre: string; codigo_interno: string; stock_actual: number; es_fraccion: boolean };
+type ProdAlias = { id_producto: number; nombre: string; codigo_interno: string; stock_actual: number };
+type Linea = { uid: number; id_producto: string; nombre_producto: string; cantidad: string; precio: string; desc: string; costo_actual: number | null; actualizar_costo: boolean };
+type Comp = { id_comprobante: number; id_proveedor: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number; estado: string; imputa_cta_cte: boolean; imputa_stock: boolean; accion_cta_cte: string | null; accion_stock: string | null; proveedores: { id_proveedor: number; razon_social: string } | null };
+type CostoAviso = { nombre: string; precio_anterior: number | null; precio_nuevo: number };
+
+
 
 const sb = supabaseBrowser();
 const I = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
@@ -29,18 +36,26 @@ export default function ComprobantesPage() {
 
   // ─── Carga inicial ───────────────────────────────────────────────────────────
   const cargar = useCallback(async () => {
-    const [tRes, pRes, cRes] = await Promise.all([
+    const [tRes, pRes, cRes, rRes] = await Promise.all([
       fetch("/api/admin/tipos-comprobante").then((r) => r.json()),
       sb.from("proveedores").select("id_proveedor,razon_social,cuit").ilike("estado", "activo").order("razon_social"),
       sb.from("comprobantes_compra")
-        .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte,imputa_stock,proveedores(id_proveedor,razon_social)")
+        .select("id_comprobante,id_proveedor,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,estado,imputa_cta_cte,imputa_stock,proveedores(id_proveedor,razon_social)")
         .order("fecha_comprobante", { ascending: false })
         .order("id_comprobante", { ascending: false })
         .limit(2000),
+      sb.from("regla_impacto_proveedor").select("id_proveedor,tipo_comprobante,accion_cta_cte,accion_stock"),
     ]);
     if (Array.isArray(tRes)) setTipos(tRes as TipoComp[]);
     if (!pRes.error) setProvs((pRes.data ?? []) as Prov[]);
-    if (!cRes.error) setComps((cRes.data ?? []) as unknown as Comp[]);
+    // Acciones por proveedor + tipo: sin regla -> null (la grilla lo muestra como "Sin regla (a Revisión)").
+    if (!cRes.error) {
+      const reglas = new Map((rRes.data ?? []).map((r) => [`${r.id_proveedor}|${r.tipo_comprobante}`, r]));
+      setComps(((cRes.data ?? []) as unknown as Comp[]).map((c) => {
+        const r = reglas.get(`${c.id_proveedor}|${c.tipo_comprobante}`);
+        return { ...c, accion_cta_cte: r?.accion_cta_cte ?? null, accion_stock: r?.accion_stock ?? null };
+      }));
+    }
   }, []);
 
   useEffect(() => { cargar(); }, [cargar]);
@@ -52,9 +67,9 @@ export default function ComprobantesPage() {
     return true;
   }), [comps, filtProv, filtTipo]);
 
-  // Sentido de Stock/Cuenta: lo fija el tipo (haber resta, debe/neutral suma). Se guarda solo si imputa o no.
-  const movimientoDe = (c: Comp) => tipos.find((t) => t.nombre === c.tipo_comprobante)?.movimiento ?? movimientoDeTipo(c.tipo_comprobante);
-  const sentidoDe = (c: Comp) => (movimientoDe(c) === "haber" ? "Resta" : "Suma");
+  // Sentido de Stock/Cuenta: lo fija la regla del proveedor + tipo (accion_*). Sin regla -> null (va a Revisión).
+  const sentidoAccion = (accion: string | null | undefined): "Suma" | "Resta" | null =>
+    accion === "suma" ? "Suma" : accion === "resta" ? "Resta" : null;
 
   // Cambio desde la grilla: pide confirmación antes de guardar.
   async function cambiarComp(c: Comp, cambios: Partial<Record<"estado" | "imputa_stock" | "imputa_cta_cte", string | boolean>>, etiqueta: string) {
@@ -131,7 +146,8 @@ export default function ComprobantesPage() {
             </thead>
             <tbody>
               {compsVisibles.map((c) => {
-                const sentido = sentidoDe(c);
+                const sentidoStock = sentidoAccion(c.accion_stock);
+                const sentidoCta = sentidoAccion(c.accion_cta_cte);
                 const aprobado = c.estado === "APROBADO";
                 return (
                   <tr key={`${c.id_comprobante}-${refresco}`} className="border-t border-line hover:bg-hover">
@@ -149,16 +165,16 @@ export default function ComprobantesPage() {
                     </td>
                     <td className="p-2">
                       <select className={I + " min-w-28"} value={c.imputa_stock ? "on" : "off"}
-                        onChange={(e) => cambiarComp(c, { imputa_stock: e.target.value === "on" }, `Stock: ${e.target.value === "on" ? sentido : "Sin acción"}`)}>
+                        onChange={(e) => cambiarComp(c, { imputa_stock: e.target.value === "on" }, `Stock: ${e.target.value === "on" ? (sentidoStock ?? "Sin regla") : "Sin acción"}`)}>
                         <option value="off">Sin acción</option>
-                        <option value="on">{sentido}</option>
+                        <option value="on" disabled={!sentidoStock}>{sentidoStock ?? "Sin regla (a Revisión)"}</option>
                       </select>
                     </td>
                     <td className="p-2">
                       <select className={I + " min-w-28"} value={c.imputa_cta_cte ? "on" : "off"}
-                        onChange={(e) => cambiarComp(c, { imputa_cta_cte: e.target.value === "on" }, `Cuenta: ${e.target.value === "on" ? sentido : "Sin acción"}`)}>
+                        onChange={(e) => cambiarComp(c, { imputa_cta_cte: e.target.value === "on" }, `Cuenta: ${e.target.value === "on" ? (sentidoCta ?? "Sin regla") : "Sin acción"}`)}>
                         <option value="off">Sin acción</option>
-                        <option value="on">{sentido}</option>
+                        <option value="on" disabled={!sentidoCta}>{sentidoCta ?? "Sin regla (a Revisión)"}</option>
                       </select>
                     </td>
                     <td className="p-2 text-right whitespace-nowrap">{money(Number(c.total_comprobante))}</td>
