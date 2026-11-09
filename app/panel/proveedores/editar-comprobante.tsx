@@ -43,7 +43,7 @@ interface ProductoBusqueda {
   codigo_interno: string | null;
 }
 
-const ESTADOS_COMP = ["PENDIENTE","CARGADO","REVISAR","APROBADO"];
+const ESTADOS_COMP = ["CARGADO","REVISAR","APROBADO"];
 const ESTADO_COLOR: Record<string, string> = {
   COINCIDENCIA: "text-green-600 dark:text-green-400",
   PENDIENTE: "text-amber-600",
@@ -372,7 +372,7 @@ export default function EditarComprobante({
                               )}
                               {!busqLoading && busqTerm.length >= 2 && busqResultados.length === 0 && (
                                 <div className="flex items-center gap-2">
-                                  <p className="text-xs text-muted">Sin resultados para "{busqTerm}".</p>
+                                  <p className="text-xs text-muted">Sin resultados para &quot;{busqTerm}&quot;.</p>
                                   <a href="/panel/stock/nuevo" target="_blank" rel="noreferrer" className={btn + " text-xs"}>
                                     + Crear producto nuevo
                                   </a>

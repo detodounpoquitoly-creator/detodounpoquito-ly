@@ -45,6 +45,7 @@ const TIPOS_GRILLA: Record<string, string> = {
   PAGO: "Pagos",
   TRANSFERENCIA: "Transferencias",
   RECIBO: "Recibos",
+  RECIBOS: "Recibos",
   NOTA_CREDITO_A: "Nota de Crédito A",
   PRESUPUESTO_X: "Presupuesto X",
   REMITO_X: "Remito X",

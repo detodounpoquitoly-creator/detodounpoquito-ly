@@ -9,6 +9,7 @@ import { gruposDuplicados } from "@/lib/duplicados";
 import { opcionesPresentacion, costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
 import { traerTodo } from "@/lib/supabase/todo";
+import { mensajeError } from "@/lib/mensaje-error";
 
 const sb = supabaseBrowser();
 
@@ -24,6 +25,7 @@ type Form = {
   tiene_iva: boolean;
   percepcion_pct: number;
   retencion_pct: number;
+  descuento_pct: number;
   es_fraccion: boolean;
   tipo_fraccion: string;
   cantidad_fraccion?: number | null;
@@ -43,14 +45,14 @@ type Form = {
 
 const vacio: Form = {
   codigo_interno: "", nombre: "", categoria: "", marca: "", descripcion: "",
-  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, es_fraccion: false, tipo_fraccion: "",
+  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, descuento_pct: 0, es_fraccion: false, tipo_fraccion: "",
   stock_actual: 0, stock_minimo: 0, estado: "ACTIVO", visible_web: false,
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
 
 export type Filtro = "todos" | "alza" | "revisar" | "lista" | "bajo" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
 const POR_PAGINA = 50;
-type Baja = { fuente: string; documento: string | null; proveedor: string | null; fecha: string; costo: number; variacion_pct: number };
+type Baja = { fuente: string; documento: string | null; proveedor: string | null; fecha: string; costo: number; variacion_pct: number; descuento_pct?: number | null };
 type Vinculo = { id_producto: number | null; id_proveedor: number | null };
 type DecisionBaja = "APLICADA" | "OFERTA" | "MANTENER" | "ERROR";
 const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
@@ -81,9 +83,11 @@ const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm o
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
 const selectCls = "rounded border border-line bg-panel px-2 py-1 text-sm";
 
-function CeldaEditable({ valor, onGuardar, tipo = "number" }: { valor: any; onGuardar: (v: any) => void; tipo?: "number" | "boolean" }) {
+function CeldaEditable({ valor, onGuardar, tipo = "number" }: { valor: unknown; onGuardar: (v: string) => void; tipo?: "number" | "boolean" }) {
   const [v, setV] = useState(String(valor));
-  useEffect(() => setV(String(valor)), [valor]);
+  // Al cambiar el valor de origen, se reinicia el borrador (ajuste de estado durante el render, sin efecto).
+  const [valorPrevio, setValorPrevio] = useState(valor);
+  if (valor !== valorPrevio) { setValorPrevio(valor); setV(String(valor)); }
   return (
     <input type={tipo === "number" ? "number" : "text"} 
       className="w-full bg-transparent text-right outline-none focus:bg-hover px-1" 
@@ -102,7 +106,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   // Presentaciones hijas (x1, x3, x5). Existentes = hijos reales en la base. Marcas pendientes = solo en pantalla, todavía no crean nada.
   const presPorPadre = useMemo(() => {
     const m = new Map<number, Set<number>>();
-    for (const x of items as any[]) {
+    for (const x of items) {
       if (x.id_producto_padre && x.cantidad_fraccion) {
         if (!m.has(x.id_producto_padre)) m.set(x.id_producto_padre, new Set());
         m.get(x.id_producto_padre)!.add(Number(x.cantidad_fraccion));
@@ -134,8 +138,8 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
       setMsg(`Creada x${n} de ${p.nombre} (con la foto del padre).`);
       cargar();
-    } catch (e: any) {
-      setMsg(`Error creando x${n} de ${p.nombre}: ${e.message}`);
+    } catch (e) {
+      setMsg(`Error creando x${n} de ${p.nombre}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   const [pagina, setPagina] = useState(0);
@@ -178,9 +182,9 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       traerTodo<Record<string, unknown>>((a, b) => (can("productos.costos") ? sb.from("precios").select("*") : sb.from("panel_productos").select("id_producto,precio_publico,precio_reventa")).order("id_producto").range(a, b)),
     ]);
     if (p.error) return setMsg(p.error.message);
-    const precios = new Map((pr.data ?? []).map((x: any) => [x.id_producto, x]));
+    const precios = new Map((pr.data ?? []).map((x) => [x.id_producto, x] as [unknown, Record<string, unknown>]));
     setItems(
-      (p.data ?? []).map((x: any) => ({
+      ((p.data ?? []) as Partial<Form>[]).map((x) => ({
         ...vacio,
         ...x,
         marca: x.marca ?? "", descripcion: x.descripcion ?? "",
@@ -191,6 +195,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
         margen_publico: Number(precios.get(x.id_producto)?.margen_publico ?? 0),
         stock_actual: Number(x.stock_actual), stock_minimo: Number(x.stock_minimo),
         percepcion_pct: Number(x.percepcion_pct ?? 0), retencion_pct: Number(x.retencion_pct ?? 0),
+        descuento_pct: Number(x.descuento_pct ?? 0),
       }))
     );
   }
@@ -210,7 +215,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       .then((r) => { const m = new Map<number, { precio: number; fecha: string }>(); for (const x of r.data ?? []) if (!m.has(x.id_producto)) m.set(x.id_producto, { precio: Number(x.precio_unitario), fecha: x.fecha_documento }); setListas(m); });
     if (can("productos.costos")) { cargarBajas(); cargarAlzas(); cargarCambios(); }
     cargarProveedores();
-    if (can("productos.costos")) sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []).map((m: any) => ({ ...m, margen: Number(m.margen) }))));
+    if (can("productos.costos")) sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []).map((m: { categoria: string; presentacion: string; margen: number | string }) => ({ ...m, margen: Number(m.margen) }))));
   }, [acc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function cargarProveedores() {
@@ -314,8 +319,8 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     ]);
     const L = (n: unknown) => "$" + Number(n).toLocaleString("es-AR");
     const todos = [
-      ...(h.data ?? []).map((x: any) => ({ fecha: x.fecha_registro as string, id_producto: x.id_producto as number, usuario: x.usuario_responsable ?? "", texto: `Costo ${L(x.costo_anterior)} → ${L(x.costo_nuevo)} (${x.origen_cambio ?? "cambio"})` })),
-      ...(d.data ?? []).map((x: any) => ({ fecha: x.fecha as string, id_producto: x.id_producto as number, usuario: x.usuario ?? "", texto: `${({ OFERTA: "Oferta", MANTENER: "Se mantuvo el costo", ERROR: "Marcado como error" } as Record<string, string>)[x.decision] ?? x.decision} (${L(x.costo_actual)} vs ${L(x.costo_fuente)})${x.nota ? " · " + x.nota : ""}` })),
+      ...(h.data ?? []).map((x: Record<string, unknown>) => ({ fecha: x.fecha_registro as string, id_producto: x.id_producto as number, usuario: String(x.usuario_responsable ?? ""), texto: `Costo ${L(x.costo_anterior)} → ${L(x.costo_nuevo)} (${x.origen_cambio ?? "cambio"})` })),
+      ...(d.data ?? []).map((x: Record<string, unknown>) => ({ fecha: x.fecha as string, id_producto: x.id_producto as number, usuario: String(x.usuario ?? ""), texto: `${({ OFERTA: "Oferta", MANTENER: "Se mantuvo el costo", ERROR: "Marcado como error" } as Record<string, string>)[String(x.decision)] ?? String(x.decision)} (${L(x.costo_actual)} vs ${L(x.costo_fuente)})${x.nota ? " · " + String(x.nota) : ""}` })),
     ].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 30);
     setCambios(todos);
   }
@@ -399,7 +404,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       return setMsg("Faltan código, nombre o categoría.");
     const f = form;
     // Solo se envían los campos que este usuario tiene permitidos (la base también lo vuelve a comprobar).
-    const prod: any = sello();
+    const prod: Record<string, unknown> = sello();
     if (can("productos.datos")) Object.assign(prod, {
       codigo_interno: f.codigo_interno, nombre: f.nombre, categoria: f.categoria,
       marca: f.marca || null, descripcion: f.descripcion || null, tiene_iva: f.tiene_iva,
@@ -409,7 +414,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     if (can("productos.stock")) prod.stock_minimo = f.stock_minimo;
     // Al cargar el costo real, el precio deja de ser "de referencia".
     if (can("productos.costos") && f.costo_unitario > 0) prod.precio_referencia = false;
-    if (can("productos.costos")) Object.assign(prod, { percepcion_pct: f.percepcion_pct, retencion_pct: f.retencion_pct });
+    if (can("productos.costos")) Object.assign(prod, { percepcion_pct: f.percepcion_pct, retencion_pct: f.retencion_pct, descuento_pct: f.descuento_pct });
     if (can("productos.publicar")) { prod.estado = f.estado; prod.visible_web = f.visible_web; }
     const id = f.id_producto;
     const r = await sb.from("productos").update(prod).eq("id_producto", id);
@@ -417,7 +422,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     // Margen guardado sobre el costo con impuestos (la misma base con que se calcula el precio).
     const margen = (v: number) => margenDe(v, costoConImpuestos(f.costo_unitario, f));
     if (can("productos.costos")) {
-      const precio: any = {
+      const precio: Record<string, unknown> = {
         id_producto: id, costo_unitario: f.costo_unitario,
         margen_publico: margen(f.precio_publico), margen_reventa: margen(f.precio_reventa),
         fecha_actualizacion: new Date().toISOString(),
@@ -428,6 +433,11 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
         ? await sb.from("precios").update(precio).eq("id_producto", id)
         : await sb.from("precios").insert(precio);
       if (r2.error) return setMsg(r2.error.message);
+      // Mismo registro que la celda de costo: queda en el historial cuando el costo cambia desde el formulario.
+      const costoAntes = items.find((x) => x.id_producto === id)?.costo_unitario ?? f.costo_unitario;
+      if (f.costo_unitario !== costoAntes) await sb.from("historial_costos").insert({
+        id_producto: id, costo_anterior: costoAntes, costo_nuevo: f.costo_unitario, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
+      });
     } else if (can("productos.precios")) {
       // Edita precios sin ver costos: pasa por una función que no expone la tabla de costos.
       const r2 = await sb.rpc("fijar_precios", { p_id_producto: id, p_publico: f.precio_publico, p_reventa: f.precio_reventa });
@@ -526,25 +536,54 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     setMsg(`Costo de ${p.nombre}: ${p.costo_unitario.toLocaleString("es-AR")} → ${c.toLocaleString("es-AR")}.`);
   }
 
-  async function actualizarCostoRapido(p: Form, campo: string, valor: any) {
+  async function actualizarCostoRapido(p: Form, campo: string, valor: number | boolean) {
     if (!can("productos.costos")) return;
     const id = p.id_producto!;
-    let updatesProd: any = { ...sello() };
-    let updatesPrec: any = { ...sello() };
-    
+    const updatesProd: Record<string, unknown> = { ...sello() };
+    // precios no tiene usuario_actualizacion (solo productos): el update de precios lleva solo la fecha.
+    const updatesPrec: Record<string, unknown> = { fecha_actualizacion: new Date().toISOString() };
+
     if (campo === "costo_unitario") updatesPrec.costo_unitario = valor;
     else if (campo === "tiene_iva") updatesProd.tiene_iva = valor;
     else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
     else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
+    else if (campo === "descuento_pct") {
+      const pct = Number(valor);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) return setMsg(`${p.nombre}: el descuento tiene que estar entre 0 y 100 %.`);
+      // El costo se recalcula sobre el último precio de lista (sin descuento). Sin lista no hay base: solo se guarda el %.
+      const lista = listas.get(id)?.precio;
+      updatesProd.descuento_pct = pct;
+      if (lista && lista > 0) {
+        const nuevo = costoConDescuento(lista, pct);
+        if (nuevo !== p.costo_unitario) updatesPrec.costo_unitario = nuevo;
+      } else setMsg(`${p.nombre}: sin precio de lista cargado; el descuento se guardó pero el costo no cambió.`);
+    }
     else return;
 
     try {
       if (Object.keys(updatesProd).length > 1) await sb.from("productos").update(updatesProd).eq("id_producto", id);
-      if (Object.keys(updatesPrec).length > 1) await sb.from("precios").update(updatesPrec).eq("id_producto", id);
+      if (Object.keys(updatesPrec).length > 1) {
+        const rPrec = await sb.from("precios").update(updatesPrec).eq("id_producto", id);
+        if (rPrec.error) return setMsg(`Error actualizando costo de ${p.nombre}: ${rPrec.error.message}`);
+        if (campo === "descuento_pct" && updatesPrec.costo_unitario !== undefined) await sb.from("historial_costos").insert({
+          id_producto: id, costo_anterior: p.costo_unitario, costo_nuevo: updatesPrec.costo_unitario, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
+        });
+      }
       cargar();
-    } catch (e: any) {
-      setMsg(`Error actualizando ${p.nombre}: ${e.message}`);
+    } catch (e) {
+      setMsg(`Error actualizando ${p.nombre}: ${mensajeError(e)}`);
     }
+  }
+
+  // Foto desde la grilla: mismo campo que el formulario (productos.imagen_url), sin tocar costos.
+  async function guardarImagenGrilla(p: Form, raw: string) {
+    if (!can("productos.imagen")) return;
+    const url = raw.trim();
+    if (url === (p.imagen_url ?? "")) return;
+    if (url && !/^https?:\/\//i.test(url)) return setMsg(`${p.nombre}: la foto tiene que ser una URL http(s).`);
+    const r = await sb.from("productos").update({ imagen_url: url || null, ...sello() }).eq("id_producto", p.id_producto!);
+    if (r.error) return setMsg(`Error con la foto de ${p.nombre}: ${r.error.message}`);
+    setItems((xs) => xs.map((x) => (x.id_producto === p.id_producto ? { ...x, imagen_url: url } : x)));
   }
 
   // Cant. = cantidad_fraccion del producto padre. Solo toca productos (no el bulto de las presentaciones hijas).
@@ -561,8 +600,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
       const { error } = await sb.from("productos").update({ cantidad_fraccion: valor, ...sello() }).eq("id_producto", p.id_producto!);
       if (error) throw error;
       cargar();
-    } catch (e: any) {
-      setMsg(`Error actualizando ${p.nombre}: ${e.message}`);
+    } catch (e) {
+      setMsg(`Error actualizando ${p.nombre}: ${mensajeError(e)}`);
     }
   }
 
@@ -573,8 +612,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
       const { error } = await sb.from("productos").update({ categoria, ...sello() }).eq("id_producto", p.id_producto!);
       if (error) throw error;
       cargar();
-    } catch (e: any) {
-      setMsg(`Error actualizando ${p.nombre}: ${e.message}`);
+    } catch (e) {
+      setMsg(`Error actualizando ${p.nombre}: ${mensajeError(e)}`);
     }
   }
 
@@ -611,7 +650,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
   // Recalcula todo en cadena: costo neto (con descuento del proveedor) → margen sugerido → público sobre el costo
   // con IVA + percepción + retención → reventa.
   const recalc = (n: Form, a = aux): Form => {
-    if (a.conDesc) n.costo_unitario = costoConDescuento(a.lista, a.desc);
+    // Descuento fuera de 0–100 % no se aplica: daría costo negativo.
+    if (a.conDesc && a.desc >= 0 && a.desc <= 100) { n.costo_unitario = costoConDescuento(a.lista, a.desc); n.descuento_pct = a.desc; }
     if (n.margen_publico <= 0) { const m = sugerido(n); if (m != null) n.margen_publico = m; }
     if (n.costo_unitario > 0 && n.margen_publico > 0) n.precio_publico = calc(costoConImpuestos(n.costo_unitario, n), n.margen_publico);
     n.precio_reventa = precioReventa(n.precio_publico, a.pct);
@@ -621,32 +661,32 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     const a = { ...aux, ...patch }; setAux(a);
     setForm((f) => (f ? recalc({ ...f }, a) : f));
   };
-  const set = (k: keyof Form, v: any) => setForm((f) => {
+  const set = (k: keyof Form, v: string | number | boolean | null) => setForm((f) => {
     if (!f) return f;
     const n = { ...f, [k]: v };
     if (k === "categoria" || k === "es_fraccion" || k === "tipo_fraccion") {
       const m = sugerido(n);
       if (m != null) n.margen_publico = m;
       if (k !== "categoria") return recalc(n);
-      const a = { ...aux, pct: pctReventa(v) };
+      const a = { ...aux, pct: pctReventa(String(v)) };
       setAux(a);
       return recalc(n, a);
     }
     if (k === "tiene_iva") return recalc(n);
     return n;
   });
-  const numCalc = (k: "costo_unitario" | "margen_publico" | "percepcion_pct" | "retencion_pct") => (e: any) => {
+  const numCalc = (k: "costo_unitario" | "margen_publico" | "percepcion_pct" | "retencion_pct") => (e: { target: { value: string } }) => {
     const v = Number(e.target.value);
     setForm((f) => (f ? recalc({ ...f, [k]: v }) : f));
   };
   // Percepción y retención como casilleros: al tildar se propone 3% y 4% (los de la planilla) y se puede cambiar.
   const alternarImpuesto = (k: "percepcion_pct" | "retencion_pct", on: boolean) =>
     setForm((f) => (f ? recalc({ ...f, [k]: on ? (k === "percepcion_pct" ? 3 : 4) : 0 }) : f));
-  const precioManual = (e: any) => {
+  const precioManual = (e: { target: { value: string } }) => {
     const v = Number(e.target.value);
     setForm((f) => (f ? { ...f, precio_publico: v, precio_reventa: precioReventa(v, aux.pct) } : f));
   };
-  const num = (k: keyof Form) => (e: any) => set(k, Number(e.target.value));
+  const num = (k: keyof Form) => (e: { target: { value: string } }) => set(k, Number(e.target.value));
 
   // Filtros que se muestran según permisos (los de costo solo con productos.costos; duplicados solo administrador).
   const filtrosVisibles = filtros.filter((x) => (!["sincosto", "revisar", "lista", "bajo", "alza"].includes(x.k) || can("productos.costos")) && (x.k !== "duplicados" || acc?.rol === "administrador"));
@@ -767,7 +807,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
             {visiblesPag.map((p) => (
               <tr key={p.id_producto} className={"border-t border-line hover:bg-hover/30" + (p.estado !== "ACTIVO" ? " opacity-60" : "")}>
                 <td className="p-2">
-                  {(p as any).id_producto_padre ? (
+                  {p.id_producto_padre ? (
                     <div className="text-center text-xs text-muted" title="El stock es el del producto padre">padre</div>
                   ) : (
                     <div className="flex items-center justify-center gap-2">
@@ -799,8 +839,13 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                       <CeldaEditable valor={p.costo_unitario} onGuardar={(v) => actualizarCostoRapido(p, "costo_unitario", Number(v))} />
                     </td>
                     <td className="p-2 text-center">
-                      {/* El descuento del proveedor no se guarda como campo: ya está aplicado en el costo neto. */}
-                      <span className="text-muted" title="Ya aplicado en el costo neto">—</span>
+                      <CeldaEditable valor={p.descuento_pct} onGuardar={(v) => actualizarCostoRapido(p, "descuento_pct", Number(v))} />
+                      {/* Aviso de costo pendiente: muestra el descuento que trae la lista o comprobante, aún no aplicado. */}
+                      {(() => {
+                        const av = bajas.get(p.id_producto!) ?? alzas.get(p.id_producto!);
+                        const d = Number(av?.descuento_pct ?? 0);
+                        return d > 0 ? <span className="block text-xs text-accent" title="Descuento del aviso de costo (pendiente de aplicar)">aviso {d}%</span> : null;
+                      })()}
                     </td>
                     <td className="p-2 text-center w-20">
                       <CeldaEditable valor={p.percepcion_pct} onGuardar={(v) => actualizarCostoRapido(p, "percepcion_pct", Number(v))} />
@@ -817,7 +862,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   </>
                 )}
                 <td className="p-2 text-center">
-                  {(p as any).id_producto_padre ? <span className="text-xs text-muted">—</span> : (
+                  {p.id_producto_padre ? <span className="text-xs text-muted">—</span> : (
                     <input
                       key={`cant-${p.id_producto}-${p.cantidad_fraccion ?? ""}`}
                       type="number" min={0} step="any"
@@ -832,7 +877,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   )}
                 </td>
                 <td className="p-2 text-center">
-                  {(p as any).id_producto_padre ? <span className="text-xs text-muted">hija</span> : (
+                  {p.id_producto_padre ? <span className="text-xs text-muted">hija</span> : (
                     <div className="flex justify-center gap-2 text-xs">
                       {opcionesPresentacion(p.categoria, p.cantidad_fraccion).map((n) => {
                         const existe = presPorPadre.get(p.id_producto!)?.has(n) ?? false;
@@ -850,9 +895,22 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   )}
                 </td>
                 <td className="p-2">
-                  {imagenEfectiva(p) ? (
-                    <img src={imagenEfectiva(p)} alt="" className="size-8 rounded border border-line object-contain" />
-                  ) : <span className="text-xs text-muted">No</span>}
+                  <div className="flex items-center gap-1">
+                    {imagenEfectiva(p) ? (
+                      <img src={imagenEfectiva(p)} alt="" className="size-8 shrink-0 rounded border border-line object-contain" />
+                    ) : <span className="shrink-0 text-xs text-muted">No</span>}
+                    <input
+                      key={`img-${p.id_producto}-${p.imagen_url}`}
+                      type="url" disabled={!can("productos.imagen")}
+                      defaultValue={p.imagen_url ?? ""}
+                      aria-label={`URL de imagen de ${p.nombre}`}
+                      title="URL de la foto. Vacío = sin foto."
+                      placeholder="URL"
+                      className="w-24 rounded border border-line bg-panel px-1 py-0.5 text-xs disabled:opacity-60"
+                      onBlur={(e) => guardarImagenGrilla(p, e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                    />
+                  </div>
                 </td>
                 <td className="p-2 text-right">
                   <div className="flex justify-end gap-1">
@@ -947,7 +1005,11 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     <label><input type="checkbox" checked={form.retencion_pct > 0} onChange={(e) => alternarImpuesto("retencion_pct", e.target.checked)} /> Retención</label>
                     {form.retencion_pct > 0 && <input type="number" step="any" aria-label="Retención %" className={input + " w-20 py-1"} value={form.retencion_pct} onChange={numCalc("retencion_pct")} />}
                   </span>
-                  <label><input type="checkbox" checked={aux.conDesc} onChange={(e) => cambiaAux({ conDesc: e.target.checked, lista: form.costo_unitario })} /> Descuento</label>
+                  <label><input type="checkbox" checked={aux.conDesc} onChange={(e) => {
+                    // Con lista cargada, el costo vuelve a calcularse desde la lista con el descuento guardado; sin lista, no se aplica doble descuento.
+                    const lista = listas.get(form.id_producto!)?.precio;
+                    cambiaAux(e.target.checked && lista ? { conDesc: true, lista, desc: form.descuento_pct } : { conDesc: e.target.checked, lista: form.costo_unitario, desc: 0 });
+                  }} /> Descuento{form.descuento_pct > 0 ? ` (${form.descuento_pct}% guardado)` : ""}</label>
                 </div>
                 <p className="text-xs text-muted">
                   Costo con impuestos: <b>${costoConImpuestos(form.costo_unitario, form).toLocaleString("es-AR")}</b>. El margen se aplica sobre el costo con IVA{form.tiene_iva ? ` (${IVA_PCT}%)` : " (sin IVA)"} + percepción + retención.

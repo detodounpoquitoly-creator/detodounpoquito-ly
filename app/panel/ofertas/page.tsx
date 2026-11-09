@@ -10,6 +10,7 @@ type Of = { id_oferta: number; id_producto: number; precio_oferta: number; desde
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+const etiqueta = (p: Prod) => `${p.nombre}${p.precio_publico != null ? ` — ${money(Number(p.precio_publico))}` : ""}`;
 
 export default function OfertasPage() {
   const [prods, setProds] = useState<Prod[]>([]);
@@ -19,20 +20,30 @@ export default function OfertasPage() {
   const [hasta, setHasta] = useState("");
   const [msg, setMsg] = useState("");
   const [esBanner, setEsBanner] = useState(false);
+  const [productoTxt, setProductoTxt] = useState("");
 
-  async function cargar() {
-    const [p, o] = await Promise.all([
+  // Consulta sin tocar estado; el resultado se aplica después (en el montaje, dentro de una promesa).
+  function pedir() {
+    return Promise.all([
       // Más de 1000 activos: traerTodo pide en tandas (una sola consulta corta en 1000).
       traerTodo<Prod>((a, b) => sb.from("panel_productos").select("id_producto,nombre,precio_publico").eq("estado", "ACTIVO").order("nombre").order("id_producto").range(a, b)),
       sb.from("ofertas").select("*").order("id_oferta", { ascending: false }),
     ]);
+  }
+  function aplicar([p, o]: Awaited<ReturnType<typeof pedir>>) {
     if (p.error || o.error) return setMsg((p.error || o.error)!.message);
     setProds((p.data ?? []) as Prod[]); setOfs((o.data ?? []) as Of[]);
     // /panel/ofertas?producto=ID (desde Productos → Costo bajó → Hacer oferta): deja el producto elegido.
     const id = new URLSearchParams(window.location.search).get("producto");
-    if (id) setIdp((actual) => actual || id);
+    const elegido = id ? ((p.data ?? []) as Prod[]).find((x) => String(x.id_producto) === id) : undefined;
+    if (id && elegido) { setIdp((actual) => actual || id); setProductoTxt((actual) => actual || etiqueta(elegido)); }
   }
-  useEffect(() => { cargar(); }, []);
+  async function cargar() { aplicar(await pedir()); }
+  useEffect(() => {
+    let vigente = true;
+    pedir().then((r) => { if (vigente) aplicar(r); });
+    return () => { vigente = false; };
+  }, []);
 
   const nombre = (id: number) => prods.find((p) => p.id_producto === id)?.nombre ?? `#${id}`;
   const normal = (id: number) => prods.find((p) => p.id_producto === id)?.precio_publico ?? null;
@@ -46,7 +57,7 @@ export default function OfertasPage() {
     if (r.error) return setMsg(r.error.message);
     const aviso = await fetch("/api/push/oferta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id_oferta: r.data.id_oferta }) });
     const j = await aviso.json().catch(() => ({}));
-    setIdp(""); setPrecio(""); setHasta(""); setEsBanner(false);
+    setIdp(""); setProductoTxt(""); setPrecio(""); setHasta(""); setEsBanner(false);
     setMsg(aviso.ok ? `Oferta creada y avisada a ${j.enviados ?? 0} de ${j.total ?? 0} clientes suscriptos.` : "Oferta creada, pero no se pudieron enviar los avisos.");
     cargar();
   }
@@ -70,10 +81,9 @@ export default function OfertasPage() {
       <h1 className="text-xl font-semibold">Ofertas</h1>
       <div className="grid gap-3 rounded-md border border-line bg-panel p-3 sm:grid-cols-4">
         <label className="text-sm sm:col-span-2">Producto
-          <select className={input} value={idp} onChange={(e) => setIdp(e.target.value)}>
-            <option value="">Elegir…</option>
-            {prods.map((p) => <option key={p.id_producto} value={p.id_producto}>{p.nombre}{p.precio_publico != null ? ` — ${money(Number(p.precio_publico))}` : ""}</option>)}
-          </select></label>
+          <input list="ofertas-productos" className={input} placeholder="Escribí el nombre y elegí…" value={productoTxt}
+            onChange={(e) => { const txt = e.target.value; setProductoTxt(txt); const p = prods.find((x) => etiqueta(x) === txt); setIdp(p ? String(p.id_producto) : ""); }} />
+          <datalist id="ofertas-productos">{prods.map((p) => <option key={p.id_producto} value={etiqueta(p)} />)}</datalist></label>
         <label className="text-sm">Precio de oferta<input type="number" step="any" className={input} value={precio} onChange={(e) => setPrecio(e.target.value)} /></label>
         <label className="text-sm">Hasta (opcional)<input type="date" className={input} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
         <div className="flex items-center gap-3 sm:col-span-4">

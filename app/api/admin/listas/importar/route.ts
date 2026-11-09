@@ -39,6 +39,7 @@ export async function POST(request: NextRequest) {
     mapeo: body.mapeo,
     usuario: nombre || user.email || 'admin',
     vinculos_confirmados: vinculosDe(body.vinculos_confirmados),
+    lista_con_iva: body.lista_con_iva === true,
   }, { aplicar: body.aplicar === true });
 
   const status = { invalido: 400, sin_permiso: 403 }[res.estado as string] ?? 200;

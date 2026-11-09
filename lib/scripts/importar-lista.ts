@@ -13,7 +13,7 @@
 // Requiere el cliente con sesión de administrador (las políticas de precios/productos exigen es_admin).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
-import { costoConDescuento, costoConImpuestos, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, TOLERANCIA_LISTA, type MargenCategoria } from "@/lib/reglas-precios";
+import { costoConDescuento, costoConImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, TOLERANCIA_LISTA, type MargenCategoria } from "@/lib/reglas-precios";
 
 type Sb = SupabaseClient<Database>;
 type MapeoRow = Database["public"]["Tables"]["configuraciones_mapeo"]["Row"];
@@ -29,6 +29,8 @@ export type EntradaLista = {
   usuario?: string;
   // Vínculos confirmados a mano en la pantalla: número de fila → id_producto. Al aplicar, quedan como alias.
   vinculos_confirmados?: Record<number, number>;
+  // La lista trae precios finales con IVA (21%): el costo neto se obtiene dividiendo por 1,21.
+  lista_con_iva?: boolean;
 };
 
 // baja: el costo de la lista es menor al actual. No se aplica: queda para confirmar en Productos (filtro "Costo bajó",
@@ -357,7 +359,8 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     const pr = precioPorId.get(p.id_producto);
     f.producto = p.nombre;
     f.costo_anterior = pr ? Number(pr.costo_unitario) : 0;
-    f.costo_nuevo = costoConDescuento(f.precio_lista!, f.descuento_pct);
+    const netoLista = costoConDescuento(f.precio_lista!, f.descuento_pct);
+    f.costo_nuevo = e.lista_con_iva ? Math.round((netoLista / (1 + IVA_PCT / 100)) * 100) / 100 : netoLista;
     f.precio_publico_anterior = pr ? Number(pr.precio_publico) : 0;
     f.variacion_costo_pct = f.costo_anterior > 0 ? r2((f.costo_nuevo / f.costo_anterior - 1) * 100) : null;
     if (f.costo_anterior > 0 && Math.abs(f.costo_nuevo - f.costo_anterior) < 0.005) { f.estado = "sin_cambio"; f.detalle = "El costo ya coincide"; continue; }
@@ -391,11 +394,12 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
   const nombre = e.nombre_lista.trim();
   const ahora = new Date().toISOString();
   let fallas = 0;
+  const eanAsignados = new Set<string>();
   for (const f of filas) {
     // Bajas: solo se guarda el precio de lista (con alias) para que aparezcan en v_costos_bajaron.
     if (f.estado === "baja" && conAlias.has(f.id_producto!)) {
       const h = await sb.from("historial_costos_producto").upsert({
-        id_producto: f.id_producto!, id_proveedor: e.id_proveedor, precio_unitario: f.costo_nuevo!, fecha_documento: e.fecha_lista,
+        id_producto: f.id_producto!, id_proveedor: e.id_proveedor, precio_unitario: f.costo_nuevo!, descuento_pct: f.descuento_pct, fecha_documento: e.fecha_lista,
         tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
       }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true });
       if (h.error) { f.estado = "error"; f.detalle = "historial_costos_producto: " + h.error.message; fallas++; }
@@ -421,8 +425,12 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
       : await sb.from("precios").insert({ id_producto: id, ...valores });
     if (w.error) { f.estado = "error"; f.detalle = "precios: " + w.error.message; fallas++; continue; }
 
+    // EAN: si el producto no tiene código de barras y la lista trae uno de 12–14 dígitos libre, se completa.
+    // Nunca se pisa un EAN distinto ya cargado ni se asigna un EAN que ya tiene otro producto.
+    const eanNuevo = f.codigo && /^\d{12,14}$/.test(f.codigo) && !prodPorId.get(id)!.codigo_ean && !porEan.has(f.codigo) && !eanAsignados.has(f.codigo) ? f.codigo : null;
+    if (eanNuevo) { eanAsignados.add(eanNuevo); porEan.set(eanNuevo, id); }
     const pasos = await Promise.all([
-      sb.from("productos").update({ precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario }).eq("id_producto", id),
+      sb.from("productos").update({ precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario, ...(eanNuevo ? { codigo_ean: eanNuevo } : {}) }).eq("id_producto", id),
       sb.from("historial_costos").insert({ id_producto: id, costo_anterior: f.costo_anterior ?? 0, costo_nuevo: costo, origen_cambio: `LISTA ${nombre}`.slice(0, 50), usuario_responsable: usuario }),
       f.tipo_cambio
         ? sb.from("historial_precios").insert({
@@ -434,7 +442,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
         : Promise.resolve({ error: null }),
       conAlias.has(id)
         ? sb.from("historial_costos_producto").upsert({
-            id_producto: id, id_proveedor: e.id_proveedor, precio_unitario: costo, fecha_documento: e.fecha_lista,
+            id_producto: id, id_proveedor: e.id_proveedor, precio_unitario: costo, descuento_pct: f.descuento_pct, fecha_documento: e.fecha_lista,
             tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
           }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true })
         : Promise.resolve({ error: null }),
@@ -444,7 +452,10 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     else { f.estado = "aplicado"; if (!conAlias.has(id)) f.detalle += " · sin historial por proveedor (el producto no tiene alias con este proveedor)"; }
   }
   // Trazabilidad: una fila por importación aplicada (tabla listas_importadas).
+  // Si ninguna fila cambió nada (segunda pasada), no hay importación que registrar.
   const estadoFinal = fallas ? "aplicado_con_errores" : "aplicado";
+  const huboCambios = filas.some((f) => f.estado === "aplicado" || f.estado === "error");
+  if (!huboCambios) return fin(estadoFinal, filas, []);
   const resumenLista: Record<string, number> = {};
   for (const f of filas) resumenLista[f.estado] = (resumenLista[f.estado] ?? 0) + 1;
   const traza = await sb.from("listas_importadas").insert({

@@ -1,7 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
-import { labelTipoComprobante, movimientoDeTipo } from '@/lib/tipos-comprobante';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -238,8 +237,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Error al crear el comprobante' }, { status: 500 });
   }
 }
-
-// GET: lista de comprobantes con filtros opcionales
 export async function GET(request: NextRequest) {
   try {
     const { user } = await usuarioActual();

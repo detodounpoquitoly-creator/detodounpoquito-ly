@@ -38,7 +38,10 @@ export default async function CostosPage() {
   let cambios: CambioReciente[] = [];
 
   if (!error && rawCostos) {
-    cambios = (rawCostos as any[]).map((r) => {
+    cambios = (rawCostos as {
+      id_producto: number; nombre_producto: string; id_proveedor: number; razon_social: string;
+      precio_actual: number | string; precio_anterior: number | string | null; fecha_anterior: string | null; fecha_actual: string;
+    }[]).map((r) => {
       const diferencia = Number(r.precio_actual) - (r.precio_anterior != null ? Number(r.precio_anterior) : Number(r.precio_actual));
       const pct = r.precio_anterior != null && Number(r.precio_anterior) > 0
         ? (diferencia / Number(r.precio_anterior)) * 100
@@ -83,8 +86,8 @@ export default async function CostosPage() {
       for (const [, registros] of grupos) {
         const actual = registros[0];
         const anterior = registros[1] ?? null;
-        const prodNombre = Array.isArray(actual.productos) ? actual.productos[0]?.nombre : (actual.productos as any)?.nombre;
-        const provNombre = Array.isArray(actual.proveedores) ? actual.proveedores[0]?.razon_social : (actual.proveedores as any)?.razon_social;
+        const prodNombre = Array.isArray(actual.productos) ? actual.productos[0]?.nombre : (actual.productos as { nombre?: string } | null)?.nombre;
+        const provNombre = Array.isArray(actual.proveedores) ? actual.proveedores[0]?.razon_social : (actual.proveedores as { razon_social?: string } | null)?.razon_social;
         const precioActual = Number(actual.precio_unitario);
         const precioAnterior = anterior ? Number(anterior.precio_unitario) : null;
         const diferencia = precioActual - (precioAnterior ?? precioActual);

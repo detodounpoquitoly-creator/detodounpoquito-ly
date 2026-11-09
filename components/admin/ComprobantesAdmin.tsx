@@ -2,14 +2,18 @@
 
 import { useState } from 'react';
 
-export default function ComprobantesAdmin({ initialData }: { initialData: any[] }) {
+type ComprobanteAdmin = {
+  id_comprobante: number; numero_comprobante: string; fecha_comprobante: string; total_comprobante: number | string | null;
+  proveedor?: { razon_social: string } | null; items_compra?: { id_producto: number | null }[] | null;
+};
+
+export default function ComprobantesAdmin({ initialData }: { initialData: ComprobanteAdmin[] }) {
   const [comprobantes] = useState(initialData);
 
   const totalComprobantes = comprobantes.length;
   const totalItems = comprobantes.reduce((sum, c) => sum + (c.items_compra?.length || 0), 0);
-  const totalCargado = comprobantes.reduce((sum, c) => sum + (Number(c.total_comprobante) || 0), 0);
   const sinVincular = comprobantes.reduce((sum, c) => 
-    sum + (c.items_compra?.filter((i: any) => !i.id_producto).length || 0), 0
+    sum + (c.items_compra?.filter((i) => !i.id_producto).length || 0), 0
   );
 
   return (
@@ -24,10 +28,6 @@ export default function ComprobantesAdmin({ initialData }: { initialData: any[] 
         <div className="bg-slate-700 p-4 rounded">
           <div className="text-sm text-gray-400">Total items</div>
           <div className="text-2xl font-bold">{totalItems}</div>
-        </div>
-        <div className="bg-slate-700 p-4 rounded">
-          <div className="text-sm text-gray-400">Total $ cargado</div>
-          <div className="text-2xl font-bold">${totalCargado.toLocaleString()}</div>
         </div>
         <div className="bg-slate-700 p-4 rounded">
           <div className="text-sm text-gray-400">Sin vincular</div>

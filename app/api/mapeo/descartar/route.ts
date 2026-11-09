@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
 
   const descripcion = ref.descripcion_original;
   const comp = Array.isArray(ref.comprobantes_compra) ? ref.comprobantes_compra[0] : ref.comprobantes_compra;
-  const id_proveedor = (comp as any)?.id_proveedor;
+  const id_proveedor = (comp as { id_proveedor?: number } | null | undefined)?.id_proveedor;
 
   // El ítem elegido siempre se descarta, esté o no vinculado a un producto.
   // Los duplicados sin vincular del mismo proveedor se descartan además (abajo).
@@ -50,12 +50,12 @@ export async function POST(req: NextRequest) {
         .from("comprobantes_compra")
         .select("id_comprobante")
         .eq("id_proveedor", id_proveedor)
-        .then(({ data }) => (data ?? []).map((c: any) => c.id_comprobante)))
+        .then(({ data }) => (data ?? []).map((c: { id_comprobante: number }) => c.id_comprobante)))
     )
     .select("id_item");
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // Cuenta el ítem elegido más sus duplicados (sin contarlo dos veces).
-  const ids = new Set<number>([id_item, ...((descartados ?? []).map((d: any) => d.id_item as number))]);
+  const ids = new Set<number>([id_item, ...((descartados ?? []).map((d: { id_item: number }) => d.id_item))]);
   return NextResponse.json({ ok: true, descartados: ids.size });
 }

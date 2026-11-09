@@ -45,6 +45,10 @@ export type OpcionesProceso = {
   // con la sesión del usuario siempre da vacío y el control de ingresos repetidos no vería nada. Las rutas pasan
   // supabaseAdmin() después de verificar que quien llama es administrador. Solo se usa para esa lectura.
   lectorIngresos?: SupabaseClient;
+  // Si es false no se aplican costos al aprobar (tilde "Actualizar costos" del formulario). Por defecto sí.
+  actualizarCostos?: boolean;
+  // Productos cuyo costo no se actualiza aunque el comprobante se apruebe (línea marcada como "Descartar").
+  productosSinCosto?: number[];
 };
 
 // aviso: no se completó pero no es un error (p. ej. desajuste de cuenta corriente conciliado); el flujo sigue.
@@ -112,7 +116,7 @@ function validarEntrada(d: ComprobanteLimpio): string[] {
   for (const k of ["subtotal", "total_comprobante"] as const) if (!finito(d[k])) e.push(`${k} no es un número`);
   for (const k of ["total_iva", "total_percepciones"] as const) if (d[k] !== undefined && !finito(d[k])) e.push(`${k} no es un número`);
   if ((d.usuario_responsable ?? "").length > 150) e.push("usuario_responsable de más de 150 caracteres");
-  if (!Array.isArray(d.items) || d.items.length === 0) e.push("el comprobante no tiene ítems");
+  // Sin ítems es válido (comprobante sin detalle): no imputa stock ni costos y el control de suma no aplica.
   (d.items ?? []).forEach((it, i) => {
     const p = `ítem ${i + 1}`;
     if (!it.descripcion_original?.trim() || it.descripcion_original.length > 250) e.push(`${p}: descripción vacía o de más de 250 caracteres`);
@@ -256,6 +260,17 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     };
   });
 
+  // 4b. Todo id_producto (del formulario o del alias) debe existir: si no, el alta fallaría recién al insertar los
+  // ítems, con un error de clave foránea. Se valida antes de escribir nada.
+  const idsProd = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => x != null))];
+  if (idsProd.length) {
+    const prods = await sb.from("productos").select("id_producto").in("id_producto", idsProd);
+    if (prods.error) { paso("validar", false, prods.error.message); return { estado: "error", id_comprobante: null, pasos }; }
+    const existen = new Set((prods.data ?? []).map((p) => p.id_producto));
+    const faltan = idsProd.filter((id) => !existen.has(id));
+    if (faltan.length) { paso("validar", false, `id_producto inexistente: ${faltan.join(", ")}`); return { estado: "invalido", id_comprobante: null, pasos }; }
+  }
+
   // 5. Alta del comprobante (CARGADO) e ítems. El trigger trg_imputa_cta_cte calcula imputa_cta_cte / imputa_stock.
   const ins = await sb.from("comprobantes_compra").insert({
     id_proveedor: d.id_proveedor, tipo_comprobante: tipo, numero_comprobante: num, fecha_comprobante: d.fecha_comprobante,
@@ -271,7 +286,7 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   // resolver_comprobante tiene dos sobrecargas; pasar p_cta_cte/p_stock elige la de 5 parámetros (si no, PostgREST
   // no puede decidir). Se envían los valores que calculó trg_imputa_cta_cte, así no se modifican.
   const imputa = { p_cta_cte: ins.data.imputa_cta_cte, p_stock: ins.data.imputa_stock };
-  const insItems = await sb.from("items_compra").insert(items.map(({ it, desc, id_producto, estado }) => ({
+  const insItems = items.length === 0 ? { error: null } : await sb.from("items_compra").insert(items.map(({ it, desc, id_producto, estado }) => ({
     id_comprobante: idComp, id_producto, codigo_proveedor: it.codigo_proveedor ?? null, descripcion_original: desc,
     cantidad: it.cantidad, precio_unitario: it.precio_unitario, descuento_pct: it.descuento_pct ?? 0,
     importe_total: it.importe_total, factor_unidad: it.factor_unidad ?? 1, estado_coincidencia: estado,
@@ -284,6 +299,25 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   }
   paso("alta", true, `Comprobante ${idComp} con ${items.length} ítems.`);
 
+  // 5b. Alias: un ítem vinculado a mano (MANUAL) enseña al proveedor para la próxima carga. No pisa alias existentes:
+  // (id_proveedor, descripcion_original) y (id_producto, id_proveedor) son únicos, así que se omite si ya hay alias
+  // para la descripción o para el producto. Cada alta es independiente: un fallo no corta el proceso.
+  const yaAliados = new Set((alias.data ?? []).map((a) => a.id_producto));
+  const fallosAlias: string[] = [];
+  let altasAlias = 0;
+  for (const i of items) {
+    if (i.estado !== "MANUAL" || i.id_producto == null || porDesc.has(i.desc) || yaAliados.has(i.id_producto)) continue;
+    yaAliados.add(i.id_producto);
+    const r = await sb.from("alias_producto_proveedor").upsert(
+      { id_proveedor: d.id_proveedor, descripcion_original: i.desc, id_producto: i.id_producto, usuario_responsable: usuario.slice(0, 100) },
+      { onConflict: "id_proveedor,descripcion_original", ignoreDuplicates: true },
+    );
+    if (r.error) fallosAlias.push(`"${i.desc}": ${r.error.message}`);
+    else altasAlias++;
+  }
+  if (fallosAlias.length) paso("alias", false, `No se registraron alias: ${fallosAlias.join("; ")}`);
+  else if (altasAlias) paso("alias", true, `${altasAlias} alias nuevos para próximas cargas.`);
+
   // 6. Controles de cuadre (mismos criterios que cargar_comprobante_compra). Si fallan, va a revisión.
   const tol = tolerancia(d.total_comprobante);
   const sumaTot = d.subtotal + (d.total_iva ?? 0) + (d.total_percepciones ?? 0);
@@ -291,7 +325,7 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   const sinProducto = items.filter((i) => !i.id_producto).length;
   const problemas = [
     Math.abs(sumaTot - d.total_comprobante) > tol && `subtotal+IVA+percepciones=${sumaTot.toFixed(2)} vs total=${d.total_comprobante}`,
-    Math.abs(sumaItems - d.subtotal) > tol && `ítems=${sumaItems.toFixed(2)} vs subtotal=${d.subtotal}`,
+    d.items.length > 0 && Math.abs(sumaItems - d.subtotal) > tol && `ítems=${sumaItems.toFixed(2)} vs subtotal=${d.subtotal}`,
     sinProducto > 0 && `${sinProducto} ítems sin producto vinculado`,
   ].filter(Boolean) as string[];
   if (problemas.length) {
@@ -365,8 +399,10 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
 
   // 10. Costos: v_costos_comprobante excluye NOTA_%; toma el último comprobante APROBADO de cada producto.
   if (tipo.startsWith("NOTA_")) paso("aplicar_costos_comprobantes", true, "Las notas no actualizan costos.");
+  else if (op.actualizarCostos === false) paso("aplicar_costos_comprobantes", true, "Costos no actualizados (tilde desactivada).");
   else {
-    const ids = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => !!x))];
+    const descartados = new Set(op.productosSinCosto ?? []);
+    const ids = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => !!x && !descartados.has(x)))];
     const r = await sb.rpc("aplicar_costos_comprobantes", { p_productos: ids });
     paso("aplicar_costos_comprobantes", !r.error, r.error?.message ?? `${r.data} costos actualizados de ${ids.length} productos.`);
   }

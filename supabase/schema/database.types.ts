@@ -639,6 +639,7 @@ export type Database = {
       historial_costos_producto: {
         Row: {
           cantidad_unitaria: number | null
+          descuento_pct: number
           fecha_documento: string
           fecha_registro: string | null
           id_historial: number
@@ -650,6 +651,7 @@ export type Database = {
         }
         Insert: {
           cantidad_unitaria?: number | null
+          descuento_pct?: number
           fecha_documento: string
           fecha_registro?: string | null
           id_historial?: never
@@ -661,6 +663,7 @@ export type Database = {
         }
         Update: {
           cantidad_unitaria?: number | null
+          descuento_pct?: number
           fecha_documento?: string
           fecha_registro?: string | null
           id_historial?: never
@@ -1364,6 +1367,7 @@ export type Database = {
           imagen_url_opcion: string | null
           marca: string | null
           nombre: string
+          descuento_pct: number
           percepcion_pct: number
           precio_referencia: boolean
           retencion_pct: number
@@ -1394,6 +1398,7 @@ export type Database = {
           imagen_url_opcion?: string | null
           marca?: string | null
           nombre: string
+          descuento_pct?: number
           percepcion_pct?: number
           precio_referencia?: boolean
           retencion_pct?: number
@@ -1424,6 +1429,7 @@ export type Database = {
           imagen_url_opcion?: string | null
           marca?: string | null
           nombre?: string
+          descuento_pct?: number
           percepcion_pct?: number
           precio_referencia?: boolean
           retencion_pct?: number

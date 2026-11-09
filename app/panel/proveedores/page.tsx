@@ -2,10 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { traerTodo } from "@/lib/supabase/todo";
 import { btn, btnPrimary, fechaCorta, inputCls } from "./ui";
-import ComprobanteManual from "./comprobante-manual";
-import CargarLista from "./cargar-lista";
+import NuevoComprobante from "./nuevo-comprobante";
 import EditarComprobante from "./editar-comprobante";
 import BorrarComprobante from "./borrar-comprobante";
 
@@ -44,14 +42,11 @@ const esActivo = (estado: string | null | undefined) => (estado ?? "").toLowerCa
 const money = (n: number) =>
   n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 
-// Listas cargadas con el importador: quedan en historial_costos_producto con tipo_fuente 'lista'.
-type ResumenListas = Record<number, { cantidad: number; ultima: string }>;
-
 export default function ProveedoresPage() {
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [filtros, setFiltros] = useState({ nombre: "", estado: "todos", listas: "todos" });
+  const [filtros, setFiltros] = useState({ nombre: "", estado: "todos" });
 
   const [showCrear, setShowCrear] = useState(false);
   const [crearForm, setCrearForm] = useState({ razon_social: "", cuit: "", email: "", telefono: "" });
@@ -69,33 +64,20 @@ export default function ProveedoresPage() {
   const [cuentaLoading, setCuentaLoading] = useState(false);
   const [cuentaError, setCuentaError] = useState<string | null>(null);
 
-  const [listas, setListas] = useState<ResumenListas>({});
-  const [conAliases, setConAliases] = useState<Set<number>>(new Set());
+  const [saldos, setSaldos] = useState<Record<number, number>>({});
   const [comprobantePara, setComprobantePara] = useState<{ cuit: string; razon_social: string } | null>(null);
-  const [listaDe, setListaDe] = useState<Proveedor | null>(null);
   const [editandoComprobante, setEditandoComprobante] = useState<number | null>(null);
   const [borrandoProv, setBorrandoProv] = useState<Proveedor | null>(null);
   const [borrarLoading, setBorrarLoading] = useState(false);
   const [borrarError, setBorrarError] = useState<string | null>(null);
 
-  const cargarListas = async () => {
-    const [{ data: hData }, { data: aData }] = await Promise.all([
-      traerTodo<{ id_proveedor: number; numero_documento: string | null; fecha_documento: string }>((a, b) =>
-        supabaseBrowser().from("historial_costos_producto")
-          .select("id_proveedor, numero_documento, fecha_documento").eq("tipo_fuente", "lista").order("id_historial").range(a, b)),
-      supabaseBrowser().from("alias_producto_proveedor").select("id_proveedor").limit(1000),
-    ]);
-    const r: Record<number, { docs: Set<string>; ultima: string }> = {};
-    for (const h of hData ?? []) {
-      const x = (r[h.id_proveedor] ??= { docs: new Set(), ultima: "" });
-      x.docs.add(h.numero_documento ?? h.fecha_documento);
-      if (h.fecha_documento > x.ultima) x.ultima = h.fecha_documento;
-    }
-    setListas(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { cantidad: v.docs.size, ultima: v.ultima }])));
-    setConAliases(new Set((aData ?? []).map((a) => a.id_proveedor as number)));
+  // Último saldo de cuenta corriente por proveedor (cuentas_proveedor.saldo_deuda).
+  const cargarSaldos = async () => {
+    const { data } = await supabaseBrowser().from("cuentas_proveedor").select("id_proveedor, saldo_deuda");
+    setSaldos(Object.fromEntries((data ?? []).map((c) => [c.id_proveedor as number, Number(c.saldo_deuda)])));
   };
 
-  const recargar = () => { cargarProveedores(); cargarListas(); };
+  const recargar = () => { cargarProveedores(); cargarSaldos(); };
 
   const cargarProveedores = async () => {
     setLoading(true);
@@ -283,15 +265,6 @@ export default function ProveedoresPage() {
           <option value="activo">Activos</option>
           <option value="inactivo">Inactivos</option>
         </select>
-        <select
-          value={filtros.listas}
-          onChange={(e) => setFiltros({ ...filtros, listas: e.target.value })}
-          className={inputCls + " max-w-44"}
-        >
-          <option value="todos">Todas las listas</option>
-          <option value="pendiente">⚠ Pendientes</option>
-          <option value="cargada">Con lista</option>
-        </select>
         <button onClick={cargarProveedores} disabled={loading} className={btn}>
           {loading ? "Filtrando…" : "Filtrar"}
         </button>
@@ -303,11 +276,7 @@ export default function ProveedoresPage() {
 
       {/* Lista */}
       {(() => {
-        const proveedoresFiltrados = proveedores.filter((p) => {
-          if (filtros.listas === "pendiente") return esActivo(p.estado) && conAliases.has(p.id_proveedor) && !listas[p.id_proveedor];
-          if (filtros.listas === "cargada") return !!listas[p.id_proveedor];
-          return true;
-        });
+        const proveedoresFiltrados = proveedores;
         return proveedoresFiltrados.length > 0 ? (
         <div className="rounded-lg border border-line overflow-hidden">
           <table className="w-full text-sm">
@@ -315,14 +284,14 @@ export default function ProveedoresPage() {
               <tr className="border-b border-line bg-hover">
                 <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden sm:table-cell">CUIT</th>
                 <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide">Razón social</th>
-                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden md:table-cell">Listas web</th>
+                <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden md:table-cell">Saldo CC</th>
                 <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide hidden lg:table-cell">Estado</th>
                 <th className="px-4 py-2.5"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {proveedoresFiltrados.map((p) => {
-                const pendiente = esActivo(p.estado) && conAliases.has(p.id_proveedor) && !listas[p.id_proveedor];
+                const saldo = saldos[p.id_proveedor];
                 return (
                 <tr key={p.id_proveedor} className="hover:bg-hover">
                   <td className="px-4 py-2.5 text-muted hidden sm:table-cell whitespace-nowrap">{p.cuit ?? "—"}</td>
@@ -332,11 +301,9 @@ export default function ProveedoresPage() {
                     </span>
                   </td>
                   <td className="px-4 py-2.5 hidden md:table-cell whitespace-nowrap">
-                    {listas[p.id_proveedor]
-                      ? <span className="text-muted">{listas[p.id_proveedor].cantidad} · última {fechaCorta(listas[p.id_proveedor].ultima)}</span>
-                      : pendiente
-                        ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">⚠ Pendiente</span>
-                        : <span className="text-muted">—</span>}
+                    {saldo === undefined
+                      ? <span className="text-muted">—</span>
+                      : <span className={`font-semibold ${saldo > 0 ? "text-red-600" : "text-green-600 dark:text-green-400"}`}>{money(saldo)}</span>}
                   </td>
                   <td className="px-4 py-2.5 hidden lg:table-cell">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -348,7 +315,6 @@ export default function ProveedoresPage() {
                     </span>
                   </td>
                   <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap">
-                    <button onClick={() => setListaDe(p)} disabled={!esActivo(p.estado)} className={btn + " text-xs" + (pendiente ? " ring-1 ring-amber-400" : "")}>Lista</button>
                     <button onClick={() => abrirCuenta(p)} className={btn + " text-xs"}>Cuenta</button>
                     <button onClick={() => abrirEditar(p)} className={btn + " text-xs"}>Editar</button>
                     <button onClick={() => { setBorrarError(null); setBorrandoProv(p); }} className={btn + " text-xs text-red-600 dark:text-red-400"}>Borrar</button>
@@ -456,9 +422,8 @@ export default function ProveedoresPage() {
       )}
 
       {comprobantePara && (
-        <ComprobanteManual inicial={comprobantePara} onCerrar={() => setComprobantePara(null)} onListo={recargar} />
+        <NuevoComprobante inicial={comprobantePara} onCerrar={() => setComprobantePara(null)} onListo={recargar} />
       )}
-      {listaDe && <CargarLista proveedor={listaDe} onCerrar={() => setListaDe(null)} onListo={recargar} />}
       {editandoComprobante && (
         <EditarComprobante idComprobante={editandoComprobante} onCerrar={() => setEditandoComprobante(null)} onListo={recargar} />
       )}

@@ -19,16 +19,24 @@ export default function PropuestasPage() {
   const [nuevo, setNuevo] = useState(false);
   const [nn, setNn] = useState({ nombre: "", categoria: "", proveedores: "", costos: "", buscar: false });
 
-  async function cargar() {
-    const [a, b] = await Promise.all([
+  // Consulta sin tocar estado; el resultado se aplica después (en el montaje, dentro de una promesa).
+  function pedir() {
+    return Promise.all([
       sb.from("panel_productos").select("id_producto,nombre,codigo_interno,stock_actual,stock_minimo").eq("estado", "ACTIVO").order("nombre"),
       sb.from("propuestas_compra").select("*").order("id_propuesta", { ascending: false }).limit(200),
     ]);
-    const err = a.error || b.error; if (err) return setMsg(err.message);
-    setProds(((a.data ?? []) as any[]).map((p) => ({ ...p, stock_actual: Number(p.stock_actual), stock_minimo: Number(p.stock_minimo) })));
-    setProps(((b.data ?? []) as any[]).map((p) => ({ ...p, cantidad_sugerida: Number(p.cantidad_sugerida) })));
   }
-  useEffect(() => { cargar(); }, []);
+  function aplicar([a, b]: Awaited<ReturnType<typeof pedir>>) {
+    const err = a.error || b.error; if (err) return setMsg(err.message);
+    setProds(((a.data ?? []) as (Omit<Prod, "stock_actual" | "stock_minimo"> & { stock_actual: number | string; stock_minimo: number | string })[]).map((p) => ({ ...p, stock_actual: Number(p.stock_actual), stock_minimo: Number(p.stock_minimo) })));
+    setProps(((b.data ?? []) as (Omit<Prop, "cantidad_sugerida"> & { cantidad_sugerida: number | string })[]).map((p) => ({ ...p, cantidad_sugerida: Number(p.cantidad_sugerida) })));
+  }
+  async function cargar() { aplicar(await pedir()); }
+  useEffect(() => {
+    let vigente = true;
+    pedir().then((r) => { if (vigente) aplicar(r); });
+    return () => { vigente = false; };
+  }, []);
 
   const prod = (id: number) => prods.find((p) => p.id_producto === id);
   const pendientes = new Set(props.filter((p) => p.estado === "PENDIENTE" && p.id_producto).map((p) => p.id_producto as number));

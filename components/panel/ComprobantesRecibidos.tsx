@@ -91,7 +91,7 @@ export default function ComprobantesRecibidos({
       .select("id_proveedor, saldo_deuda")
       .then(async (res) => {
         if (res.error) return res;
-        const saldos = new Map(res.data?.map((s: any) => [s.id_proveedor, Number(s.saldo_deuda)]) ?? []);
+        const saldos = new Map(res.data?.map((s: { id_proveedor: number; saldo_deuda: number | string }) => [s.id_proveedor, Number(s.saldo_deuda)]) ?? []);
         const provs = proveedores.map((p) => ({
           ...p,
           saldo_deuda: saldos.get(p.id_proveedor) ?? 0,
@@ -114,7 +114,7 @@ export default function ComprobantesRecibidos({
     if (error) return setMsg(error.message);
     if (data) {
       const conItems = await Promise.all(
-        data.map(async (c: any) => {
+        data.map(async (c) => {
           const items = await sb.from("items_compra").select("*").eq("id_comprobante", c.id_comprobante);
           return {
             ...c,
@@ -124,7 +124,7 @@ export default function ComprobantesRecibidos({
       );
 
       // Pendientes = todavía sin aprobar. Aprobados = salieron de revisión (resolver_comprobante los pasa a APROBADO).
-      const pendiente = (c: any) => c.estado === "CARGADO" || c.estado === "REVISAR";
+      const pendiente = (c: { estado: string }) => c.estado === "CARGADO" || c.estado === "REVISAR";
       const revision = conItems.filter((c) => pendiente(c));
       const procesados = conItems.filter((c) => !pendiente(c));
       setComprobantesRevision(revision);
