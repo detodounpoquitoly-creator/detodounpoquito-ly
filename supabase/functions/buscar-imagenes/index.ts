@@ -231,6 +231,7 @@ Deno.serve(async (req) => {
     .select("id_producto, nombre, marca")
     .eq("estado", "ACTIVO")
     .or("imagen_url.is.null,imagen_url.eq.")
+    .or("imagen_url_opcion.is.null,imagen_url_opcion.eq.")
     .order("stock_actual", { ascending: false })
     .range(offset, offset + limit - 1);
 
@@ -245,7 +246,8 @@ Deno.serve(async (req) => {
       if (imgUrl) {
         const valida = await esImagenValida(imgUrl);
         if (valida) {
-          await sb.from("productos").update({ imagen_url: imgUrl }).eq("id_producto", p.id_producto);
+          // Revisión: nunca escribe imagen_url. La candidata queda en imagen_url_opcion hasta confirmarla en /panel/imagenes.
+          await sb.from("productos").update({ imagen_url_opcion: imgUrl, imagen_intentada_at: new Date().toISOString() }).eq("id_producto", p.id_producto);
           r.url = imgUrl; r.estado = "ok"; r.detalle = fuente;
         } else { r.estado = "url_invalida"; r.detalle = imgUrl; }
       } else { r.detalle = fuente; }
