@@ -23,27 +23,28 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       .map((s) => ({ href: s.href, label: s.label, icon: ICONOS[s.k] })),
     { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
     ...(rol === "administrador" || permisos.includes("productos.imagen") ? [{ href: "/panel/imagenes", label: "Confirmar imágenes", icon: Image }] : []),
+    ...((rol === "administrador" || permisos.includes("productos.stock")) ? [{ href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/apariencia", label: "Apariencia", icon: Palette }] : []),
   ];
   return (
-    <div className="flex min-h-screen">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel p-3">
+    <div className="flex min-h-screen flex-col md:flex-row">
+      <aside className="flex w-full shrink-0 flex-col border-b border-line bg-panel p-3 md:w-60 md:border-b-0 md:border-r">
         <div className="px-3 py-3"><p className="font-bold">De Todo Un <span className="text-accent">Poquito</span></p><p className="text-xs text-muted">{nombre} · {rol}</p></div>
-        <nav className="mt-2 flex-1 space-y-1">
+        <nav className="mt-2 grid grid-cols-2 gap-1 md:flex-1 md:block md:space-y-1">
           {items.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={href} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold hover:bg-hover"><Icon size={18} />{label}</Link>
+            <Link key={href} href={href} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold hover:bg-hover md:gap-3"><Icon size={18} />{label}</Link>
           ))}
         </nav>
-        <a href={waInvitar()} target="_blank" rel="noopener noreferrer" className="mb-2 rounded-lg border border-line px-3 py-2.5 text-sm font-semibold hover:bg-hover">Invitar por WhatsApp</a>
+        <a href={waInvitar()} target="_blank" rel="noopener noreferrer" className="mb-2 mt-2 rounded-lg border border-line px-3 py-2.5 text-sm font-semibold hover:bg-hover">Invitar por WhatsApp</a>
         <div className="flex items-center gap-2 border-t border-line pt-3">
           <Link href="/" className="flex flex-1 items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted hover:bg-hover"><Store size={16} />Tienda</Link>
           <ThemeToggle />
           <form action="/auth/salir" method="post"><button aria-label="Salir" className="grid size-9 place-items-center rounded-lg border border-line hover:bg-hover"><LogOut size={16} /></button></form>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 p-6">
+      <main className="min-w-0 flex-1 p-4 md:p-6">
         {rol === "administrador" && <LowStockAlert />}
         {children}
       </main>
