@@ -63,7 +63,7 @@ export default async function Home() {
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-4 sm:py-5">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="De Todo Un Poquito" className="h-10 w-auto shrink-0 dark:invert sm:h-12" />
+          <img src="/logo-sin-fondo.png" alt="De Todo Un Poquito" className="h-10 w-auto shrink-0 dark:invert sm:h-12" />
           {/* Siempre visible. Sin cuenta, lleva a crear la cuenta de cliente para cargar la mascota. */}
           {!staff && <Link href={user ? "/mascotas" : "/login?modo=registro&next=/mascotas"} className="shrink-0 rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover">Mis mascotas</Link>}
           <h1 className="text-base font-bold leading-tight tracking-tight sm:text-lg">De Todo Un <span className="text-accent">Poquito</span></h1>
