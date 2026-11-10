@@ -108,31 +108,29 @@ async function fetchWithThrottle(url: string, minGapMs = 1500): Promise<{text:st
 }
 
 /** Bing Images: extrae murl del atributo m={} de los resultados */
-async function buscarEnBing(query: string): Promise<{ img: string | null; via: string }> {
+async function buscarEnBing(query: string): Promise<{ imgs: string[]; via: string }> {
   try {
     const q = encodeURIComponent(query);
     const url = `https://www.bing.com/images/search?q=${q}&first=1&count=5&mkt=es-AR`;
     const res = await fetchWithThrottle(url, 1500);
-    if (!res || res.status >= 400) return { img: null, via: `b${res?.status ?? "t"}` };
+    if (!res || res.status >= 400) return { imgs: [], via: `b${res?.status ?? "t"}` };
 
     // Bing embeds image data in m attribute: m={"murl":"https://...",...}
     // The m attribute is HTML-encoded, so &quot; -> "
     const html = res.text.replace(/&quot;/g, '"').replace(/&#34;/g, '"').replace(/&amp;/g, '&');
 
-    // Buscar patron murl
+    // Todas las URLs murl (sin cortar en la primera)
+    const imgs: string[] = [];
     const murlPat = /"murl":"(https?:[^"]+)"/gi;
     let m: RegExpExecArray | null;
     while ((m = murlPat.exec(html)) !== null) {
       const candidate = m[1];
-      if (esImagenReal(candidate)) {
-        try { return { img: candidate, via: `bing:${new URL(candidate).hostname}` }; }
-        catch { continue; }
-      }
+      if (esImagenReal(candidate) && !imgs.includes(candidate)) imgs.push(candidate);
     }
 
-    return { img: null, via: "b_no_img" };
+    return imgs.length ? { imgs, via: "bing" } : { imgs: [], via: "b_no_img" };
   } catch (e) {
-    return { img: null, via: `b_ex:${(e instanceof Error ? e.message : "").substring(0,20)}` };
+    return { imgs: [], via: `b_ex:${(e instanceof Error ? e.message : "").substring(0,20)}` };
   }
 }
 
@@ -157,26 +155,33 @@ async function esImagenValida(url: string): Promise<boolean> {
 
 const SITIOS = ["https://distribuidoraerre.com.ar", "https://sedasa.com.ar"];
 
-async function buscarImagen(p: Producto): Promise<{ url: string | null; fuente: string }> {
+const MAX_CANDIDATAS = 6;
+
+// Reúne todas las URLs candidatas (Bing y tiendas), sin duplicados, hasta MAX_CANDIDATAS válidas.
+async function buscarImagen(p: Producto): Promise<{ urls: { url: string; fuente: string }[]; fuente: string }> {
   const qs = variantes(p);
   const log: string[] = [];
+  const urls: { url: string; fuente: string }[] = [];
+  const agregar = (url: string, fuente: string) => {
+    if (urls.length < MAX_CANDIDATAS && !urls.some(u => u.url === url)) urls.push({ url, fuente });
+  };
 
   // 1. Bing Images (fuente principal)
   for (const q of qs.slice(0, 2)) {
-    const { img, via } = await buscarEnBing(q);
+    const { imgs, via } = await buscarEnBing(q);
     log.push(`b[${q.substring(0,12)}]→${via.substring(0,25)}`);
-    if (img) return { url: img, fuente: via };
+    for (const img of imgs) agregar(img, via);
   }
 
-  // 2. Tiendas como fallback
+  // 2. Tiendas
   for (const sitio of SITIOS) {
     const q = qs[0];
     const { img, via } = await buscarEnSitio(sitio, q);
     log.push(`${sitio.includes("erre") ? "e" : "s"}→${via.substring(0,12)}`);
-    if (img) return { url: img, fuente: via };
+    if (img) agregar(img, via);
   }
 
-  return { url: null, fuente: log.join(" ") };
+  return { urls, fuente: log.join(" ") };
 }
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -231,7 +236,8 @@ Deno.serve(async (req) => {
     .select("id_producto, nombre, marca")
     .eq("estado", "ACTIVO")
     .or("imagen_url.is.null,imagen_url.eq.")
-    .or("imagen_url_opcion.is.null,imagen_url_opcion.eq.")
+    // Solo productos nunca buscados. Descartar la última candidata resetea imagen_intentada_at y vuelven a entrar.
+    .is("imagen_intentada_at", null)
     .order("stock_actual", { ascending: false })
     .range(offset, offset + limit - 1);
 
@@ -242,15 +248,18 @@ Deno.serve(async (req) => {
   for (const p of productos as Producto[]) {
     const r: Resultado = { id_producto: p.id_producto, nombre: p.nombre, url: null, estado: "sin_imagen", detalle: "" };
     try {
-      const { url: imgUrl, fuente } = await buscarImagen(p);
-      if (imgUrl) {
-        const valida = await esImagenValida(imgUrl);
-        if (valida) {
-          // Revisión: nunca escribe imagen_url. La candidata queda en imagen_url_opcion hasta confirmarla en /panel/imagenes.
-          await sb.from("productos").update({ imagen_url_opcion: imgUrl, imagen_intentada_at: new Date().toISOString() }).eq("id_producto", p.id_producto);
-          r.url = imgUrl; r.estado = "ok"; r.detalle = fuente;
-        } else { r.estado = "url_invalida"; r.detalle = imgUrl; }
-      } else { r.detalle = fuente; }
+      const { urls, fuente } = await buscarImagen(p);
+      const validas: { url: string; fuente: string }[] = [];
+      for (const c of urls) if (await esImagenValida(c.url)) validas.push(c);
+      // Revisión: nunca escribe imagen_url. Cada candidata válida va a imagen_candidatas hasta confirmarla en /panel/imagenes.
+      await sb.from("productos").update({ imagen_intentada_at: new Date().toISOString() }).eq("id_producto", p.id_producto);
+      if (validas.length) {
+        await sb.from("imagen_candidatas").upsert(
+          validas.map(c => ({ id_producto: p.id_producto, url: c.url, fuente: c.fuente })),
+          { onConflict: "id_producto,url", ignoreDuplicates: true },
+        );
+        r.url = validas[0].url; r.estado = "ok"; r.detalle = `${validas.length} candidatas (${fuente})`;
+      } else { r.estado = urls.length ? "url_invalida" : "sin_imagen"; r.detalle = fuente; }
     } catch (e: unknown) {
       r.estado = "error"; r.detalle = e instanceof Error ? e.message : String(e);
     }
