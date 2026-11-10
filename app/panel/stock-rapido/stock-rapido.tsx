@@ -13,7 +13,9 @@ const btn = "grid size-12 place-items-center rounded-lg border border-line text-
 // Quita caracteres que rompen el filtro .or() de PostgREST.
 const limpiar = (q: string) => q.replace(/[,()"*%]/g, " ").trim();
 
-export default function StockRapido({ puedeEditar }: { puedeEditar: boolean }) {
+export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar: boolean; puedeImagen: boolean }) {
+  const [editarImg, setEditarImg] = useState<Item | null>(null);
+  const [urlDraft, setUrlDraft] = useState("");
   const [q, setQ] = useState("");
   const [prov, setProv] = useState("");
   const [proveedores, setProveedores] = useState<{ id_proveedor: number; razon_social: string }[]>([]);
@@ -91,6 +93,20 @@ export default function StockRapido({ puedeEditar }: { puedeEditar: boolean }) {
     setMsg(`${p.nombre}: ${anterior} → ${nuevo}`);
   }
 
+  // Guarda solo imagen_url del producto; no toca stock ni otros campos.
+  async function guardarImagen() {
+    const p = editarImg;
+    if (!p) return;
+    if (!puedeImagen) return setMsg("No tenés permiso para cargar imágenes.");
+    const url = urlDraft.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) return setMsg("La URL tiene que empezar con http:// o https://");
+    const r = await sb.from("productos").update({ imagen_url: url }).eq("id_producto", p.id_producto);
+    if (r.error) return setMsg(`${p.nombre}: ${mensajeError(r.error)}`);
+    setItems((xs) => xs.map((x) => (x.id_producto === p.id_producto ? { ...x, imagen_url: url } : x)));
+    setEditarImg(null);
+    setMsg(`Imagen cargada: ${p.nombre}`);
+  }
+
   function ajustar(p: Item, delta: number) {
     guardar(p, p.stock_actual + delta);
   }
@@ -143,7 +159,18 @@ export default function StockRapido({ puedeEditar }: { puedeEditar: boolean }) {
             return (
               <div key={p.id_producto} className="flex gap-3 rounded-xl border border-line bg-panel p-3">
                 <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-hover">
-                  {p.imagen_url ? <img src={p.imagen_url} alt="" className="size-full object-contain" /> : <span className="text-xs opacity-60">Sin foto</span>}
+                  {p.imagen_url ? (
+                    <img src={p.imagen_url} alt="" className="size-full object-contain" />
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!puedeImagen}
+                      onClick={() => { setUrlDraft(""); setEditarImg(p); }}
+                      className="size-full p-1 text-center text-xs font-semibold opacity-80 hover:opacity-100 disabled:opacity-40"
+                    >
+                      Cargar URL imagen
+                    </button>
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{p.nombre}</p>
@@ -166,6 +193,31 @@ export default function StockRapido({ puedeEditar }: { puedeEditar: boolean }) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {editarImg && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Cargar URL de imagen">
+          <div className="w-full max-w-md space-y-3 rounded-xl border border-line bg-panel p-4">
+            <p className="font-semibold">Cargar URL imagen</p>
+            <p className="truncate text-sm text-muted">{editarImg.nombre}</p>
+            <input
+              type="url"
+              inputMode="url"
+              value={urlDraft}
+              onChange={(e) => setUrlDraft(e.target.value)}
+              placeholder="https://…"
+              className="w-full rounded-lg border border-line bg-panel px-3 py-3 text-base"
+              autoFocus
+            />
+            {urlDraft.trim() && (
+              <img src={urlDraft.trim()} alt="Vista previa" className="mx-auto h-32 w-32 rounded-lg object-contain" />
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditarImg(null)} className="rounded-lg border border-line px-4 py-2 text-sm">Cancelar</button>
+              <button type="button" onClick={guardarImagen} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white">Guardar</button>
+            </div>
+          </div>
         </div>
       )}
     </div>

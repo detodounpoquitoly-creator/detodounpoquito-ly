@@ -3,5 +3,11 @@ import StockRapido from "./stock-rapido";
 
 export default async function StockRapidoPage() {
   const { rol, permisos } = await usuarioActual();
-  return <StockRapido puedeEditar={(rol === "administrador" || permisos.includes("productos.stock"))} />;
+  const admin = rol === "administrador";
+  return (
+    <StockRapido
+      puedeEditar={admin || permisos.includes("productos.stock")}
+      puedeImagen={admin || permisos.includes("productos.imagen")}
+    />
+  );
 }
