@@ -23,6 +23,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       .map((s) => ({ href: s.href, label: s.label, icon: ICONOS[s.k] })),
     { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
     ...(rol === "administrador" || permisos.includes("productos.imagen") ? [{ href: "/panel/imagenes", label: "Confirmar imágenes", icon: Image }] : []),
+    ...((rol === "administrador" || permisos.includes("productos.stock")) ? [{ href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/apariencia", label: "Apariencia", icon: Palette }] : []),
