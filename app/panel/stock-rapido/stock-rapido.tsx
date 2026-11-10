@@ -15,27 +15,35 @@ const limpiar = (q: string) => q.replace(/[,()"*%]/g, " ").trim();
 
 export default function StockRapido({ puedeEditar }: { puedeEditar: boolean }) {
   const [q, setQ] = useState("");
+  const [prov, setProv] = useState("");
+  const [proveedores, setProveedores] = useState<{ id_proveedor: number; razon_social: string }[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [borrador, setBorrador] = useState<Record<number, string>>({});
   const [msg, setMsg] = useState("");
   const [cargando, setCargando] = useState(true);
   const qRef = useRef("");
+  const provRef = useRef("");
   const guardando = useRef(new Set<number>());
 
-  async function buscar(texto: string) {
+  async function buscar(texto: string, proveedor: string) {
     const t = limpiar(texto);
+    // Filtro por proveedor: productos con alias cargado para ese proveedor (relación alias_producto_proveedor).
+    const sel: string = proveedor
+      ? "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual,alias_producto_proveedor!inner(id_proveedor)"
+      : "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual";
     let sql = sb.from("productos")
-      .select("id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual")
+      .select(sel)
       .eq("estado", "ACTIVO")
       .order("nombre")
       .limit(LIMITE);
+    if (proveedor) sql = sql.eq("alias_producto_proveedor.id_proveedor", Number(proveedor));
     if (t) sql = sql.or(`nombre.ilike.%${t}%,codigo_interno.ilike.%${t}%,codigo_ean.ilike.%${t}%`);
     const r = await sql;
     setCargando(false);
     if (r.error) return setMsg(mensajeError(r.error));
     // Mientras se guarda un producto, no pisar su valor con la lectura de fondo.
     setItems((prev) => {
-      const datos = (r.data ?? []) as Item[];
+      const datos = (r.data ?? []) as unknown as Item[];
       return datos.map((d) => {
         if (!guardando.current.has(d.id_producto)) return d;
         return prev.find((p) => p.id_producto === d.id_producto) ?? d;
@@ -43,17 +51,25 @@ export default function StockRapido({ puedeEditar }: { puedeEditar: boolean }) {
     });
   }
 
-  // Búsqueda con pausa al escribir.
+  // Lista de proveedores para el filtro (una sola vez).
+  useEffect(() => {
+    sb.from("proveedores").select("id_proveedor,razon_social").order("razon_social").then((r) => {
+      if (!r.error) setProveedores((r.data ?? []) as { id_proveedor: number; razon_social: string }[]);
+    });
+  }, []);
+
+  // Búsqueda con pausa al escribir, y al cambiar de proveedor.
   useEffect(() => {
     qRef.current = q;
-    const t = setTimeout(() => buscar(q), 250);
+    provRef.current = prov;
+    const t = setTimeout(() => buscar(q, prov), 250);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, prov]);
 
   // Sincronización: relee la misma columna stock_actual que usa Productos y stock.
   useEffect(() => {
     const t = setInterval(() => {
-      if (document.visibilityState === "visible") buscar(qRef.current);
+      if (document.visibilityState === "visible") buscar(qRef.current, provRef.current);
     }, INTERVALO_MS);
     return () => clearInterval(t);
   }, []);
@@ -92,14 +108,27 @@ export default function StockRapido({ puedeEditar }: { puedeEditar: boolean }) {
     <div className="space-y-4">
       <div className="sticky top-0 z-10 -mx-6 bg-panel px-6 py-3">
         <h1 className="mb-2 text-xl font-semibold">Stock rápido</h1>
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Buscar por nombre o código"
-          className="w-full rounded-lg border border-line bg-panel px-4 py-3 text-base"
-          autoComplete="off"
-        />
+        <div className="flex gap-2">
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar por nombre o código"
+            className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-4 py-3 text-base"
+            autoComplete="off"
+          />
+          <select
+            value={prov}
+            onChange={(e) => { setCargando(true); setProv(e.target.value); }}
+            className="max-w-[45%] rounded-lg border border-line bg-panel px-2 py-3 text-sm"
+            aria-label="Filtrar por proveedor"
+          >
+            <option value="">Todos los proveedores</option>
+            {proveedores.map((p) => (
+              <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>
+            ))}
+          </select>
+        </div>
         {msg && <p className="mt-2 text-sm">{msg}</p>}
       </div>
 
