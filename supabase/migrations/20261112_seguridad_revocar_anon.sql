@@ -6,16 +6,12 @@
 -- (tienda, catalogo, pagina de cliente) llama la funcion. Verificado por busqueda
 -- en app/ y components/ de dtup-web (rama main, d279e84).
 --
--- NO incluidas (la tienda publica las llama o pueden usarse en politicas RLS):
---   descuento_pedido  (components/tienda.tsx)
---   crear_pedido      (app/api/ventas/crear, verificar cliente Supabase usado)
---   reposiciones      (app/mascotas/mis-mascotas.tsx, verificar cliente)
---   tiene_permiso, es_admin, es_staff, rol_actual (usadas por politicas RLS)
+-- NO incluidas (la tienda publica o el navegador las llama, o son de RLS):
+--   descuento_pedido  (components/tienda.tsx, visitante anonimo)
+--   reposiciones      (app/mascotas/mis-mascotas.tsx, cliente)
 --   registrar_evento  (lib/crecimiento.ts, cliente navegador: puede ser visitante)
+--   tiene_permiso, es_admin, es_staff, rol_actual (usadas por politicas RLS)
 --   mi_codigo_referido (lib/crecimiento.ts, cliente con sesion; revisar si anon lo usa)
---   crear_pedido en app/api/ventas/crear usa supabaseServer: revisar si la sesion es anon
---   _referido_pct, referidos_por_estado_venta: sin llamadas en app/, components/ ni lib/
---     (candidatas a revocar a anon tras confirmar que no las usa ningun trigger)
 
 BEGIN;
 
@@ -32,6 +28,15 @@ REVOKE EXECUTE ON FUNCTION public.lista_referidos()                             
 
 -- Funciones de trigger o de perfil: no deben invocarse por RPC desde anon
 REVOKE EXECUTE ON FUNCTION public.proteger_perfil()                                       FROM anon;
+
+-- Verificado 2026-11-12 (SQL solo lectura): owner postgres, SECURITY DEFINER.
+-- Las llamadas internas (desde funciones definer) corren como postgres, no afectan.
+-- crear_pedido: su unica llamada (app/api/ventas/crear) exige usuario autenticado antes del RPC.
+REVOKE EXECUTE ON FUNCTION public.crear_pedido(jsonb, integer, text, text)                FROM anon;
+-- _referido_pct: solo la usan crear_pedido y descuento_pedido (llamadas internas).
+REVOKE EXECUTE ON FUNCTION public._referido_pct()                                         FROM anon;
+-- referidos_por_estado_venta: solo la ejecuta un trigger sobre ventas, no la app.
+REVOKE EXECUTE ON FUNCTION public.referidos_por_estado_venta()                            FROM anon;
 
 COMMIT;
 
