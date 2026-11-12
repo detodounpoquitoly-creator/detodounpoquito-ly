@@ -32,3 +32,9 @@ Decisión tuya: aceptarlas como están (recomendado), o pedir que se revisen una
 
 ## 6. Pendiente técnico (no urgente)
 - Revisar `cargar_comprobante_json_nuevo`: ya no la puede ejecutar `anon`. Si el proceso nuevo deja de funcionar, avísame.
+
+## Decisión registrada: protección de contraseñas filtradas (punto 1)
+- Resultado: "Leaked password protection is available on Pro Plans and up". El plan actual no la permite.
+- Decisión de Ly (2026-11-12): riesgo aceptado, sin cambio de plan.
+- Mitigación recomendada: Authentication → Settings → Password requirements → mínimo 8 caracteres.
+- Aviso `auth_leaked_password_protection` queda abierto por plan, no por omisión.
