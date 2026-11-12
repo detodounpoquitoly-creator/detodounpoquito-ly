@@ -11,9 +11,11 @@
 --   crear_pedido      (app/api/ventas/crear, verificar cliente Supabase usado)
 --   reposiciones      (app/mascotas/mis-mascotas.tsx, verificar cliente)
 --   tiene_permiso, es_admin, es_staff, rol_actual (usadas por politicas RLS)
---   registrar_evento  (sin llamadas en app/; falta revisar components/)
---   _referido_pct, mi_codigo_referido, referidos_por_estado_venta (sin llamadas
---     en app/; falta revisar components/ y lib/ antes de decidir)
+--   registrar_evento  (lib/crecimiento.ts, cliente navegador: puede ser visitante)
+--   mi_codigo_referido (lib/crecimiento.ts, cliente con sesion; revisar si anon lo usa)
+--   crear_pedido en app/api/ventas/crear usa supabaseServer: revisar si la sesion es anon
+--   _referido_pct, referidos_por_estado_venta: sin llamadas en app/, components/ ni lib/
+--     (candidatas a revocar a anon tras confirmar que no las usa ningun trigger)
 
 BEGIN;
 
