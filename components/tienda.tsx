@@ -17,6 +17,7 @@ import Asistente, { type Respuesta } from "@/components/tienda/asistente";
 import { CARRITO_KEY, capturarRef, leerRef, registrarEvento } from "@/lib/crecimiento";
 import { SECCION_FRACCIONADOS, nombreSeccion, seccionesDe } from "@/lib/secciones-tienda";
 
+const tieneImagen = (p: { imagen_url?: string | null }) => !!p.imagen_url?.trim();
 export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null; id_producto_padre?:number|null; cantidad_fraccion?:number|null };
 export type Medio = { id_medio:number; nombre:string };
 const money = (n:number) => n.toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
@@ -110,7 +111,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   // "Todas" no cuenta los fraccionados; "Fraccionados" cuenta solo los productos padre.
   const conteosSeccion = useMemo<Conteos>(() => {
     const padres = new Set(productos.filter((h) => h.es_fraccion && h.id_producto_padre != null).map((h) => h.id_producto_padre));
-    const c: Conteos = { "": productos.filter((p) => !p.es_fraccion).length, [SECCION_FRACCIONADOS]: productos.filter((p) => padres.has(p.id_producto)).length };
+    const c: Conteos = { "": productos.filter((p) => !p.es_fraccion && tieneImagen(p)).length, [SECCION_FRACCIONADOS]: productos.filter((p) => padres.has(p.id_producto)).length };
     for (const p of productos) for (const s of seccionesDe(p)) c[s] = (c[s] ?? 0) + 1;
     return c;
   }, [productos]);
@@ -134,7 +135,10 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     const pos = new Map(orden.map((id, i) => [id, i]));
     return [...productos].sort((a, b) => (pos.get(a.id_producto) ?? 0) - (pos.get(b.id_producto) ?? 0));
   }, [productos, orden]);
+  // Vista principal ("Todos", sin búsqueda): se omiten los productos sin imagen. En búsquedas y otras secciones se ven todos.
+  const vistaPrincipal = seccion === "" && termino === "";
   const visibles = productosOrdenados.filter((p) =>
+          (!vistaPrincipal || tieneImagen(p)) &&
           (cat === "Todas" || p.categoria === cat) &&
           enSeccion(p) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
