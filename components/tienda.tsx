@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 // Primera visita al asistente: se lee de localStorage sin efecto. En servidor se asume visto (no se abre).
 const sinSuscripcion = () => () => {};
@@ -146,11 +146,23 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
           (precioMin === null || precioDe(p) >= precioMin) &&
           (precioMax === null || precioDe(p) <= precioMax)
         );
-  // Truncado: 12 productos por vista; "Ver más" expande. Se reinicia solo al cambiar filtros o búsqueda.
-  const [verMasClave, setVerMasClave] = useState<string | null>(null);
+  // Carga progresiva: 20 productos por vez; al llegar al final se suman 20 más. Se reinicia a 20 al cambiar filtros o búsqueda.
+  const LOTE = 20;
+  const [cuenta, setCuenta] = useState({ clave: "", n: LOTE });
   const claveFiltro = `${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}|${termino}`;
-  const expandido = verMasClave === claveFiltro;
-  const mostrados = expandido ? visibles : visibles.slice(0, 12);
+  const cantidad = cuenta.clave === claveFiltro ? cuenta.n : LOTE;
+  const mostrados = visibles.slice(0, cantidad);
+  const hayMas = cantidad < visibles.length;
+  const centinela = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = centinela.current;
+    if (!el || !hayMas) return;
+    const obs = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) setCuenta({ clave: claveFiltro, n: cantidad + LOTE });
+    }, { rootMargin: "400px" });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hayMas, cantidad, claveFiltro]);
   const lineas = productos.filter((p) => cart[p.id_producto] !== undefined);
   const subtotal = lineas.reduce((a, p) => a + precioDe(p) * num(cart[p.id_producto]), 0);
   const montoDescuento = descuento ? Math.round(subtotal * descuento.pct) / 100 : 0;
@@ -360,14 +372,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
           ))}
         </div>
       )}
-      {visibles.length > 12 && (
-        <div className="mt-6 flex justify-center">
-          <button type="button" onClick={() => setVerMasClave(expandido ? null : claveFiltro)}
-            className="rounded-lg border border-accent px-5 py-2 text-sm font-semibold text-accent hover:bg-accent hover:text-accent-fg">
-            {expandido ? "Ver menos" : `Ver más productos (${visibles.length - 12} más)`}
-          </button>
-        </div>
-      )}
+      {hayMas && <div ref={centinela} aria-hidden className="h-8" />}
 
       {abierto && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={() => setAbierto(false)}>
