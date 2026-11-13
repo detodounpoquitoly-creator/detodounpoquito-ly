@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const BASE = process.env.BASE_URL || 'https://dtup-web.vercel.app/';
+const BASE = process.env.BASE_URL || 'https://detodounpoquito.vercel.app/';
 
 test.describe('smoke dtup-web producción', () => {
   test('1. home responde 200 y título correcto', async ({ page }) => {

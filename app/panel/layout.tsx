@@ -42,7 +42,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
           <form action="/auth/salir" method="post"><button aria-label="Salir" className="grid size-9 place-items-center rounded-lg border border-line hover:bg-hover"><LogOut size={16} /></button></form>
         </div>
       </aside>
-      <main className="flex-1 p-6">
+      <main className="min-w-0 flex-1 p-6">
         {rol === "administrador" && <LowStockAlert />}
         {children}
       </main>
