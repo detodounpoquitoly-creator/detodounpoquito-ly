@@ -38,3 +38,8 @@ Decisión tuya: aceptarlas como están (recomendado), o pedir que se revisen una
 - Decisión de Ly (2026-11-12): riesgo aceptado, sin cambio de plan.
 - Mitigación recomendada: Authentication → Settings → Password requirements → mínimo 8 caracteres.
 - Aviso `auth_leaked_password_protection` queda abierto por plan, no por omisión.
+
+## Resultados de pruebas de Ly (2026-11-12)
+- Panel de administrador (costos, productos, pedidos): ANDA. Confirmado por Ly.
+- Página de ticket con sesión real: ANDA. Confirmado por Ly.
+- Requisito de contraseña mínima de 8 caracteres: Ly reporta haberlo puesto ("listo").
