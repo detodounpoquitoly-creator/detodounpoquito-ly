@@ -1,4 +1,4 @@
-const { test, expect } = require('@playwright/test');
+import { test, expect } from '@playwright/test';
 
 const BASE = process.env.BASE_URL || 'https://detodounpoquito.vercel.app/';
 

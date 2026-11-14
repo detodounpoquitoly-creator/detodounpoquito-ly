@@ -10,9 +10,7 @@ ALTER TABLE public.regla_impacto_proveedor
   ADD COLUMN IF NOT EXISTS accion_stock text
     CHECK (accion_stock IN ('suma','resta','sin_accion'));
 
--- PENDIENTE, NO INCLUIDO (esta migración por sí sola no cambia ningún comportamiento):
--- 1) clasificar_documento: exigir accion_cta_cte y accion_stock no nulos; si faltan -> REVISION.
--- 2) corregir_impacto_comprobante: el signo de cuenta corriente sale de accion_cta_cte
---    (suma = +1, resta = -1, sin_accion = no imputa). Hace falta guardar el signo aplicado
---    en cada comprobante, para que la reversa use el mismo signo que la aplicación original.
--- 3) Comprobantes ya cargados: no se reescriben.
+-- Esta migración SÍ crea las columnas de acción (ALTER TABLE de arriba) y de ella depende toda la 20261105.
+-- Los "pasos 1 y 2" del handoff (clasificar_documento exige acciones no nulas; corregir_impacto_comprobante
+-- toma el signo de accion_cta_cte y lo guarda en signo_cta_cte) viven en la 20261105, no aquí.
+-- Comprobantes ya cargados: no se reescriben en esta migración; el backfill de signo_cta_cte es una migración aparte.

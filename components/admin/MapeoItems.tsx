@@ -4,7 +4,11 @@ import { useEffect, useState } from 'react';
 import { SUPABASE_KEY } from '@/lib/supabase/key';
 
 export default function MapeoItems() {
-  const [items, setItems] = useState<any[]>([]);
+  type ItemSinVincularFila = {
+    id_item: number; descripcion_original: string; codigo_proveedor: string | null;
+    cantidad: string | number | null; precio_unitario: string | number | null; importe: string | number | null;
+  };
+  const [items, setItems] = useState<ItemSinVincularFila[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

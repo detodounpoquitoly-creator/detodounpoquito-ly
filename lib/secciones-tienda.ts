@@ -3,6 +3,7 @@
 // Orden de las reglas: la primera que coincide gana.
 
 export type SeccionTienda = { key: string; nombre: string; icono: string };
+export type SeccionPanel = SeccionTienda & { subs?: SeccionTienda[] };
 
 export const SECCIONES_TIENDA: SeccionTienda[] = [
   { key: "perro", nombre: "Perro", icono: "🐶" },
@@ -16,6 +17,36 @@ export const SECCIONES_TIENDA: SeccionTienda[] = [
 
 // Sección propia de la tienda: productos que se venden fraccionados (es_fraccion). No sale de las reglas de abajo.
 export const SECCION_FRACCIONADOS = "fraccionados";
+
+// Panel lateral de la tienda (en este orden). Una misma publicación puede estar en más de una sección.
+export const SECCIONES_PANEL: SeccionPanel[] = [
+  {
+    key: "alimentos", nombre: "Alimentos balanceados", icono: "🥣",
+    subs: [
+      { key: "cachorros", nombre: "Cachorros", icono: "🐶" },
+      { key: "perros", nombre: "Perros", icono: "🐕" },
+      { key: "gatos", nombre: "Gatos", icono: "🐱" },
+      { key: "gatitos", nombre: "Gatitos", icono: "🐈" },
+      { key: "otros", nombre: "Otros animales", icono: "🐰" },
+    ],
+  },
+  { key: "accesorios", nombre: "Accesorios para mascotas", icono: "🎀" },
+  { key: "hogar", nombre: "Artículos de limpieza", icono: "🧽" },
+  { key: "jardin", nombre: "Artículos para el jardín", icono: "🌿" },
+  { key: "pileta", nombre: "Artículos para pileta", icono: "🏊" },
+  { key: "saphirus", nombre: "Saphirus", icono: "💧" },
+  { key: "walker", nombre: "Walker", icono: "🧴" },
+];
+
+// Nombre visible de cualquier key del panel (incluye subcategorías).
+export function nombreSeccion(key: string): string | undefined {
+  for (const s of SECCIONES_PANEL) {
+    if (s.key === key) return s.nombre;
+    const sub = s.subs?.find((x) => x.key === key);
+    if (sub) return sub.nombre;
+  }
+  return SECCIONES_TIENDA.find((s) => s.key === key)?.nombre;
+}
 
 const norm = (t: string) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -45,6 +76,34 @@ export function seccionDe(p: { nombre: string; categoria?: string | null }): str
   // Hogar: limpieza y artículos generales. Última regla: no pisa las secciones de mascotas ni jardín/pileta.
   if (ES_HOGAR.test(n)) return "hogar";
   return null;
+}
+
+// Accesorios para mascotas: no alimento y con palabras de accesorio o de mascota.
+const ES_ACCESORIO_MASCOTA = /bebedero|comedero|transportadora|\bcama\b|collar|correa|colchoneta|moises|juguete|rascador|pipeta|comprimido|antipulg|antipara|shampoo|champ|\bcana/;
+
+// Palabras de otros animales, como palabra completa.
+const ES_OTROS_PALABRA = /\b(pajaros?|loros?|conejos?|hamsters?|guinea|ratones?|raton|tortugas?|peces|pez|roedores?|viruta|jaula|pecera)\b/;
+
+// Pertenencia múltiple al panel lateral (alimentos, accesorios, limpieza, jardín, pileta, marcas).
+export function seccionesDe(p: { nombre: string; marca?: string | null; categoria?: string | null }): string[] {
+  const n = norm(p.nombre);
+  const m = norm(p.marca ?? "");
+  const out: string[] = [];
+  const alimento = (p.categoria ?? "").toUpperCase().startsWith("ALIMENTO") || ES_ALIMENTO.test(n);
+  if (alimento) out.push("alimentos");
+  // Palabra completa en el nombre (sin tildes): gatito no entra en gato, y un producto puede estar en varias secciones.
+  if (/\bcachorros?\b/.test(n)) out.push("cachorros");
+  if (/\bgatitos?\b/.test(n)) out.push("gatitos");
+  if (/\bgatos?\b/.test(n)) out.push("gatos");
+  if (/\bperros?\b/.test(n)) out.push("perros");
+  if (ES_OTROS_PALABRA.test(n)) out.push("otros");
+  if (!alimento && (ES_ACCESORIO_MASCOTA.test(n) || ES_OTROS_PALABRA.test(n))) out.push("accesorios");
+  if (ES_HOGAR.test(n)) out.push("hogar");
+  if (ES_JARDIN.test(n)) out.push("jardin");
+  if (ES_PILETA.test(n)) out.push("pileta");
+  if (/saphirus/.test(n) || /saphirus/.test(m)) out.push("saphirus");
+  if (/walker/.test(n) || /walker/.test(m)) out.push("walker");
+  return out;
 }
 
 const ES_HOGAR = /lavandina|detergente|\bcif\b|jabon|esponja|trapo|franela|mopa|balde|walker|harpic|\bvim\b|\bpoet\b|ayudin|limpia|mr musculo|virulana|\bvela|percha|saphirus|difusor|ambiental|aromatiz|sahumerio|fosforo|encendedor|naftalina|lampar|bolsas|papel higienico|raid|matamosca|fuyi|glade|lysoform|pulverizador|barrendero|secador|cubo|rejilla|sopapa|pinos/;

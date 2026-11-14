@@ -101,3 +101,21 @@ export async function descargarArchivo(fileId: string): Promise<ArrayBuffer> {
   if (!res.ok) throw new Error(`Drive descarga ${fileId} respondió ${res.status}.`);
   return res.arrayBuffer();
 }
+
+// Hijos directos de una carpeta por ID (solo lectura): subcarpetas y archivos. Primera página (hasta 1000).
+export async function listarHijos(parentId: string): Promise<{ carpetas: { id: string; name: string }[]; archivos: ArchivoDrive[] }> {
+  const token = await tokenDeAcceso();
+  const r = await drive<{ files?: ArchivoDrive[] }>(token, '/files', {
+    q: `'${parentId}' in parents and trashed = false`,
+    fields: 'files(id,name,mimeType,modifiedTime,size)',
+    orderBy: 'name',
+    pageSize: '1000',
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true',
+  });
+  const todos = r.files ?? [];
+  return {
+    carpetas: todos.filter((f) => f.mimeType === 'application/vnd.google-apps.folder').map((f) => ({ id: f.id, name: f.name })),
+    archivos: todos.filter((f) => f.mimeType !== 'application/vnd.google-apps.folder'),
+  };
+}

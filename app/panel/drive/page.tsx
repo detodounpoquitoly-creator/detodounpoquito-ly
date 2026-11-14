@@ -90,7 +90,14 @@ export default async function DrivePage({
     sb.from("proveedores").select("id_proveedor,razon_social").ilike("estado", "activo").order("razon_social"),
   ]);
 
-  const compsAll = (compsRes.data ?? []) as unknown as Comp[];
+  // Acciones por proveedor + tipo (regla_impacto_proveedor). Sin regla -> null: la grilla lo muestra como "Sin regla (a Revisión)".
+  const { data: reglasDrive, error: errReglasDrive } = await sb.from("regla_impacto_proveedor").select("id_proveedor,tipo_comprobante,accion_cta_cte,accion_stock");
+  if (errReglasDrive) throw errReglasDrive;
+  const reglaDrive = new Map((reglasDrive ?? []).map((r) => [`${r.id_proveedor}|${r.tipo_comprobante}`, r]));
+  const compsAll = ((compsRes.data ?? []) as unknown as Comp[]).map((c) => {
+    const r = reglaDrive.get(`${c.id_proveedor}|${c.tipo_comprobante}`);
+    return { ...c, accion_cta_cte: r?.accion_cta_cte ?? null, accion_stock: r?.accion_stock ?? null };
+  });
   const movsAll = (movsRes.data ?? []) as unknown as MovGrilla[];
   const items = (itemsRes.data ?? []) as unknown as Item[];
   const provs = provsRes.data ?? [];

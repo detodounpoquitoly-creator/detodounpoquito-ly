@@ -1,41 +1,16 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { X, Sparkles } from "lucide-react";
-import { SECCIONES_TIENDA, SECCION_FRACCIONADOS } from "@/lib/secciones-tienda";
+import { SECCIONES_PANEL, SECCION_FRACCIONADOS } from "@/lib/secciones-tienda";
 
 // Conteos por sección: "" = todos los productos; cada key de sección; SECCION_FRACCIONADOS.
 export type Conteos = Record<string, number>;
 
-const MASCOTAS = ["perro", "gato", "otros"];
-const POR_MASCOTA = SECCIONES_TIENDA.filter((s) => MASCOTAS.includes(s.key));
-// Fraccionados va primero en "Más productos"; el resto sale de lib/secciones-tienda.ts.
-const MAS = [
-  { key: SECCION_FRACCIONADOS, nombre: "Fraccionados", icono: "⚖️" },
-  ...SECCIONES_TIENDA.filter((s) => !MASCOTAS.includes(s.key)),
-];
-
-function Grupo({ titulo, abierto, onToggle, children }: { titulo: string; abierto: boolean; onToggle: () => void; children: React.ReactNode }) {
-  return (
-    <div className="border-t border-line pt-2">
-      <button type="button" aria-expanded={abierto} onClick={onToggle}
-        className="flex w-full items-center justify-between py-1.5 text-xs font-bold uppercase tracking-[0.15em] text-muted transition-colors hover:text-accent">
-        {titulo}
-        <span aria-hidden className={`transition-transform duration-300 ${abierto ? "rotate-180" : ""}`}>▾</span>
-      </button>
-      <div inert={!abierto} className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${abierto ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
-        <div className="overflow-hidden">
-          <div className="flex flex-col gap-1 pb-2">{children}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Item({ activo, onClick, icono, nombre, n }: { activo: boolean; onClick: () => void; icono: string; nombre: string; n: number }) {
+function Item({ activo, onClick, icono, nombre, n, sub = false }: { activo: boolean; onClick: () => void; icono: string; nombre: string; n: number; sub?: boolean }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={activo}
-      className={`flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-all duration-200 active:scale-95 ${activo ? "bg-accent font-semibold text-accent-fg shadow-md shadow-accent/20" : "hover:bg-hover"}`}>
-      <span aria-hidden className="text-base leading-none">{icono}</span>
+      className={`flex items-center gap-2 rounded-lg py-2 pr-3 text-left transition-all duration-200 active:scale-95 ${sub ? "pl-8 text-[13px]" : "px-3 text-sm"} ${activo ? "bg-accent font-semibold text-accent-fg shadow-md shadow-accent/20" : "hover:bg-hover"}`}>
+      <span aria-hidden className={`${sub ? "text-sm" : "text-base"} leading-none`}>{icono}</span>
       <span className="flex-1">{nombre}</span>
       <span className={`text-xs tabular-nums ${activo ? "opacity-90" : "text-muted"}`}>{n}</span>
     </button>
@@ -50,9 +25,6 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
   onCerrarMovil: () => void;
   onAsistente: () => void;
 }) {
-  const [gMascota, setGMascota] = useState(true);
-  const [gMas, setGMas] = useState(true);
-
   // En el celular: Esc cierra el cajón y el fondo no se mueve mientras está abierto.
   useEffect(() => {
     if (!abiertoMovil) return;
@@ -71,17 +43,18 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
       </button>
       <div className="flex flex-col gap-1">
         <Item activo={seccion === ""} onClick={() => elegir("")} icono="✨" nombre="Todas" n={conteos[""] ?? 0} />
+        <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Control comercial</p>
+        <Item activo={seccion === SECCION_FRACCIONADOS} onClick={() => elegir(SECCION_FRACCIONADOS)} icono="⚖️" nombre="Fraccionados" n={conteos[SECCION_FRACCIONADOS] ?? 0} />
+        {SECCIONES_PANEL.map((s) => (
+          <div key={s.key} className="flex flex-col gap-1">
+            {s.key === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
+            <Item activo={seccion === s.key} onClick={() => elegir(s.key)} icono={s.icono} nombre={s.nombre} n={conteos[s.key] ?? 0} />
+            {s.subs?.map((sub) => (
+              <Item key={sub.key} sub activo={seccion === sub.key} onClick={() => elegir(sub.key)} icono={sub.icono} nombre={sub.nombre} n={conteos[sub.key] ?? 0} />
+            ))}
+          </div>
+        ))}
       </div>
-      <Grupo titulo="Por mascota" abierto={gMascota} onToggle={() => setGMascota((v) => !v)}>
-        {POR_MASCOTA.map((s) => (
-          <Item key={s.key} activo={seccion === s.key} onClick={() => elegir(s.key)} icono={s.icono} nombre={s.nombre} n={conteos[s.key] ?? 0} />
-        ))}
-      </Grupo>
-      <Grupo titulo="Más productos" abierto={gMas} onToggle={() => setGMas((v) => !v)}>
-        {MAS.map((s) => (
-          <Item key={s.key} activo={seccion === s.key} onClick={() => elegir(s.key)} icono={s.icono} nombre={s.nombre} n={conteos[s.key] ?? 0} />
-        ))}
-      </Grupo>
     </>
   );
 

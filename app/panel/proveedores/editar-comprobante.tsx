@@ -372,7 +372,7 @@ export default function EditarComprobante({
                               )}
                               {!busqLoading && busqTerm.length >= 2 && busqResultados.length === 0 && (
                                 <div className="flex items-center gap-2">
-                                  <p className="text-xs text-muted">Sin resultados para "{busqTerm}".</p>
+                                  <p className="text-xs text-muted">Sin resultados para &quot;{busqTerm}&quot;.</p>
                                   <a href="/panel/stock/nuevo" target="_blank" rel="noreferrer" className={btn + " text-xs"}>
                                     + Crear producto nuevo
                                   </a>

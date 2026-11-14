@@ -217,6 +217,7 @@ CREATE TABLE public.historial_costos_producto (
   tipo_fuente character varying(20) NOT NULL,
   numero_documento character varying(50),
   cantidad_unitaria integer,
+  descuento_pct numeric(5,2) DEFAULT 0 NOT NULL,
   fecha_registro timestamp with time zone DEFAULT now(),
   CONSTRAINT historial_costos_producto_id_producto_id_proveedor_precio_u_key UNIQUE (id_producto, id_proveedor, precio_unitario, fecha_documento),
   CONSTRAINT historial_costos_producto_pkey PRIMARY KEY (id_historial),
@@ -291,6 +292,23 @@ CREATE TABLE public.items_venta (
   CONSTRAINT items_venta_id_venta_fkey FOREIGN KEY (id_venta) REFERENCES ventas(id_venta) ON DELETE CASCADE
 );
 ALTER TABLE public.items_venta ENABLE ROW LEVEL SECURITY;
+
+-- tabla: listas_importadas
+CREATE TABLE public.listas_importadas (
+  id_lista_importada bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  id_proveedor integer NOT NULL,
+  nombre_lista text NOT NULL,
+  fecha_lista date NOT NULL,
+  usuario_responsable text NOT NULL,
+  filas_totales integer DEFAULT 0 NOT NULL,
+  resumen jsonb DEFAULT '{}'::jsonb NOT NULL,
+  estado_final text NOT NULL,
+  fecha_registro timestamp without time zone DEFAULT now() NOT NULL,
+  CONSTRAINT listas_importadas_pkey PRIMARY KEY (id_lista_importada),
+  CONSTRAINT listas_importadas_estado_check CHECK ((estado_final = ANY (ARRAY['aplicado'::text, 'aplicado_con_errores'::text])))
+);
+CREATE INDEX listas_importadas_proveedor_idx ON public.listas_importadas USING btree (id_proveedor, fecha_lista DESC);
+ALTER TABLE public.listas_importadas ENABLE ROW LEVEL SECURITY;
 
 -- tabla: margenes_categoria
 CREATE TABLE public.margenes_categoria (

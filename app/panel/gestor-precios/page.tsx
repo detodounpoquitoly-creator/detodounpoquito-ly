@@ -32,7 +32,8 @@ interface HistorialResponse {
 
 export default function GestorPreciosPage() {
   const [productos, setProductos] = useState<Producto[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Arranca en true: la carga inicial del montaje está pendiente desde el primer render.
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [showHistorialModal, setShowHistorialModal] = useState(false);
@@ -119,8 +120,19 @@ export default function GestorPreciosPage() {
     setShowAumentoModal(true);
   };
 
+  // Carga inicial: la respuesta llega por promesa y se descarta si el componente se desmonta.
   useEffect(() => {
-    cargarProductos();
+    let vigente = true;
+    fetch("/api/admin/precios/listado")
+      .then(async (res) => {
+        if (!vigente) return;
+        if (!res.ok) { setProductos([]); return; }
+        const data: PreciosResponse = await res.json();
+        if (vigente) setProductos(data.productos);
+      })
+      .catch((err) => { if (vigente) setError(err instanceof Error ? err.message : "Error desconocido"); })
+      .finally(() => { if (vigente) setLoading(false); });
+    return () => { vigente = false; };
   }, []);
 
   return (
@@ -193,7 +205,7 @@ export default function GestorPreciosPage() {
       )}
 
       {!loading && productos.length === 0 && !error && (
-        <div className="text-center py-12 text-gray-500">Hacé clic en "Actualizar productos"</div>
+        <div className="text-center py-12 text-gray-500">Hacé clic en &quot;Actualizar productos&quot;</div>
       )}
 
       {showHistorialModal && selectedProducto && (

@@ -1,8 +1,7 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
-import { supabaseAdmin } from '@/lib/supabase/admin';
-import { procesarComprobante, type ItemComprobante } from '@/lib/scripts/procesar-comprobante';
+import { labelTipoComprobante, movimientoDeTipo } from '@/lib/tipos-comprobante';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -10,95 +9,235 @@ const supabase = createClient(
 );
 
 type ItemInput = {
-  id_producto?: number | null;
+  id_producto: number;
   descripcion?: string;
   cantidad: number;
   precio_unitario: number;
   descuento_pct?: number;
-  actualizar_costo?: boolean; // ya no se usa: los costos los aplica procesarComprobante al aprobar
+  actualizar_costo?: boolean; // si debe actualizar precios tabla
 };
 
-// POST: alta de comprobante. Única vía de escritura: delega en procesarComprobante (duplicados, cuadre,
-// aprobación, cuenta corriente, stock y costos). Usa la sesión del administrador porque las RPCs validan auth.uid().
-// Los flags imputa_cta_cte / imputa_stock / movimiento_tipo que envía el formulario los calcula el trigger de la base.
+// POST: crear nuevo comprobante con ítems, stock, cta_cte y costos opcionales
 export async function POST(request: NextRequest) {
   try {
-    const { sb, user, rol, nombre } = await usuarioActual();
+    const { user, rol } = await usuarioActual();
     if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
-    if (rol !== 'administrador') return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+    if (rol !== 'administrador' && rol !== 'vendedor') {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+    }
 
-    const b = await request.json();
-    const subtotal = Number(b.subtotal ?? 0);
-    const totalIva = Number(b.total_iva ?? 0);
-    const totalPerc = Number(b.total_percepciones ?? 0);
-    const retenciones = Number(b.retenciones ?? 0);
-
-    const items: ItemComprobante[] = (Array.isArray(b.items) ? (b.items as ItemInput[]) : []).map((it) => {
-      const descuento = Number(it.descuento_pct ?? 0);
-      const cantidad = Number(it.cantidad);
-      const precio = Number(it.precio_unitario);
-      return {
-        descripcion_original: (it.descripcion ?? '').trim(),
-        codigo_proveedor: null,
-        cantidad,
-        precio_unitario: precio,
-        descuento_pct: descuento,
-        importe_total: Math.round(cantidad * precio * (1 - descuento / 100) * 100) / 100,
-        id_producto: it.id_producto || null,
-      };
-    });
-
-    const res = await procesarComprobante(sb, {
-      id_proveedor: Number(b.id_proveedor),
-      tipo_comprobante: String(b.tipo_comprobante ?? ''),
-      numero_comprobante: String(b.numero_comprobante ?? ''),
-      fecha_comprobante: String(b.fecha_comprobante ?? ''),
+    const body = await request.json();
+    const {
+      id_proveedor,
+      tipo_comprobante,
+      movimiento_tipo, // 'debe' | 'haber' | 'neutral' — viene del frontend
+      numero_comprobante,
+      fecha_comprobante,
       subtotal,
-      total_iva: totalIva,
-      total_percepciones: totalPerc,
-      total_comprobante: Number(b.total_comprobante),
+      total_iva,
+      total_percepciones,
+      retenciones,
+      total_comprobante,
+      imputa_cta_cte,
+      imputa_stock,
       items,
-      usuario_responsable: nombre || user.email || 'admin',
-    }, {
-      // Por defecto se aprueba y aplica, como hacía esta ruta. Con aprobar: false queda CARGADO.
-      aprobar: b.aprobar !== false,
-      lectorIngresos: supabaseAdmin(),
-    });
+    }: {
+      id_proveedor: number;
+      tipo_comprobante: string;
+      movimiento_tipo: 'debe' | 'haber' | 'neutral';
+      numero_comprobante: string;
+      fecha_comprobante: string;
+      subtotal?: number;
+      total_iva?: number;
+      total_percepciones?: number;
+      retenciones?: number;
+      total_comprobante: number;
+      imputa_cta_cte: boolean;
+      imputa_stock: boolean;
+      items?: ItemInput[];
+    } = body;
 
-    const fallo = ['invalido', 'sin_permiso', 'duplicado', 'error'].includes(res.estado);
-    if (fallo) {
-      const status = { invalido: 400, sin_permiso: 403, duplicado: 409, error: 500 }[res.estado as string] ?? 500;
-      const error = res.pasos.filter((p) => !p.ok).map((p) => p.detalle).join('; ') || 'Error al crear el comprobante';
-      return NextResponse.json({ ok: false, error, estado: res.estado, pasos: res.pasos }, { status });
+    // Validaciones básicas
+    if (!id_proveedor || !tipo_comprobante || !numero_comprobante || !fecha_comprobante || total_comprobante == null) {
+      return NextResponse.json({ error: 'Faltan campos obligatorios' }, { status: 400 });
+    }
+    if (imputa_stock && (!items || items.length === 0)) {
+      return NextResponse.json({ error: 'Se requieren ítems cuando imputa stock' }, { status: 400 });
     }
 
-    // procesarComprobante no guarda retenciones: la columna la sigue escribiendo esta ruta, como antes.
-    if (retenciones > 0 && res.id_comprobante != null) {
-      await (sb as unknown as SupabaseClient).from('comprobantes_compra').update({ retenciones }).eq('id_comprobante', res.id_comprobante);
+    // 1. Crear el comprobante
+    const { data: comp, error: compErr } = await supabase
+      .from('comprobantes_compra')
+      .insert({
+        id_proveedor,
+        tipo_comprobante,
+        numero_comprobante,
+        fecha_comprobante,
+        subtotal: subtotal ?? 0,
+        total_iva: total_iva ?? 0,
+        total_percepciones: total_percepciones ?? 0,
+        retenciones: retenciones ?? 0,
+        total_comprobante,
+        imputa_cta_cte: !!imputa_cta_cte,
+        imputa_stock: !!imputa_stock,
+        estado: 'PENDIENTE',
+        usuario_responsable: user.email ?? user.id, // columna NOT NULL en la base
+      })
+      .select('id_comprobante')
+      .single();
+
+    if (compErr) {
+      if (compErr.code === '23505') {
+        return NextResponse.json({ error: 'Ya existe un comprobante con ese número para este proveedor' }, { status: 409 });
+      }
+      throw compErr;
+    }
+    const id_comprobante = comp.id_comprobante as number;
+
+    const costos_actualizados: { id_producto: number; precio_anterior: number | null; precio_nuevo: number }[] = [];
+
+    // 2. Procesar ítems
+    if (items && items.length > 0) {
+      const itemsInsert = items.map((it) => ({
+        id_comprobante,
+        id_producto: it.id_producto || null,
+        descripcion_original: it.descripcion ?? '',
+        cantidad: it.cantidad,
+        precio_unitario: it.precio_unitario,
+        descuento_pct: it.descuento_pct ?? 0,
+        importe_total: Math.round(it.cantidad * it.precio_unitario * (1 - (it.descuento_pct ?? 0) / 100) * 100) / 100,
+        estado_coincidencia: it.id_producto ? 'COINCIDENCIA' : 'PENDIENTE',
+        accion: imputa_stock ? 'INGRESO' : null,
+      }));
+
+      const { error: itemsErr } = await supabase.from('items_compra').insert(itemsInsert);
+      if (itemsErr) throw itemsErr;
+
+      // 3. Stock (si imputa_stock): actualiza productos y deja movimiento origen='COMPRA' con referencia = id del comprobante
+      //    (misma traza que registrar_compra en schema.sql), para que corregir_impacto_comprobante pueda revertirlo.
+      if (imputa_stock) {
+        for (const it of items) {
+          if (!it.id_producto) continue;
+          const { data: prod, error: errProd } = await supabase
+            .from('productos')
+            .select('stock_actual')
+            .eq('id_producto', it.id_producto)
+            .single();
+          if (errProd) throw errProd;
+
+          const stockResultante = Number(prod.stock_actual) + Number(it.cantidad);
+          const { error: errStock } = await supabase
+            .from('productos')
+            .update({ stock_actual: stockResultante })
+            .eq('id_producto', it.id_producto);
+          if (errStock) throw errStock;
+
+          const { error: errMovStock } = await supabase.from('movimientos_stock').insert({
+            id_producto: it.id_producto,
+            tipo_movimiento: 'ENTRADA',
+            cantidad: Number(it.cantidad),
+            stock_resultante: stockResultante,
+            origen: 'COMPRA',
+            referencia_id: String(id_comprobante),
+            usuario_responsable: user.email ?? user.id,
+          });
+          if (errMovStock) throw errMovStock;
+        }
+      }
+
+      // 4. Costos (si algún ítem tiene actualizar_costo = true)
+      const itemsConCosto = items.filter((it) => it.actualizar_costo && it.id_producto);
+      for (const it of itemsConCosto) {
+        // Precio anterior
+        const { data: precioActual } = await supabase
+          .from('precios')
+          .select('costo_unitario')
+          .eq('id_producto', it.id_producto)
+          .single();
+
+        const precio_anterior = precioActual?.costo_unitario ?? null;
+
+        // Upsert precios
+        await supabase
+          .from('precios')
+          .upsert(
+            { id_producto: it.id_producto, costo_unitario: it.precio_unitario, fecha_actualizacion: new Date().toISOString() },
+            { onConflict: 'id_producto' }
+          );
+
+        // Historial
+        await supabase.from('historial_costos_producto').insert({
+          id_producto: it.id_producto,
+          id_proveedor,
+          precio_unitario: it.precio_unitario,
+          fecha_documento: fecha_comprobante,
+          tipo_fuente: 'comprobante',
+          numero_documento: numero_comprobante,
+          cantidad_unitaria: it.cantidad,
+        });
+
+        costos_actualizados.push({
+          id_producto: it.id_producto!,
+          precio_anterior,
+          precio_nuevo: it.precio_unitario,
+        });
+      }
     }
 
-    // cargado / en_revision: el comprobante existe pero NO se aplicó. Los formularios solo miran el código HTTP
-    // (if (!r.ok)), así que se responde 422 con el motivo para que no muestren "guardado" como si estuviera aplicado.
-    if (res.estado === 'cargado' || res.estado === 'en_revision') {
-      const motivo = res.pasos.filter((p) => !p.ok).map((p) => p.detalle).join('; ');
-      const queda = res.estado === 'en_revision' ? 'queda en revisión' : 'queda cargado para revisión';
-      return NextResponse.json(
-        { ok: false, error: `Comprobante ${res.id_comprobante} guardado, pero no aplicado (${queda}): ${motivo}`, id_comprobante: res.id_comprobante, estado: res.estado, pasos: res.pasos },
-        { status: 422 }
-      );
+    // 5. Cuenta corriente (si imputa_cta_cte)
+    if (imputa_cta_cte) {
+      // Determinar si es DEBITO o CREDITO (movimiento de la base, o el del catálogo si no vino)
+      const esDebe = (movimiento_tipo ?? movimientoDeTipo(tipo_comprobante)) === 'debe';
+      const tipoMov = esDebe ? 'DEBITO' : 'CREDITO';
+
+      const label = labelTipoComprobante(tipo_comprobante);
+
+      // Saldo nuevo (se guarda también como saldo_resultante del movimiento, que la base exige NOT NULL)
+      const { data: ctaActual, error: errCtaLeer } = await supabase
+        .from('cuentas_proveedor')
+        .select('saldo_deuda')
+        .eq('id_proveedor', id_proveedor)
+        .maybeSingle();
+      if (errCtaLeer) throw errCtaLeer;
+
+      const saldoActual = Number(ctaActual?.saldo_deuda ?? 0);
+      const nuevoSaldo = esDebe
+        ? Math.round((saldoActual + total_comprobante) * 100) / 100
+        : Math.round((saldoActual - total_comprobante) * 100) / 100;
+
+      // Movimiento de CC: sin id_comprobante_ref (la columna no existe en la base); referencia = número del comprobante
+      const { error: movErr } = await supabase.from('movimientos_cuenta_proveedor').insert({
+        id_proveedor,
+        tipo: tipoMov,
+        importe: total_comprobante,
+        saldo_resultante: nuevoSaldo,
+        referencia_id: numero_comprobante,
+        concepto: `${label} ${numero_comprobante}`,
+        usuario_responsable: user.email ?? user.id,
+        fecha_operacion: fecha_comprobante,
+        es_credito: false,
+      });
+      if (movErr) throw movErr;
+
+      const { error: ctaErr } = await supabase
+        .from('cuentas_proveedor')
+        .upsert({ id_proveedor, saldo_deuda: nuevoSaldo }, { onConflict: 'id_proveedor' });
+      if (ctaErr) throw ctaErr;
+
+      // Traza de aplicación: sin esto corregir_impacto_comprobante no puede revertir la CC después
+      const { error: marcaErr } = await supabase
+        .from('comprobantes_compra')
+        .update({ cta_cte_aplicada_at: new Date().toISOString(), signo_cta_cte: esDebe ? 1 : -1 })
+        .eq('id_comprobante', id_comprobante);
+      if (marcaErr) throw marcaErr;
     }
 
-    return NextResponse.json(
-      { ok: true, id_comprobante: res.id_comprobante, estado: res.estado, pasos: res.pasos },
-      { status: 201 }
-    );
+    return NextResponse.json({ ok: true, id_comprobante, costos_actualizados }, { status: 201 });
   } catch (error) {
     console.error('Error creando comprobante:', error);
     return NextResponse.json({ error: 'Error al crear el comprobante' }, { status: 500 });
   }
 }
-
-// GET: lista de comprobantes con filtros opcionales
 export async function GET(request: NextRequest) {
   try {
     const { user } = await usuarioActual();
@@ -113,7 +252,7 @@ export async function GET(request: NextRequest) {
 
     let q = supabase
       .from('comprobantes_compra')
-      .select('id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,total_iva,total_percepciones,retenciones,imputa_cta_cte,imputa_stock,estado,proveedores(id_proveedor,razon_social,condicion_iva)')
+      .select('id_comprobante,id_proveedor,tipo_comprobante,numero_comprobante,fecha_comprobante,total_comprobante,total_iva,total_percepciones,retenciones,imputa_cta_cte,imputa_stock,estado,proveedores(id_proveedor,razon_social,condicion_iva)')
       .order('fecha_comprobante', { ascending: false })
       .order('id_comprobante', { ascending: false })
       .limit(limit);
@@ -125,7 +264,22 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await q;
     if (error) throw error;
-    return NextResponse.json(data ?? []);
+
+    // Acciones por proveedor + tipo (regla_impacto_proveedor). Sin regla -> null: la UI muestra "Sin regla (a Revisión)".
+    const { data: reglas, error: errReglas } = await supabase
+      .from('regla_impacto_proveedor')
+      .select('id_proveedor,tipo_comprobante,accion_cta_cte,accion_stock');
+    if (errReglas) throw errReglas;
+    const reglaMap = new Map((reglas ?? []).map((r) => [`${r.id_proveedor}|${r.tipo_comprobante}`, r]));
+    const conAcciones = (data ?? []).map((c) => {
+      const regla = reglaMap.get(`${c.id_proveedor}|${c.tipo_comprobante}`);
+      return {
+        ...c,
+        accion_cta_cte: regla?.accion_cta_cte ?? null,
+        accion_stock: regla?.accion_stock ?? null,
+      };
+    });
+    return NextResponse.json(conAcciones);
   } catch (error) {
     console.error('Error listando comprobantes:', error);
     return NextResponse.json({ error: 'Error al listar comprobantes' }, { status: 500 });

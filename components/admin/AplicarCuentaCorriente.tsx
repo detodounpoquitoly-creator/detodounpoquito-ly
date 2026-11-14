@@ -18,17 +18,25 @@ export default function AplicarCuentaCorriente() {
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [nombres, setNombres] = useState<Record<number, string>>({});
 
-  async function cargarSaldos() {
-    const [c, p] = await Promise.all([
+  // Consulta sin tocar estado; el resultado se aplica después (en el montaje, dentro de una promesa).
+  function pedirSaldos() {
+    return Promise.all([
       supabase.from('cuentas_proveedor').select('id_proveedor, saldo_deuda').order('saldo_deuda', { ascending: false }),
       supabase.from('proveedores').select('id_proveedor, razon_social'),
     ]);
+  }
+  function aplicarSaldos([c, p]: Awaited<ReturnType<typeof pedirSaldos>>) {
     setCuentas((c.data || []) as Cuenta[]);
     const m: Record<number, string> = {};
-    (p.data || []).forEach((x: any) => { m[x.id_proveedor] = x.razon_social; });
+    (p.data || []).forEach((x: { id_proveedor: number; razon_social: string }) => { m[x.id_proveedor] = x.razon_social; });
     setNombres(m);
   }
-  useEffect(() => { cargarSaldos(); }, []);
+  async function cargarSaldos() { aplicarSaldos(await pedirSaldos()); }
+  useEffect(() => {
+    let vigente = true;
+    pedirSaldos().then((r) => { if (vigente) aplicarSaldos(r); });
+    return () => { vigente = false; };
+  }, []);
 
   async function correr(simular: boolean) {
     if (!simular && !window.confirm('Se van a escribir los movimientos en la cuenta corriente de los proveedores. ¿Aplicar?')) return;

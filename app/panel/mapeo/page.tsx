@@ -5,16 +5,23 @@ import MapeoItems, { type ItemSinVincular, type Producto } from "./mapeo-items";
 
 export const dynamic = "force-dynamic";
 
-function normItem(i: any): ItemSinVincular {
+type ProveedorRef = { id_proveedor: number; razon_social: string } | null;
+type CompRef = { tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; proveedores: ProveedorRef | ProveedorRef[] } | null;
+type ItemCrudo = {
+  id_item: number; codigo_proveedor: string | null; descripcion_original: string; cantidad: number; precio_unitario: number; importe_total: number;
+  comprobantes_compra: CompRef | CompRef[];
+};
+
+function normItem(i: ItemCrudo): ItemSinVincular {
   const comp = Array.isArray(i.comprobantes_compra) ? i.comprobantes_compra[0] : i.comprobantes_compra;
   const prov = Array.isArray(comp?.proveedores) ? comp.proveedores[0] : comp?.proveedores;
   return {
     id_item: i.id_item,
     codigo_proveedor: i.codigo_proveedor,
     descripcion_original: i.descripcion_original,
-    cantidad: i.cantidad,
-    precio_unitario: i.precio_unitario,
-    importe_total: i.importe_total,
+    cantidad: String(i.cantidad),
+    precio_unitario: String(i.precio_unitario),
+    importe_total: String(i.importe_total),
     tipo_comprobante: comp?.tipo_comprobante ?? "",
     numero_comprobante: comp?.numero_comprobante ?? "",
     fecha_comprobante: comp?.fecha_comprobante ?? "",
