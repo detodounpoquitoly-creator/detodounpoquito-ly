@@ -2,19 +2,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { normalizarFrase, tablaAsistente, type ComandoAsistente, type EstadoComando } from "@/lib/asistente";
+import { normalizarFrase, tablaAsistente, TIPOS_ACCION, type ComandoAsistente, type EstadoComando } from "@/lib/asistente";
+import Dictado from "./dictado";
 
-// Acciones que el asistente puede guardar. Fase 1: se guardan, no se ejecutan desde la voz.
-const TIPOS_ACCION = [
-  { k: "confirmar_stock", label: "Confirmar stock real" },
-  { k: "descontar_stock", label: "Descontar stock (futuro)" },
-  { k: "agregar_stock", label: "Agregar stock (futuro)" },
-  { k: "cambiar_costo", label: "Cambiar costo (futuro)" },
-  { k: "cambiar_retencion", label: "Cambiar retención (futuro)" },
-  { k: "cambiar_percepcion", label: "Cambiar percepción (futuro)" },
-  { k: "cambiar_iva", label: "Cambiar IVA (futuro)" },
-  { k: "poner_oferta", label: "Poner en oferta (futuro)" },
-];
+const BUCKET = "asistente-entrenamiento";
+const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+type Propuesta = { frase: string; accion: string; accion_tipo: string | null; parametros: Record<string, unknown> };
 
 const ETIQUETA: Record<EstadoComando, string> = { pendiente: "Pendiente", aprobado: "Aprobado", rechazado: "Rechazado" };
 const COLOR: Record<EstadoComando, string> = {
@@ -27,10 +20,11 @@ const COLOR: Record<EstadoComando, string> = {
 export default function Entrenamiento() {
   const [comandos, setComandos] = useState<ComandoAsistente[]>([]);
   const [filtro, setFiltro] = useState<EstadoComando | "todos">("pendiente");
-  const [frase, setFrase] = useState("");
-  const [accion, setAccion] = useState("");
-  const [tipo, setTipo] = useState("");
+  const [texto, setTexto] = useState("");
+  const [imagen, setImagen] = useState<File | null>(null);
+  const [propuesta, setPropuesta] = useState<Propuesta | null>(null);
   const [params, setParams] = useState("");
+  const [trabajando, setTrabajando] = useState(false);
   const [msg, setMsg] = useState("");
   const [cargando, setCargando] = useState(true);
 
@@ -38,7 +32,7 @@ export default function Entrenamiento() {
   const leer = useCallback(() => {
     const sb = supabaseBrowser();
     return tablaAsistente(sb, "asistente_comandos")
-      .select("id,frase,frase_norm,accion,estado,created_at")
+      .select("id,frase,frase_norm,accion,estado,created_at,imagen_path")
       .order("created_at", { ascending: false })
       .limit(500)
       .then((r) => r) as unknown as Promise<{ data: ComandoAsistente[] | null; error: { message: string } | null }>;
@@ -72,32 +66,73 @@ export default function Entrenamiento() {
     if (!error) await cargar();
   }
 
-  async function agregar(e: React.FormEvent) {
-    e.preventDefault();
-    const f = frase.trim();
+  function elegirImagen(f: File | null | undefined) {
     if (!f) return;
+    if (!EXT[f.type]) { setMsg("La imagen tiene que ser JPG, PNG o WebP."); return; }
+    if (f.size > 4 * 1024 * 1024) { setMsg("La imagen pesa más de 4 MB."); return; }
+    setMsg("");
+    setImagen(f);
+  }
+
+  // 1. La IA arma una propuesta (frase, acción, parámetros) a partir de lo escrito, dictado o fotografiado.
+  async function interpretar() {
+    if (!texto.trim() && !imagen) return;
+    setTrabajando(true);
+    setMsg("");
+    const fd = new FormData();
+    fd.append("texto", texto);
+    if (imagen) fd.append("imagen", imagen);
+    try {
+      const r = await fetch("/api/asistente/entrenar", { method: "POST", body: fd });
+      const j = await r.json();
+      if (!r.ok) setMsg(j.error ?? "No se pudo interpretar.");
+      else {
+        setPropuesta(j.propuesta as Propuesta);
+        setParams(JSON.stringify(j.propuesta.parametros ?? {}, null, 2));
+      }
+    } catch {
+      setMsg("Sin conexión con el servidor.");
+    } finally {
+      setTrabajando(false);
+    }
+  }
+
+  // 2. El administrador revisa la propuesta y la confirma: se sube la imagen (si hay) y se guarda como aprobado.
+  async function guardar() {
+    if (!propuesta?.frase.trim()) return;
     let parametros: Record<string, unknown>;
     try {
       parametros = params.trim() ? JSON.parse(params) : {};
       if (typeof parametros !== "object" || parametros === null || Array.isArray(parametros)) throw new Error();
     } catch {
-      setMsg("Los parámetros tienen que ser un objeto JSON, por ejemplo {\"producto\": \"Canario\", \"cantidad\": 20}.");
+      setMsg("Los datos avanzados no están bien escritos. Corregilos o dejalos vacíos.");
       return;
     }
+    setTrabajando(true);
     const sb = supabaseBrowser();
-    const { error } = await tablaAsistente(sb, "asistente_comandos").upsert(
-      { frase: f, frase_norm: normalizarFrase(f), accion: accion.trim() || null, accion_tipo: tipo || null, parametros, estado: "aprobado", aprobado_at: new Date().toISOString() },
-      { onConflict: "frase_norm", ignoreDuplicates: false },
-    );
+    let imagen_path: string | null = null;
+    if (imagen) {
+      imagen_path = `${crypto.randomUUID()}.${EXT[imagen.type]}`;
+      const { error: errImg } = await sb.storage.from(BUCKET).upload(imagen_path, imagen, { contentType: imagen.type });
+      if (errImg) { setMsg(`No se pudo subir la imagen: ${errImg.message}`); setTrabajando(false); return; }
+    }
+    const f = propuesta.frase.trim();
+    const fila: Record<string, unknown> = { frase: f, frase_norm: normalizarFrase(f), accion: propuesta.accion.trim() || null, accion_tipo: propuesta.accion_tipo || null, parametros, estado: "aprobado", aprobado_at: new Date().toISOString() };
+    if (imagen_path) fila.imagen_path = imagen_path;
+    const { error } = await tablaAsistente(sb, "asistente_comandos").upsert(fila, { onConflict: "frase_norm", ignoreDuplicates: false });
+    setTrabajando(false);
     if (error) setMsg(`No se pudo guardar: ${error.message}`);
     else {
       setMsg(`Comando "${f}" guardado como aprobado.`);
-      setFrase("");
-      setAccion("");
-      setTipo("");
-      setParams("");
+      setTexto(""); setImagen(null); setPropuesta(null); setParams("");
       await cargar();
     }
+  }
+
+  async function verImagen(path: string) {
+    const { data, error } = await supabaseBrowser().storage.from(BUCKET).createSignedUrl(path, 300);
+    if (error || !data) setMsg("No se pudo abrir la imagen.");
+    else window.open(data.signedUrl, "_blank", "noopener");
   }
 
   const visibles = comandos.filter((c) => filtro === "todos" || c.estado === filtro);
@@ -110,21 +145,65 @@ export default function Entrenamiento() {
         <Link href="/panel/asistente" className="text-sm text-muted underline">Volver al asistente</Link>
       </div>
       <p className="text-sm text-muted">
-        Acá caen las frases que el asistente no reconoce. Aprobá las que querés que entienda, y rechazá las que no. Un comando solo se reconoce si coincide exactamente con una frase aprobada.
+        Enseñale al asistente escribiendo, dictando o subiendo una imagen. Abajo caen las frases que no reconoce: aprobá las que querés que entienda y rechazá las que no.
       </p>
 
-      <form onSubmit={agregar} className="flex flex-wrap gap-2 rounded-lg border border-line bg-panel p-3">
-        <input value={frase} onChange={(e) => setFrase(e.target.value)} placeholder="Frase (ej: abrir bolsa de canario)" className={`${input} min-w-64 flex-1`} />
-        <input value={accion} onChange={(e) => setAccion(e.target.value)} placeholder="Descripción de la acción" className={`${input} w-56`} />
-        <select value={tipo} onChange={(e) => setTipo(e.target.value)} className={`${input} w-56`} aria-label="Tipo de acción">
-          <option value="">Sin tipo de acción</option>
-          {TIPOS_ACCION.map((t) => <option key={t.k} value={t.k}>{t.label}</option>)}
-        </select>
-        <textarea value={params} onChange={(e) => setParams(e.target.value)} placeholder='Parámetros JSON, ej: {"producto": "Canario", "cantidad": 20}' rows={2} className={`${input} min-w-64 flex-1 font-mono`} />
-        <button type="submit" disabled={!frase.trim()} className="rounded-lg border border-accent bg-accent/10 px-3 py-2 text-sm font-semibold text-accent hover:bg-accent/20 disabled:opacity-50">
-          Agregar como aprobado
-        </button>
-      </form>
+      <div className="space-y-3 rounded-lg border border-line bg-panel p-3">
+        <label className="text-sm font-semibold" htmlFor="entr-texto">Contale al asistente qué tiene que aprender</label>
+        <textarea
+          id="entr-texto"
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          onPaste={(e) => { const f = Array.from(e.clipboardData.files).find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); elegirImagen(f); } }}
+          placeholder="Escribilo como lo dirías vos. Ej: cuando diga 'abrí una bolsa de canario', descontá una bolsa de canario del stock"
+          rows={3}
+          className={`${input} w-full`}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Dictado onTexto={(t) => setTexto((v) => (v.trim() ? `${v.trim()} ${t}` : t))} onError={setMsg} />
+          <label className="cursor-pointer rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:bg-hover">
+            Subir imagen
+            <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { elegirImagen(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          <label className="cursor-pointer rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:bg-hover">
+            Sacar foto
+            <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { elegirImagen(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          {imagen && <span className="text-sm text-muted">{imagen.name} <button type="button" onClick={() => setImagen(null)} className="underline">quitar</button></span>}
+          <button type="button" onClick={interpretar} disabled={trabajando || (!texto.trim() && !imagen)} className="ml-auto rounded-lg border border-accent bg-accent/10 px-3 py-2 text-sm font-semibold text-accent hover:bg-accent/20 disabled:opacity-50">
+            {trabajando && !propuesta ? "Interpretando…" : "Interpretar"}
+          </button>
+        </div>
+        <p className="text-xs text-muted">También podés pegar una imagen con Ctrl+V dentro del cuadro.</p>
+
+        {propuesta && (
+          <div className="space-y-2 rounded-lg border border-accent/40 p-3">
+            <p className="text-sm font-semibold">Esto es lo que entendí. Revisalo y confirmalo:</p>
+            <label className="block text-xs text-muted">Cuando digas
+              <input value={propuesta.frase} onChange={(e) => setPropuesta({ ...propuesta, frase: e.target.value })} className={`${input} mt-1 w-full text-fg`} />
+            </label>
+            <label className="block text-xs text-muted">El asistente tiene que
+              <textarea value={propuesta.accion} onChange={(e) => setPropuesta({ ...propuesta, accion: e.target.value })} rows={2} className={`${input} mt-1 w-full text-fg`} />
+            </label>
+            <label className="block text-xs text-muted">Tipo de acción
+              <select value={propuesta.accion_tipo ?? ""} onChange={(e) => setPropuesta({ ...propuesta, accion_tipo: e.target.value || null })} className={`${input} mt-1 w-full text-fg`}>
+                <option value="">Sin tipo de acción</option>
+                {TIPOS_ACCION.map((t) => <option key={t.k} value={t.k}>{t.label}</option>)}
+              </select>
+            </label>
+            <details className="text-xs text-muted">
+              <summary className="cursor-pointer">Datos avanzados</summary>
+              <textarea value={params} onChange={(e) => setParams(e.target.value)} rows={3} className={`${input} mt-1 w-full font-mono text-fg`} />
+            </details>
+            <div className="flex gap-2">
+              <button type="button" onClick={guardar} disabled={trabajando || !propuesta.frase.trim()} className="rounded-lg border border-accent bg-accent/10 px-3 py-2 text-sm font-semibold text-accent hover:bg-accent/20 disabled:opacity-50">
+                {trabajando ? "Guardando…" : "Confirmar y guardar"}
+              </button>
+              <button type="button" onClick={() => setPropuesta(null)} className="rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover">Descartar</button>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="flex gap-2 text-sm">
         {(["pendiente", "aprobado", "rechazado", "todos"] as const).map((k) => (
@@ -148,7 +227,7 @@ export default function Entrenamiento() {
               {visibles.map((c) => (
                 <tr key={c.id} className="border-t border-line">
                   <td className="p-2">{c.frase}</td>
-                  <td className="p-2 text-muted">{c.accion ?? "—"}</td>
+                  <td className="p-2 text-muted">{c.accion ?? "—"}{c.imagen_path && <> <button onClick={() => verImagen(c.imagen_path!)} className="underline">ver imagen</button></>}</td>
                   <td className="p-2"><span className={`rounded px-2 py-0.5 text-xs font-semibold ${COLOR[c.estado]}`}>{ETIQUETA[c.estado]}</span></td>
                   <td className="p-2 text-muted">{new Date(c.created_at).toLocaleString("es-AR")}</td>
                   <td className="p-2 text-right">
