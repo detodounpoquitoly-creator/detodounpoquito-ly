@@ -59,7 +59,19 @@ export default function Microfono() {
       const r = await fetch("/api/asistente/voz", { method: "POST", body: fd });
       const j = await r.json();
       if (!r.ok) setError(j.error ?? "No se pudo procesar el comando.");
-      else setResp(j as Respuesta);
+      else {
+        const base = j as Respuesta;
+        // Si no es un comando aprobado, la IA interpreta lo que dijiste (solo administrador; el vendedor ve el mensaje original).
+        if (base.estado !== "aprobado" && base.texto) {
+          const ia = await fetch("/api/asistente", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mensajes: [{ rol: "user", texto: base.texto }] }),
+          }).then(async (x) => (x.ok ? ((await x.json()) as { texto?: string }) : null)).catch(() => null);
+          if (ia?.texto) base.mensaje = ia.texto;
+        }
+        setResp(base);
+      }
     } catch {
       setError("Sin conexión con el servidor.");
     } finally {

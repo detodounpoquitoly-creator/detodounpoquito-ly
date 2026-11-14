@@ -54,19 +54,27 @@ async function llamarOpenAICompatible(url: string, key: string, modelo: string, 
   return String(data?.choices?.[0]?.message?.content ?? "");
 }
 
-async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[], system: string): Promise<string> {
+type Imagen = { tipo: string; datos: string };
+const TIPOS_IMAGEN = ["image/jpeg", "image/png", "image/webp"];
+
+async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[], system: string, imagen?: Imagen): Promise<string> {
+  // La imagen (si hay) se adjunta al último mensaje del usuario.
+  const msgs = messages.map((m, i) => imagen && i === messages.length - 1
+    ? { role: m.role, content: [{ type: "image", source: { type: "base64", media_type: imagen.tipo, data: imagen.datos } }, { type: "text", text: m.content }] }
+    : m);
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-    body: JSON.stringify({ model: modelo, max_tokens: 400, system, messages }),
+    body: JSON.stringify({ model: modelo, max_tokens: 600, system, messages: msgs }),
   });
   if (!res.ok) throw new Error(`api.anthropic.com respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
   return String(data?.content?.[0]?.text ?? "");
 }
 
-async function consultarIA(messages: Mensaje[], system: string): Promise<Interpretacion> {
-  const proveedor = (process.env.IA_PROVEEDOR || "groq").trim().toLowerCase();
+async function consultarIA(messages: Mensaje[], system: string, imagen?: Imagen): Promise<Interpretacion> {
+  // Leer imágenes solo lo hace Anthropic; sin imagen se respeta IA_PROVEEDOR.
+  const proveedor = imagen ? "anthropic" : (process.env.IA_PROVEEDOR || "groq").trim().toLowerCase();
   let raw: string;
   if (proveedor === "grok") {
     raw = await llamarOpenAICompatible(
@@ -90,6 +98,7 @@ async function consultarIA(messages: Mensaje[], system: string): Promise<Interpr
       process.env.ANTHROPIC_MODEL || "claude-haiku-5-5",
       messages,
       system,
+      imagen,
     );
   } else {
     throw new Error(`IA_PROVEEDOR="${proveedor}" no es válido (usar grok, groq o anthropic)`);
@@ -120,7 +129,9 @@ export async function POST(req: NextRequest) {
   let interpretacion: Interpretacion;
   try {
     const extra = await entrenamiento(sb).catch(() => "");
-    interpretacion = await consultarIA(messages, SYSTEM + extra);
+    const im = body?.imagen;
+    const imagen: Imagen | undefined = im && TIPOS_IMAGEN.includes(im.tipo) && typeof im.datos === "string" && im.datos.length < 5_000_000 ? { tipo: im.tipo, datos: im.datos } : undefined;
+    interpretacion = await consultarIA(messages, SYSTEM + extra, imagen);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("Asistente: fallo de IA:", msg.slice(0, 300));
