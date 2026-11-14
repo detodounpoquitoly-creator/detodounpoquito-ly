@@ -10,6 +10,17 @@ export default function VoiceAssistant() {
   const [cargando, setCargando] = useState(false);
   const [escuchando, setEscuchando] = useState(false);
   const [error, setError] = useState("");
+  const [imagen, setImagen] = useState<{ tipo: string; datos: string; nombre: string } | null>(null);
+
+  // Imagen para que el asistente la lea: JPG/PNG/WebP de hasta 3 MB (se envía en base64).
+  function elegirImagen(f: File | null | undefined) {
+    if (!f) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) return setError("La imagen tiene que ser JPG, PNG o WebP.");
+    if (f.size > 3 * 1024 * 1024) return setError("La imagen pesa más de 3 MB.");
+    const lector = new FileReader();
+    lector.onload = () => { setError(""); setImagen({ tipo: f.type, datos: String(lector.result).split(",")[1] ?? "", nombre: f.name }); };
+    lector.readAsDataURL(f);
+  }
 
   type VozReco = {
     lang: string; continuous: boolean; interimResults: boolean;
@@ -45,8 +56,9 @@ export default function VoiceAssistant() {
   }, []);
 
   async function procesarComando(comando: string) {
-    const texto = comando.toLowerCase();
-    const nuevos: Msg[] = [...msgs, { rol: "user", texto: comando }];
+    // Con imagen adjunta no se usan los comandos por frase: la lee la IA.
+    const texto = imagen ? "" : comando.toLowerCase();
+    const nuevos: Msg[] = [...msgs, { rol: "user", texto: imagen ? `${comando} 🖼️ ${imagen.nombre}` : comando }];
     setMsgs(nuevos);
     setCargando(true);
     setError("");
@@ -154,8 +166,9 @@ export default function VoiceAssistant() {
         const r = await fetch("/api/asistente", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mensajes: nuevos })
+          body: JSON.stringify({ mensajes: nuevos, imagen: imagen ? { tipo: imagen.tipo, datos: imagen.datos } : undefined })
         });
+        setImagen(null);
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error ?? "Error en el asistente.");
         setMsgs([...nuevos, { rol: "model", texto: j.texto }]);
@@ -193,8 +206,8 @@ export default function VoiceAssistant() {
   }
 
   async function enviarManual() {
-    if (!txt.trim() || cargando) return;
-    procesarComando(txt);
+    if ((!txt.trim() && !imagen) || cargando) return;
+    procesarComando(txt.trim() || "Mirá esta imagen y decime qué ves o qué tengo que hacer.");
     setTxt("");
   }
 
@@ -223,18 +236,24 @@ export default function VoiceAssistant() {
       )}
 
       {error && <p className="text-sm text-red-500">{error}</p>}
+      {imagen && <p className="text-sm text-muted">🖼️ {imagen.nombre} <button type="button" onClick={() => setImagen(null)} className="underline">quitar</button></p>}
 
       <div className="flex gap-2">
         <input
           value={txt}
           onChange={(e) => setTxt(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && enviarManual()}
+          onPaste={(e) => { const f = Array.from(e.clipboardData.files).find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); elegirImagen(f); } }}
           placeholder="Ej: 'Vendí 2 alimento perro' o 'Ingresaron 10 juguetes'"
           className="w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent"
         />
+        <label className="cursor-pointer whitespace-nowrap rounded-lg border border-line px-3 py-2 text-sm hover:bg-hover" title="Adjuntar imagen">
+          🖼️
+          <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { elegirImagen(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
         <button
           onClick={enviarManual}
-          disabled={cargando || !txt.trim()}
+          disabled={cargando || (!txt.trim() && !imagen)}
           className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-50"
         >
           {cargando ? "…" : "Enviar"}
