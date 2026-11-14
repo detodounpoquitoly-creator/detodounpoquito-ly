@@ -50,6 +50,7 @@ export default function ImagenesPage() {
         .from("productos")
         .select("id_producto,nombre,categoria")
         .or("imagen_url.is.null,imagen_url.eq.")
+        .is("id_producto_padre", null) // los hijos (fraccionados) heredan la imagen del padre: no se listan
         .order("nombre")
         .order("id_producto")
         .range(a, a + 999);
@@ -171,7 +172,7 @@ export default function ImagenesPage() {
         </>
       ) : (
         <>
-          <p className="text-sm opacity-70">Productos con la imagen vacía. Pegá una URL o subí un archivo (JPG, PNG o WebP, hasta 500 KB): al guardar, el producto sale de esta lista.</p>
+          <p className="text-sm opacity-70">Productos con la imagen vacía. Pegá una URL o subí un archivo (JPG, PNG o WebP, hasta 500 KB): al guardar, el producto sale de esta lista. Las presentaciones fraccionadas heredan la imagen del producto padre, por eso no aparecen acá.</p>
           <input value={q} onChange={(e) => { setQ(e.target.value); setHasta(POR_VEZ); }} placeholder="Buscar por nombre o categoría…"
             className="w-full max-w-md rounded-md border border-line bg-panel px-3 py-2 text-sm" />
           {filtrados.length === 0 ? (
