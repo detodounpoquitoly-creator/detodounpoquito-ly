@@ -61,13 +61,25 @@ export async function POST(req: NextRequest) {
   try {
     let raw: string;
     if (hayImagen) {
-      const key = process.env.OPENROUTER_API_KEY?.trim();
-      if (!key) throw new Error("Falta OPENROUTER_API_KEY en el servidor (se necesita para leer imágenes).");
+      const key = process.env.ANTHROPIC_API_KEY?.trim();
+      if (!key) throw new Error("Falta ANTHROPIC_API_KEY en el servidor (se necesita para leer imágenes).");
       const b64 = Buffer.from(await imagen.arrayBuffer()).toString("base64");
-      raw = await consultar("https://openrouter.ai/api/v1/chat/completions", key, process.env.OPENROUTER_VISION_MODEL || "anthropic/claude-haiku-4-5", [
-        { type: "text", text: texto || "Mirá la imagen y proponé qué tiene que aprender el asistente." },
-        { type: "image_url", image_url: { url: `data:${imagen.type};base64,${b64}` } },
-      ]);
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: process.env.ANTHROPIC_MODEL || "claude-haiku-5-5",
+          max_tokens: 600,
+          system: SYSTEM,
+          temperature: 0.1,
+          messages: [{ role: "user", content: [
+            { type: "image", source: { type: "base64", media_type: imagen.type, data: b64 } },
+            { type: "text", text: texto || "Mirá la imagen y proponé qué tiene que aprender el asistente." },
+          ] }],
+        }),
+      });
+      if (!res.ok) throw new Error(`api.anthropic.com respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      raw = String((await res.json())?.content?.[0]?.text ?? "");
     } else {
       const key = process.env.GROQ_API_KEY?.trim() || process.env.Grock_API_Key?.trim();
       if (!key) throw new Error("Falta GROQ_API_KEY en el servidor.");
