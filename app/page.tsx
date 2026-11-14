@@ -37,7 +37,8 @@ export default async function Home() {
   const { sb, user, rol } = await usuarioActual();
   const [p, m, c] = await Promise.all([
     traerTodo((a, b) => sb.from("catalogo_web").select("*").order("categoria").order("nombre").order("id_producto").range(a, b)),
-    user ? sb.from("medios_pago").select("id_medio,nombre").eq("activo", true).order("id_medio") : Promise.resolve({ data: [] as Medio[] }),
+    // Los medios de pago se muestran también a invitados: se leen con el cliente admin (dato público id+nombre).
+    supabaseAdmin().from("medios_pago").select("id_medio,nombre").eq("activo", true).order("id_medio"),
     sb.from("configuracion").select("clave,valor"),
   ]);
   const conf = Object.fromEntries((c.data ?? []).map((r) => [r.clave, r.valor ?? ""]));

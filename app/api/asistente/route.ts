@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
+import { tablaAsistente } from "@/lib/asistente";
 
 // Asistente del administrador. El proveedor de IA sale de IA_PROVEEDOR: groq (default) | grok | anthropic.
 // Si la llamada falla, se devuelve el error real (no hay respuestas predefinidas).
@@ -14,6 +15,21 @@ const SYSTEM =
   'Si el usuario quiere vender, ingresar mercadería, actualizar costo o buscar, devolvé este formato: {"accion": "vender" | "ingresar" | "actualizar_costo" | "buscar", "producto": "nombre", "cantidad": numero, "precio": numero}. ' +
   'Si la intención no es operativa, devolvé {"accion": "chat", "texto": "tu respuesta corta en español rioplatense"}. Respondé solo el JSON.';
 
+// Lo que el administrador le enseñó (comandos aprobados e instrucciones) se suma al prompt, acotado en tamaño.
+const MAX_ENTRENAMIENTO = 4000;
+async function entrenamiento(sb: unknown): Promise<string> {
+  const [c, i] = await Promise.all([
+    tablaAsistente(sb, "asistente_comandos").select("frase,accion,accion_tipo,parametros").eq("estado", "aprobado").order("created_at", { ascending: false }).limit(60).then((r) => r) as unknown as Promise<{ data: { frase: string; accion: string | null; parametros: unknown }[] | null }>,
+    tablaAsistente(sb, "asistente_instrucciones").select("titulo,texto").order("created_at", { ascending: false }).limit(20).then((r) => r) as unknown as Promise<{ data: { titulo: string; texto: string }[] | null }>,
+  ]);
+  const lineas = [
+    ...(i.data ?? []).map((x) => `- ${x.titulo}: ${x.texto}`),
+    ...(c.data ?? []).map((x) => `- Si dice "${x.frase}": ${x.accion ?? "sin descripción"} ${JSON.stringify(x.parametros ?? {})}`),
+  ];
+  if (!lineas.length) return "";
+  return ("\n\nLo que el administrador te enseñó (tenelo en cuenta al interpretar):\n" + lineas.join("\n")).slice(0, MAX_ENTRENAMIENTO);
+}
+
 function clave(nombres: string[]): string {
   for (const n of nombres) {
     const v = process.env[n];
@@ -22,13 +38,13 @@ function clave(nombres: string[]): string {
   throw new Error(`Falta la clave: definí una de estas variables en Vercel: ${nombres.join(", ")}`);
 }
 
-async function llamarOpenAICompatible(url: string, key: string, modelo: string, messages: Mensaje[]): Promise<string> {
+async function llamarOpenAICompatible(url: string, key: string, modelo: string, messages: Mensaje[], system: string): Promise<string> {
   const res = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: modelo,
-      messages: [{ role: "system", content: SYSTEM }, ...messages],
+      messages: [{ role: "system", content: system }, ...messages],
       response_format: { type: "json_object" },
       temperature: 0.1,
     }),
@@ -38,18 +54,18 @@ async function llamarOpenAICompatible(url: string, key: string, modelo: string, 
   return String(data?.choices?.[0]?.message?.content ?? "");
 }
 
-async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[]): Promise<string> {
+async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[], system: string): Promise<string> {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-    body: JSON.stringify({ model: modelo, max_tokens: 400, system: SYSTEM, messages, temperature: 0.1 }),
+    body: JSON.stringify({ model: modelo, max_tokens: 400, system, messages, temperature: 0.1 }),
   });
   if (!res.ok) throw new Error(`api.anthropic.com respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
   return String(data?.content?.[0]?.text ?? "");
 }
 
-async function consultarIA(messages: Mensaje[]): Promise<Interpretacion> {
+async function consultarIA(messages: Mensaje[], system: string): Promise<Interpretacion> {
   const proveedor = (process.env.IA_PROVEEDOR || "groq").trim().toLowerCase();
   let raw: string;
   if (proveedor === "grok") {
@@ -58,6 +74,7 @@ async function consultarIA(messages: Mensaje[]): Promise<Interpretacion> {
       clave(["XAI_API_KEY", "GROK_API_KEY", "Grock_API_Key"]),
       process.env.XAI_MODEL || "grok-3-mini",
       messages,
+      system,
     );
   } else if (proveedor === "groq") {
     raw = await llamarOpenAICompatible(
@@ -65,12 +82,14 @@ async function consultarIA(messages: Mensaje[]): Promise<Interpretacion> {
       clave(["GROQ_API_KEY"]),
       process.env.GROQ_MODEL || "openai/gpt-oss-20b",
       messages,
+      system,
     );
   } else if (proveedor === "anthropic") {
     raw = await llamarAnthropic(
       clave(["ANTHROPIC_API_KEY"]),
       process.env.ANTHROPIC_MODEL || "claude-haiku-5-5",
       messages,
+      system,
     );
   } else {
     throw new Error(`IA_PROVEEDOR="${proveedor}" no es válido (usar grok, groq o anthropic)`);
@@ -83,7 +102,7 @@ async function consultarIA(messages: Mensaje[]): Promise<Interpretacion> {
 }
 
 export async function POST(req: NextRequest) {
-  const { user, rol } = await usuarioActual();
+  const { sb, user, rol } = await usuarioActual();
   if (!user) return NextResponse.json({ error: "Tenés que iniciar sesión." }, { status: 401 });
   if (rol !== "administrador") return NextResponse.json({ error: "Solo el administrador puede usar el chat." }, { status: 403 });
 
@@ -100,7 +119,8 @@ export async function POST(req: NextRequest) {
 
   let interpretacion: Interpretacion;
   try {
-    interpretacion = await consultarIA(messages);
+    const extra = await entrenamiento(sb).catch(() => "");
+    interpretacion = await consultarIA(messages, SYSTEM + extra);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("Asistente: fallo de IA:", msg.slice(0, 300));

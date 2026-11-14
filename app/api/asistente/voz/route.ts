@@ -1,11 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
+import { ErrorTranscripcion, transcribir } from "@/lib/transcribir";
 import { normalizarFrase, tablaAsistente, type ComandoAsistente } from "@/lib/asistente";
 
 // Voz del asistente (fase 1): transcribe con Groq Whisper, compara 100% contra comandos aprobados
 // y registra el uso. No ejecuta acciones: eso queda para una fase posterior con confirmación.
-const MAX_BYTES = 4 * 1024 * 1024;
-const MODELO_VOZ = "whisper-large-v3-turbo";
 
 export async function POST(req: NextRequest) {
   const { sb, user, rol } = await usuarioActual();
@@ -14,36 +13,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No tenés permiso para usar el asistente." }, { status: 403 });
   }
 
-  const key = process.env.GROQ_API_KEY || process.env.Grock_API_Key;
-  if (!key) return NextResponse.json({ error: "Falta la clave de Groq en el servidor." }, { status: 500 });
-
   const form = await req.formData().catch(() => null);
   const audio = form?.get("audio");
-  if (!(audio instanceof Blob) || audio.size === 0) {
-    return NextResponse.json({ error: "No se recibió audio." }, { status: 400 });
-  }
-  if (audio.size > MAX_BYTES) {
-    return NextResponse.json({ error: "La grabación es demasiado larga. Probá con un comando más corto." }, { status: 413 });
-  }
+  if (!(audio instanceof Blob)) return NextResponse.json({ error: "No se recibió audio." }, { status: 400 });
 
   // 1. Transcripción
-  const fd = new FormData();
-  fd.append("file", audio, "comando.webm");
-  fd.append("model", MODELO_VOZ);
-  fd.append("language", "es");
-  fd.append("response_format", "json");
-  const tr = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}` },
-    body: fd,
-  });
-  if (!tr.ok) {
-    const detalle = await tr.text().catch(() => "");
-    console.error("Groq transcripción respondió con error:", tr.status, detalle.slice(0, 300));
-    return NextResponse.json({ error: `No se pudo transcribir el audio (Groq ${tr.status}).` }, { status: 502 });
+  let texto: string;
+  try {
+    texto = await transcribir(audio);
+  } catch (e) {
+    if (e instanceof ErrorTranscripcion) return NextResponse.json({ error: e.message }, { status: e.status });
+    throw e;
   }
-  const { text } = (await tr.json()) as { text?: string };
-  const texto = (text ?? "").trim();
   if (!texto) {
     return NextResponse.json({ texto: "", estado: "vacio", mensaje: "No se escuchó nada. Mantené el micrófono apretado mientras hablás." });
   }

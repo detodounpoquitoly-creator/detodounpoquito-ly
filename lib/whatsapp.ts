@@ -1,6 +1,6 @@
 // WhatsApp del negocio (formato internacional Argentina móvil: 54 9 + área + número)
 export const WA_NUMERO = "5493415040620";
-export const SITIO = "https://dtup-web.vercel.app";
+export const SITIO = process.env.NEXT_PUBLIC_SITIO || "https://detodounpoquito.vercel.app";
 
 export const waContacto = (texto = "Hola! Quería hacer una consulta en De Todo Un Poquito.") =>
   `https://wa.me/${WA_NUMERO}?text=${encodeURIComponent(texto)}`;

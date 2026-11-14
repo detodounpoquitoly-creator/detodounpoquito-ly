@@ -3,6 +3,18 @@
 
 export type EstadoComando = "pendiente" | "aprobado" | "rechazado";
 
+// Acciones que el asistente puede guardar. Fase 1: se guardan, no se ejecutan desde la voz.
+export const TIPOS_ACCION = [
+  { k: "confirmar_stock", label: "Confirmar stock real" },
+  { k: "descontar_stock", label: "Descontar stock (futuro)" },
+  { k: "agregar_stock", label: "Agregar stock (futuro)" },
+  { k: "cambiar_costo", label: "Cambiar costo (futuro)" },
+  { k: "cambiar_retencion", label: "Cambiar retención (futuro)" },
+  { k: "cambiar_percepcion", label: "Cambiar percepción (futuro)" },
+  { k: "cambiar_iva", label: "Cambiar IVA (futuro)" },
+  { k: "poner_oferta", label: "Poner en oferta (futuro)" },
+];
+
 export type ComandoAsistente = {
   id: number;
   frase: string;
@@ -10,6 +22,7 @@ export type ComandoAsistente = {
   accion: string | null;
   estado: EstadoComando;
   created_at: string;
+  imagen_path?: string | null;
 };
 
 // Normaliza una frase para comparar: minúsculas, sin tildes, sin signos, espacios simples.

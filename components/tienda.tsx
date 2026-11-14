@@ -54,6 +54,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const [abierto, setAbierto] = useState(false);
   // Medio de pago por defecto: el primero de la lista (la lista viene del servidor, no cambia en la visita).
   const [medio, setMedio] = useState(() => (medios[0] ? String(medios[0].id_medio) : "")); const [nota, setNota] = useState("");
+  // Datos de contacto cuando compra un invitado (sin cuenta).
+  const [nombre, setNombre] = useState(""); const [telefono, setTelefono] = useState("");
   const [msg, setMsg] = useState<{ok:boolean;t:string}|null>(null); const [env, setEnv] = useState(false);
   const [listo, setListo] = useState(false); // carrito leído del navegador: recién ahí se guarda
   // Orden aleatorio de la grilla: se sortea en el navegador al montar (no en el servidor, para no romper la hidratación).
@@ -167,6 +169,9 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const subtotal = lineas.reduce((a, p) => a + precioDe(p) * num(cart[p.id_producto]), 0);
   const montoDescuento = descuento ? Math.round(subtotal * descuento.pct) / 100 : 0;
   const total = subtotal - montoDescuento;
+  // Invitados: no se ofrece Mercado Pago (el checkout online requiere cuenta); el resto se coordina por WhatsApp.
+  const mediosVisibles = medios.filter((m) => logueado || !m.nombre.toLowerCase().includes("mercado"));
+  const medioElegido = mediosVisibles.some((m) => String(m.id_medio) === medio) ? medio : (mediosVisibles[0] ? String(mediosVisibles[0].id_medio) : "");
 
   // Filtros activos, cada uno con su ✕ para quitarlo.
   const etiquetaSeccion = seccion === SECCION_FRACCIONADOS ? "Fraccionados" : nombreSeccion(seccion);
@@ -210,6 +215,8 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   async function confirmar() {
     const items = lineas.map((p) => ({ id_producto: p.id_producto, cantidad: num(cart[p.id_producto]) }));
     if (items.some((i) => !(i.cantidad > 0))) return setMsg({ ok:false, t:"Revisá las cantidades." });
+    if (!medioElegido) return setMsg({ ok:false, t:"No hay medios de pago disponibles." });
+    if (!logueado && (!nombre.trim() || !telefono.trim())) return setMsg({ ok:false, t:"Completá tu nombre y WhatsApp para hacer el pedido." });
     setEnv(true); setMsg(null);
 
     try {
@@ -223,9 +230,11 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
             cantidad: i.cantidad,
             precio_unitario: precioDe(lineas.find(p => p.id_producto === i.id_producto)!),
           })),
-          medio_pago: Number(medio),
-          direccion: "A definir",
+          medio_pago: Number(medioElegido),
           notas: nota || null,
+          codigo_ref: leerRef(),
+          nombre: logueado ? null : nombre.trim(),
+          telefono: logueado ? null : telefono.trim(),
         }),
       }).then(r => r.json());
 
@@ -234,7 +243,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
         return setMsg({ ok:false, t: res.error });
       }
 
-      const nombreMedio = medios.find(m => m.id_medio === Number(medio))?.nombre || "Mercado Pago";
+      const nombreMedio = medios.find(m => m.id_medio === Number(medioElegido))?.nombre || "el medio elegido";
 
       // 2. Si es Mercado Pago, redirigir a checkout
       if (nombreMedio.toLowerCase().includes("mercado")) {
@@ -244,18 +253,24 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
           body: JSON.stringify({ id_venta: res.id_venta }),
         }).then(r => r.json());
 
-        if (mpRes.url) {
-          window.location.assign(mpRes.url);
-          return;
+        if (!mpRes.url) {
+          setEnv(false);
+          return setMsg({ ok:false, t: mpRes.error || "No pudimos iniciar el pago. Probá de nuevo o elegí otro medio." });
         }
+        window.location.assign(mpRes.url);
+        return;
       }
 
       // 3. Otros medios: mostrar confirmación
-      setMsg({ ok:true, t:`¡Pedido #${res.id_venta} recibido! Pagás con ${nombreMedio.toLowerCase()} al retirar o recibir. Podés seguirlo en "Mis pedidos".` });
+      const siguiente = logueado
+        ? `Pagás con ${nombreMedio.toLowerCase()} al retirar o recibir. Podés seguirlo en "Mis pedidos".`
+        : "Te contactamos por WhatsApp para coordinar pago y entrega.";
+      setMsg({ ok:true, t:`¡Pedido #${res.id_venta} recibido! ${siguiente}` });
       setCart({});
       setPedidoHecho(true);
     } catch (e) {
-      setMsg({ ok:false, t: String(e) });
+      console.error(e);
+      setMsg({ ok:false, t:"No pudimos conectar con la tienda. Revisá tu conexión y probá de nuevo." });
     }
     setEnv(false);
   }
@@ -399,16 +414,18 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                   <div className="flex justify-between text-sm text-accent"><span>{descuento?.motivo === "premio" ? "Premio por recomendar" : "Bienvenida por recomendación"} ({descuento?.pct}%)</span><span>−{money(montoDescuento)}</span></div>
                 </>}
                 <div className="flex items-baseline justify-between"><span className="text-muted">Total</span><span className="text-2xl font-bold">{money(total)}</span></div>
-                {!logueado ? (
-                  <Link href="/login" className="block rounded-lg bg-accent py-3 text-center text-sm font-semibold text-accent-fg">Ingresá para hacer tu pedido</Link>
-                ) : (
+                {!logueado && (
                   <>
-                    <select value={medio} onChange={(e) => setMedio(e.target.value)} className={campo}>{medios.map((m) => <option key={m.id_medio} value={m.id_medio}>{m.nombre}</option>)}</select>
-                    <textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={2} placeholder="Retiro en el local o envío (indicá dirección) y cualquier aclaración" className={campo} />
-                    {msg && !msg.ok && <p className="text-sm text-accent">{msg.t}</p>}
-                    <button onClick={confirmar} disabled={env} className="w-full rounded-lg bg-accent py-3 text-sm font-semibold text-accent-fg disabled:opacity-50">{env ? "Enviando..." : "Confirmar pedido"}</button>
+                    <input value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="name" placeholder="Tu nombre" className={campo} />
+                    <input value={telefono} onChange={(e) => setTelefono(e.target.value)} autoComplete="tel" inputMode="tel" placeholder="Tu WhatsApp" className={campo} />
+                    <p className="text-xs text-muted">Te contactamos por WhatsApp para coordinar pago y entrega.</p>
                   </>
                 )}
+                <select value={medioElegido} onChange={(e) => setMedio(e.target.value)} className={campo}>{mediosVisibles.map((m) => <option key={m.id_medio} value={m.id_medio}>{m.nombre}</option>)}</select>
+                <textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={2} placeholder="Retiro en el local o envío (indicá dirección) y cualquier aclaración" className={campo} />
+                {msg && !msg.ok && <p role="alert" className="text-sm text-accent">{msg.t}</p>}
+                <button onClick={confirmar} disabled={env} className="w-full rounded-lg bg-accent py-3 text-sm font-semibold text-accent-fg disabled:opacity-50">{env ? "Enviando..." : "Confirmar pedido"}</button>
+                {!logueado && <Link href="/login" className="block text-center text-xs text-muted hover:text-accent">¿Ya tenés cuenta? Ingresá</Link>}
               </div>
             )}
           </aside>
