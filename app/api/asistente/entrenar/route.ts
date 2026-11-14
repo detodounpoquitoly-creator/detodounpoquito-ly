@@ -71,7 +71,6 @@ export async function POST(req: NextRequest) {
           model: process.env.ANTHROPIC_MODEL || "claude-haiku-5-5",
           max_tokens: 600,
           system: SYSTEM,
-          temperature: 0.1,
           messages: [{ role: "user", content: [
             { type: "image", source: { type: "base64", media_type: imagen.type, data: b64 } },
             { type: "text", text: texto || "Mirá la imagen y proponé qué tiene que aprender el asistente." },

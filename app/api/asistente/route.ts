@@ -58,7 +58,7 @@ async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[],
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-    body: JSON.stringify({ model: modelo, max_tokens: 400, system, messages, temperature: 0.1 }),
+    body: JSON.stringify({ model: modelo, max_tokens: 400, system, messages }),
   });
   if (!res.ok) throw new Error(`api.anthropic.com respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
