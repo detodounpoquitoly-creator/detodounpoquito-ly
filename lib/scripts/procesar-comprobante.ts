@@ -345,7 +345,7 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   // 7. Aprobación: requisito de aplicar_cta_cte y de v_costos_comprobante.
   const apr = await sb.rpc("resolver_comprobante", { p_id: idComp, p_accion: "APROBAR", p_nota: "Aprobado por proceso automático", ...imputa });
   if (apr.error) { paso("aprobar", false, apr.error.message); return { estado: "error", id_comprobante: idComp, pasos }; }
-  const flags = await sb.from("comprobantes_compra").select("imputa_cta_cte, imputa_stock").eq("id_comprobante", idComp).single();
+  const flags = await sb.from("comprobantes_compra").select("imputa_cta_cte, imputa_stock, cta_cte_aplicada_at").eq("id_comprobante", idComp).single();
   if (flags.error) { paso("aprobar", false, flags.error.message); return { estado: "error", id_comprobante: idComp, pasos }; }
   paso("aprobar", true, `APROBADO (cta cte: ${flags.data.imputa_cta_cte ? "sí" : "no"}, stock: ${flags.data.imputa_stock ? "sí" : "no"}).`);
 
@@ -354,6 +354,9 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   // conciliación y el flujo sigue con stock y costos.
   if (!flags.data.imputa_cta_cte) paso("aplicar_cta_cte", true, "No imputa a cuenta corriente.");
   else if (d.id_proveedor === PROVEEDOR_EXCLUIDO_CTA_CTE) paso("aplicar_cta_cte", true, "aplicar_cta_cte excluye al proveedor 3.");
+  // En algunas bases resolver_comprobante(APROBAR) ya imputa el asiento y marca cta_cte_aplicada_at (con las
+  // mismas reglas). Ahí la simulación ve 0 pendientes y antes se guardaba una conciliación falsa: se saltea.
+  else if (flags.data.cta_cte_aplicada_at) paso("aplicar_cta_cte", true, "Ya imputado a cuenta corriente al aprobar.");
   else {
     const sim = await sb.rpc("aplicar_cta_cte", { p_simular: true });
     if (sim.error) paso("aplicar_cta_cte", false, sim.error.message);
