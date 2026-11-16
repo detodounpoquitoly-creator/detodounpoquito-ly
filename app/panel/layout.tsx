@@ -22,6 +22,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     ...SECCIONES.filter((s) => !("menu" in s) && (puede(rol, permisos, s.k) || (s.k === "productos" && puede(rol, permisos, "stock"))))
       .map((s) => ({ href: s.href, label: s.label, icon: ICONOS[s.k] })),
     { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
+    ...(rol === "administrador" ? [{ href: "/panel/ingreso/confirmar-stock", label: "Confirmar stock real", icon: PackageCheck }] : []),
+    ...(rol === "administrador" ? [{ href: "/panel/ingreso/costos", label: "Costos de comprobantes", icon: Receipt }] : []),
     ...(rol === "administrador" || permisos.includes("productos.imagen") ? [{ href: "/panel/imagenes", label: "Confirmar imágenes", icon: Image }] : []),
     ...((rol === "administrador" || permisos.includes("productos.stock")) ? [{ href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift }] : []),

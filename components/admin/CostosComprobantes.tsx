@@ -17,6 +17,9 @@ export default function CostosComprobantes() {
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [soloCambios, setSoloCambios] = useState(true);
   const [q, setQ] = useState('');
+  const [proveedor, setProveedor] = useState('');
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -41,15 +44,32 @@ export default function CostosComprobantes() {
     return () => { vigente = false; };
   }, []);
 
-  const visibles = filas.filter((f) => (!soloCambios || cambia(f)) && (!q.trim() || f.nombre.toLowerCase().includes(q.trim().toLowerCase())));
+  const visibles = filas.filter((f) =>
+    (!soloCambios || cambia(f)) &&
+    (!q.trim() || f.nombre.toLowerCase().includes(q.trim().toLowerCase())) &&
+    (!proveedor || f.proveedor === proveedor) &&
+    (!desde || f.fecha_comprobante >= desde) &&
+    (!hasta || f.fecha_comprobante <= hasta)
+  );
+  // Lo que se carga es sólo lo tildado y visible: el filtro acota de verdad lo que se aplica.
+  const selVisibles = visibles.filter((f) => sel.has(f.id_producto));
+  const proveedores = useMemo(() => Array.from(new Set(filas.map((f) => f.proveedor))).sort((a, b) => a.localeCompare(b, 'es')), [filas]);
+
+  function tildarVisibles(tildar: boolean) {
+    setSel((s) => {
+      const n = new Set(s);
+      for (const f of visibles) { if (tildar) n.add(f.id_producto); else n.delete(f.id_producto); }
+      return n;
+    });
+  }
 
   function toggle(id: number) {
     setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   }
 
   async function aplicar() {
-    const ids = Array.from(sel);
-    if (ids.length === 0) { setMsg('No hay productos seleccionados.'); return; }
+    const ids = selVisibles.map((f) => f.id_producto);
+    if (ids.length === 0) { setMsg('No hay productos seleccionados en el filtro actual.'); return; }
     if (!window.confirm(`Se va a cargar el costo del comprobante en ${ids.length} productos. ¿Seguir?`)) return;
     setBusy(true); setMsg('');
     const { data, error } = await supabase.rpc('aplicar_costos_comprobantes', { p_productos: ids });
@@ -65,11 +85,28 @@ export default function CostosComprobantes() {
       <p style={{ color: '#4b5563', margin: '8px 0 12px' }}>
         Compara el costo actual de cada producto con el del último comprobante aprobado y vinculado (neto, sin IVA, con descuentos). Las diferencias de más del 50% quedan sin tildar para que las revises. Cada cambio queda en el historial de costos.
       </p>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '12px 0' }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto…" style={{ flex: 1, padding: 8, border: '1px solid #9ca3af', borderRadius: 6 }} />
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', margin: '12px 0' }}>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto…" style={{ flex: 1, minWidth: 220, padding: 8, border: '1px solid #9ca3af', borderRadius: 6 }} />
+        <select value={proveedor} onChange={(e) => setProveedor(e.target.value)} style={{ padding: 8, border: '1px solid #9ca3af', borderRadius: 6 }}>
+          <option value="">Todos los proveedores</option>
+          {proveedores.map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+        <label style={{ fontSize: 14 }}>Desde <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} style={{ padding: 7, border: '1px solid #9ca3af', borderRadius: 6 }} /></label>
+        <label style={{ fontSize: 14 }}>Hasta <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} style={{ padding: 7, border: '1px solid #9ca3af', borderRadius: 6 }} /></label>
         <label style={{ fontSize: 14 }}><input type="checkbox" checked={soloCambios} onChange={(e) => setSoloCambios(e.target.checked)} /> Solo con cambios</label>
-        <button style={btn} disabled={busy} onClick={aplicar}>Cargar costos ({sel.size})</button>
       </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', margin: '0 0 12px' }}>
+        <span style={{ fontSize: 13, color: '#4b5563' }}>{visibles.length} en pantalla · {selVisibles.length} tildados</span>
+        <button onClick={() => tildarVisibles(true)} style={{ ...btn, background: '#fff', color: '#1d4ed8' }}>Tildar los {visibles.length}</button>
+        <button onClick={() => tildarVisibles(false)} style={{ ...btn, background: '#fff', color: '#1d4ed8' }}>Destildar</button>
+        {(desde || hasta || proveedor || q) ? <button onClick={() => { setQ(''); setProveedor(''); setDesde(''); setHasta(''); }} style={{ ...btn, background: '#fff', color: '#1d4ed8' }}>Limpiar filtros</button> : null}
+        <button style={{ ...btn, marginLeft: 'auto' }} disabled={busy} onClick={aplicar}>Cargar costos ({selVisibles.length})</button>
+      </div>
+      {sel.size > selVisibles.length && (
+        <p style={{ color: '#92400e', fontSize: 13, margin: '0 0 8px' }}>
+          Hay {sel.size - selVisibles.length} tildados fuera del filtro: no se van a cargar.
+        </p>
+      )}
       {msg && <p style={{ color: msg.startsWith('Error') ? '#b91c1c' : '#047857', fontWeight: 600 }}>{msg}</p>}
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
