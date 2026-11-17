@@ -200,18 +200,31 @@ Deno.serve(async (req) => {
 
   const { data: alias } = await db.from("alias_producto_proveedor").select("descripcion_original, id_producto").eq("id_proveedor", idProv);
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  // Limpieza de basura OCR: algunos proveedores (Zamparo) dejan el precio y el dto pegados al final de la
+  // descripción (ej: "MR. PET GATO PREMIUM X 10KGS. 32900.00 20% 05%"). Se sacan para que las aliases matcheen.
+  const limpiarDescripcion = (d: string) => {
+    let t = String(d);
+    let m: RegExpMatchArray | null;
+    while ((m = t.match(/(\s+\d[\d.,]*%?)+\s*$/)) !== null) {
+      // Un número corto y suelto al final puede ser legítimo (ej: talle 40): solo se corta si hay %, decimales o 3+ dígitos.
+      if (!/%|\.\d|\d{3,}/.test(m[0])) break;
+      t = t.slice(0, m.index).trimEnd();
+    }
+    return t.trim();
+  };
   // Matcheo por EAN: prioridad 1 (el EAN es único). Después alias de proveedor.
   const { data: eans } = await db.from("productos").select("id_producto, codigo_ean").not("codigo_ean", "is", null);
   const porEan = new Map((eans ?? []).map((p: { codigo_ean: string; id_producto: number }) => [String(p.codigo_ean).trim(), p.id_producto]));
   const items = (x.items ?? []).filter((i) => i?.descripcion).map((i) => {
+    const desc = limpiarDescripcion(String(i.descripcion));
     const idEan = i.codigo ? porEan.get(String(i.codigo).trim()) : undefined;
-    const a = alias?.find((al) => norm(al.descripcion_original) === norm(String(i.descripcion)));
+    const a = alias?.find((al) => norm(al.descripcion_original) === norm(desc));
     const idProd = idEan ?? a?.id_producto ?? null;
     return {
       id_comprobante: comp.id_comprobante,
       id_producto: idProd,
       codigo_proveedor: i.codigo || null,
-      descripcion_original: String(i.descripcion),
+      descripcion_original: desc,
       cantidad: num(i.cantidad) ?? 0,
       precio_unitario: num(i.precio_unitario) ?? 0,
       descuento_pct: num(i.descuento_pct),
