@@ -26,6 +26,7 @@ type Form = {
   percepcion_pct: number;
   retencion_pct: number;
   descuento_pct: number;
+  es_insumo: boolean;
   es_fraccion: boolean;
   tipo_fraccion: string;
   cantidad_fraccion?: number | null;
@@ -45,7 +46,7 @@ type Form = {
 
 const vacio: Form = {
   codigo_interno: "", nombre: "", categoria: "", marca: "", descripcion: "",
-  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, descuento_pct: 0, es_fraccion: false, tipo_fraccion: "",
+  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, descuento_pct: 0, es_insumo: false, es_fraccion: false, tipo_fraccion: "",
   stock_actual: 0, stock_minimo: 0, estado: "ACTIVO", visible_web: false,
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
@@ -537,7 +538,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
   }
 
   async function actualizarCostoRapido(p: Form, campo: string, valor: number | boolean) {
-    if (!can("productos.costos")) return;
+    if ((campo === "precio_publico" || campo === "precio_reventa") ? !can("productos.precios") : !can("productos.costos")) return;
     const id = p.id_producto!;
     const updatesProd: Record<string, unknown> = { ...sello() };
     // precios no tiene usuario_actualizacion (solo productos): el update de precios lleva solo la fecha.
@@ -547,6 +548,9 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     else if (campo === "tiene_iva") updatesProd.tiene_iva = valor;
     else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
     else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
+    else if (campo === "precio_publico") updatesPrec.precio_publico = Number(valor);
+    else if (campo === "precio_reventa") updatesPrec.precio_reventa = Number(valor);
+    else if (campo === "es_insumo") updatesProd.es_insumo = Boolean(valor);
     else if (campo === "descuento_pct") {
       const pct = Number(valor);
       if (!Number.isFinite(pct) || pct < 0 || pct > 100) return setMsg(`${p.nombre}: el descuento tiene que estar entre 0 y 100 %.`);
@@ -796,6 +800,9 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <th className="p-2 text-center w-16">IVA</th>
                   <th className="p-2 text-right w-28">Costo c/IVA</th>
                   <th className="p-2 text-right w-20">Margen</th>
+                  <th className="p-2 text-right w-28">P. público</th>
+                  <th className="p-2 text-right w-28">Reventa</th>
+                  <th className="p-2 text-center w-16">Insumo</th>
                 </>
               )}
               <th className="p-2 text-center w-20">Cant.</th>
@@ -867,6 +874,21 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                         const m = (p.precio_publico / conIva - 1) * 100;
                         return <span className={m < 20 ? "text-accent" : "text-green-600"}>{m.toFixed(0)}%</span>;
                       })()}
+                    </td>
+                    <td className="p-2 text-right">
+                      <CeldaEditable valor={p.precio_publico} onGuardar={(v) => actualizarCostoRapido(p, "precio_publico", Number(v))} />
+                    </td>
+                    <td className="p-2 text-right">
+                      <CeldaEditable valor={p.precio_reventa} onGuardar={(v) => actualizarCostoRapido(p, "precio_reventa", Number(v))} />
+                    </td>
+                    <td className="p-2 text-center">
+                      <input
+                        type="checkbox"
+                        checked={!!p.es_insumo}
+                        disabled={!can("productos.costos")}
+                        onChange={(e) => actualizarCostoRapido(p, "es_insumo", e.target.checked)}
+                        title="Insumo: no se vende ni entra en la lista de compra"
+                      />
                     </td>
                   </>
                 )}
