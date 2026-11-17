@@ -199,6 +199,17 @@ export default function VoiceAssistant() {
         setCargando(false);
         return;
       }
+      // 6b. "Cargar a venta [producto]": abre Nueva venta con el producto cargado (cantidad 1)
+      else if (!imagen && /^cargar a venta\s+(.+)/.test(normalizarFrase(comando))) {
+        const nombre = normalizarFrase(comando).replace(/^cargar a venta\s+/, "");
+        const { data: prod } = await supabaseBrowser().from("productos").select("id_producto, nombre").eq("estado", "ACTIVO").ilike("nombre", `%${nombre}%`).limit(1).maybeSingle();
+        if (!prod) throw new Error(`No encontré el producto "${nombre}"`);
+        const href = `/panel/ventas?tab=nueva&agregar=${prod.id_producto}`;
+        router.push(href);
+        setMsgs([...nuevos, { rol: "model", texto: `Cargando ${prod.nombre} a una venta nueva.`, enlace: { href, label: "Ir a Nueva venta" } }]);
+        setCargando(false);
+        return;
+      }
       // 7. Un producto solo (sin verbo): ofrece Buscar, Stock o Venta
       else if (!imagen && await esProductoSolo(comando)) {
         const nombre = normalizarFrase(comando);
@@ -322,7 +333,7 @@ export default function VoiceAssistant() {
         </button>
       </div>
       <div className="text-[10px] text-muted italic">
-        Comandos: &quot;Vendí [cant] [prod]&quot;, &quot;Ingresaron [cant] [prod]&quot;, &quot;Actualizar costo de [prod] a [precio]&quot;, &quot;Buscar [prod]&quot;, &quot;Stock [prod]&quot;, &quot;Crear venta&quot;
+        Comandos: &quot;Vendí [cant] [prod]&quot;, &quot;Ingresaron [cant] [prod]&quot;, &quot;Actualizar costo de [prod] a [precio]&quot;, &quot;Buscar [prod]&quot;, &quot;Stock [prod]&quot;, &quot;Crear venta&quot;, &quot;Cargar a venta [prod]&quot;
       </div>
     </div>
   );
