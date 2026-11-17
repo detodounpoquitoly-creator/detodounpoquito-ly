@@ -4,7 +4,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { mensajeError } from "@/lib/mensaje-error";
 
 const sb = supabaseBrowser();
-type Item = { id_producto: number; nombre: string; codigo_interno: string | null; codigo_ean: string | null; imagen_url: string | null; stock_actual: number };
+type Item = { id_producto: number; nombre: string; codigo_interno: string | null; codigo_ean: string | null; imagen_url: string | null; stock_actual: number; stock_confirmado_at: string | null };
 
 const LIMITE = 60;
 const INTERVALO_MS = 5000;
@@ -18,6 +18,7 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
   const [urlDraft, setUrlDraft] = useState("");
   const [q, setQ] = useState("");
   const [prov, setProv] = useState("");
+  const [sinConfirmar, setSinConfirmar] = useState(false);
   const [proveedores, setProveedores] = useState<{ id_proveedor: number; razon_social: string }[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [borrador, setBorrador] = useState<Record<number, string>>({});
@@ -25,20 +26,22 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
   const [cargando, setCargando] = useState(true);
   const qRef = useRef("");
   const provRef = useRef("");
+  const sinConfirmarRef = useRef(false);
   const guardando = useRef(new Set<number>());
 
-  async function buscar(texto: string, proveedor: string) {
+  async function buscar(texto: string, proveedor: string, pendientes = sinConfirmar) {
     const t = limpiar(texto);
     // Filtro por proveedor: productos con alias cargado para ese proveedor (relación alias_producto_proveedor).
     const sel: string = proveedor
-      ? "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual,alias_producto_proveedor!inner(id_proveedor)"
-      : "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual";
+      ? "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual,stock_confirmado_at,alias_producto_proveedor!inner(id_proveedor)"
+      : "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual,stock_confirmado_at";
     let sql = sb.from("productos")
       .select(sel)
       .eq("estado", "ACTIVO")
       .order("nombre")
       .limit(LIMITE);
     if (proveedor) sql = sql.eq("alias_producto_proveedor.id_proveedor", Number(proveedor));
+    if (pendientes) sql = sql.is("stock_confirmado_at", null);
     if (t) sql = sql.or(`nombre.ilike.%${t}%,codigo_interno.ilike.%${t}%,codigo_ean.ilike.%${t}%`);
     const r = await sql;
     setCargando(false);
@@ -60,18 +63,19 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
     });
   }, []);
 
-  // Búsqueda con pausa al escribir, y al cambiar de proveedor.
+  // Búsqueda con pausa al escribir, y al cambiar de proveedor o de filtro.
   useEffect(() => {
     qRef.current = q;
     provRef.current = prov;
-    const t = setTimeout(() => buscar(q, prov), 250);
+    sinConfirmarRef.current = sinConfirmar;
+    const t = setTimeout(() => buscar(q, prov, sinConfirmar), 250);
     return () => clearTimeout(t);
-  }, [q, prov]);
+  }, [q, prov, sinConfirmar]);
 
   // Sincronización: relee la misma columna stock_actual que usa Productos y stock.
   useEffect(() => {
     const t = setInterval(() => {
-      if (document.visibilityState === "visible") buscar(qRef.current, provRef.current);
+      if (document.visibilityState === "visible") buscar(qRef.current, provRef.current, sinConfirmarRef.current);
     }, INTERVALO_MS);
     return () => clearInterval(t);
   }, []);
@@ -91,6 +95,8 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
       return setMsg(`${p.nombre}: ${mensajeError(r.error)}`);
     }
     setMsg(`${p.nombre}: ${anterior} → ${nuevo}`);
+    // Al confirmar, la RPC marca stock_confirmado_at: se refleja para que desaparezca la marca.
+    setItems((xs) => xs.map((x) => (x.id_producto === p.id_producto ? { ...x, stock_confirmado_at: new Date().toISOString() } : x)));
   }
 
   // Guarda solo imagen_url del producto; no toca stock ni otros campos.
@@ -145,6 +151,14 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
             ))}
           </select>
         </div>
+        <label className="mt-2 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={sinConfirmar}
+            onChange={(e) => { setCargando(true); setSinConfirmar(e.target.checked); }}
+          />
+          Solo sin confirmar
+        </label>
         {msg && <p className="mt-2 text-sm">{msg}</p>}
       </div>
 
@@ -175,6 +189,10 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{p.nombre}</p>
                   <p className="truncate text-xs text-muted">{p.codigo_interno ?? "—"}{p.codigo_ean ? ` · ${p.codigo_ean}` : ""}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    Sistema: <span className="font-semibold">{p.stock_actual}</span>
+                    {p.stock_confirmado_at === null && <span className="ml-2 rounded bg-hover px-1.5 py-0.5 text-[11px] font-semibold">sin confirmar</span>}
+                  </p>
                   <div className="mt-2 flex items-center gap-2">
                     <button className={btn} disabled={!puedeEditar || p.stock_actual <= 0} onClick={() => ajustar(p, -1)} aria-label="Restar uno">−</button>
                     <input

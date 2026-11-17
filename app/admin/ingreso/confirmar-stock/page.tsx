@@ -1,7 +1,6 @@
-import ConfirmarStock from '@/components/admin/ConfirmarStock';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Confirmar stock real | De Todo Un Poquito' };
-
+// Unificada con Stock rápido (/panel/stock-rapido).
 export default function Page() {
-  return <ConfirmarStock />;
+  redirect('/panel/stock-rapido');
 }

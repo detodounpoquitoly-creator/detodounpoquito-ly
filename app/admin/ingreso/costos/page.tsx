@@ -1,7 +1,6 @@
-import CostosComprobantes from '@/components/admin/CostosComprobantes';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Costos desde comprobantes | De Todo Un Poquito' };
-
+// Se movió al panel: /panel/ingreso/costos
 export default function Page() {
-  return <CostosComprobantes />;
+  redirect('/panel/ingreso/costos');
 }

@@ -40,7 +40,8 @@ function responderPara(e: Escenario): Responder {
     const t = l.nombre, op = l.op;
     if (t === "archivos_procesados" && op === "select") return { data: null, error: null };
     if (t === "comprobantes_compra" && op === "select" && l.filtros.some((f) => f[1] === "id_archivo_drive")) return { data: [], error: null };
-    if (t === "comprobantes_compra" && op === "select" && l.cols?.includes("cta_cte_aplicada_at")) {
+    // auditarSecuencia pide estado; el chequeo de flags de aprobación pide imputa_* + cta_cte_aplicada_at.
+    if (t === "comprobantes_compra" && op === "select" && l.cols?.includes("estado") && l.cols?.includes("cta_cte_aplicada_at")) {
       const propio: CompProveedor = { id_comprobante: 999, tipo_comprobante: e.tipoComprobante ?? "FACTURA_A", numero_comprobante: "0002-00000345", estado: "APROBADO", imputa_cta_cte: true, cta_cte_aplicada_at: null };
       return { data: [...(e.comprobantesProveedor ?? []), propio], error: null };
     }
@@ -51,7 +52,7 @@ function responderPara(e: Escenario): Responder {
     if (t === "productos") return { data: (e.productosExistentes ?? [11, 22]).map((id) => ({ id_producto: id })), error: null };
     if (t === "alias_producto_proveedor") return { data: [{ descripcion_original: "Piedras sanitarias", id_producto: 22 }], error: null };
     if (t === "comprobantes_compra" && op === "insert") return { data: { id_comprobante: 999, imputa_cta_cte: true, imputa_stock: true }, error: null };
-    if (t === "comprobantes_compra" && op === "select") return { data: { imputa_cta_cte: true, imputa_stock: true }, error: null };
+    if (t === "comprobantes_compra" && op === "select") return { data: { imputa_cta_cte: true, imputa_stock: true, cta_cte_aplicada_at: null }, error: null };
     if (t === "items_compra" && op === "select") return { data: [{ id_item: 1, id_producto: 11, cantidad: 2, factor_unidad: 1 }, { id_item: 2, id_producto: 22, cantidad: 4, factor_unidad: 1 }], error: null };
     if (t === "movimientos_stock") return { data: e.movimientoExistente ? [{ id_movimiento: 5 }] : [], error: null };
     if (t === "ingresos_sin_confirmar") return { data: [], error: null };
