@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-// Se movió al panel: /panel/ingreso/confirmar-stock
+// Unificada con Stock rápido (/panel/stock-rapido).
 export default function Page() {
-  redirect('/panel/ingreso/confirmar-stock');
+  redirect('/panel/stock-rapido');
 }

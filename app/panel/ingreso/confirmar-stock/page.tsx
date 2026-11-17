@@ -1,11 +1,7 @@
 import { redirect } from 'next/navigation';
-import ConfirmarStock from '@/components/admin/ConfirmarStock';
-import { usuarioActual } from '@/lib/supabase/server';
 
-export const metadata = { title: 'Confirmar stock real | De Todo Un Poquito' };
-
-export default async function Page() {
-  const { rol } = await usuarioActual();
-  if (rol !== 'administrador') redirect('/panel');
-  return <ConfirmarStock />;
+// Se unificó con Stock rápido, que hace lo mismo (misma RPC confirmar_stock_real)
+// y además tiene permisos, imágenes y filtro por proveedor.
+export default function Page() {
+  redirect('/panel/stock-rapido');
 }
