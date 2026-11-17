@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, AlertCircle, Gift, Image, FlaskConical, Camera, type LucideIcon } from "lucide-react";
+import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, AlertCircle, Gift, Image, FlaskConical, Camera, FileText, type LucideIcon } from "lucide-react";
 import { usuarioActual } from "@/lib/supabase/server";
 import { SECCIONES } from "@/lib/secciones";
 import { puede } from "@/lib/permisos";
@@ -24,6 +24,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
     ...(rol === "administrador" ? [{ href: "/panel/ingreso/costos", label: "Costos de comprobantes", icon: Receipt }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/cargadedocumentos", label: "Cargar documentos", icon: Camera }] : []),
+    ...(rol === "administrador" ? [{ href: "/panel/ingreso/comprobantes", label: "Comprobantes", icon: FileText }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/laboratorio", label: "Laboratorio", icon: FlaskConical }] : []),
     ...(rol === "administrador" || permisos.includes("productos.imagen") ? [{ href: "/panel/imagenes", label: "Confirmar imágenes", icon: Image }] : []),
     ...((rol === "administrador" || permisos.includes("productos.stock")) ? [{ href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck }] : []),
