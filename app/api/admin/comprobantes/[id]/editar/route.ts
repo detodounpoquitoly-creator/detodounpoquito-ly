@@ -59,6 +59,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     total_comprobante: total,
     nota_revision: typeof body.nota_revision === "string" ? body.nota_revision.trim() || null : actual.nota_revision,
   };
+  // Proveedor: solo cambia si vino en el pedido (la lista lo edita con un selector).
+  if (body.id_proveedor != null) {
+    const idProv = Number(body.id_proveedor);
+    if (!Number.isInteger(idProv) || idProv <= 0) return NextResponse.json({ error: "Proveedor inválido" }, { status: 400 });
+    cabeceraBase.id_proveedor = idProv;
+  }
   const cabeceraExtra = { ...cabeceraBase, perc_iibb: percIibb, perc_iva: percIva };
 
   let up = await sb.from("comprobantes_compra").update(cabeceraExtra).eq("id_comprobante", idComp);

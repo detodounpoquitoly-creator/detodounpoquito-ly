@@ -7,6 +7,7 @@ export type FilaIngreso = {
   id_comprobante: number;
   numero: string;
   fecha: string;
+  fecha_comprobante: string;
   proveedor: string;
   producto: string | null;
   descripcion: string;
@@ -87,14 +88,14 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
   }
 
   function exportar() {
-    const cab = ["Fecha", "Fecha comprobante", "Numero", "Proveedor", "Producto", "Cantidad", "Costo", "Dto %", "Subtotal", "IVA %", "IVA", "P. IIBB", "P. IVA", "Total", "Stock", "Resultado", "Costo actual"];
+    const cab = ["Fecha", "Fecha comprobante", "Numero", "Proveedor", "Producto", "Cantidad", "Costo", "Desc. %", "Subtotal", "IVA %", "IVA $", "Perc. IIBB", "Perc. IVA", "Total", "Stock", "Costo actual", "Resultado"];
     const lineas = visibles.map((f) => [
-      fecha(f.fecha), f.fecha, f.numero, f.proveedor, f.producto ?? f.descripcion,
+      fecha(f.fecha), f.fecha_comprobante, f.numero, f.proveedor, f.producto ?? f.descripcion,
       num(f.cantidad), num(f.costo_unitario), num(f.descuento_pct), num(f.importe), num(f.iva_pct),
       num(f.iva), num(f.perc_iibb), num(f.perc_iva), num(f.total),
-      f.stock_ingresado == null ? "" : num(Number(f.stock_ingresado)),
-      f.stock_resultante == null ? "" : num(Number(f.stock_resultante)),
+      f.stock_ingresado == null ? "" : `+${num(Number(f.stock_ingresado))}` + (f.stock_resultante == null ? "" : ` → ${num(Number(f.stock_resultante))}`),
       f.costo_actual == null ? "" : num(f.costo_actual),
+      f.comparacion ?? "",
     ]);
     const csv = [cab, ...lineas].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
     const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
@@ -118,21 +119,22 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
           <thead className="border-b border-line">
             <tr>
               <th className={th}>Fecha</th>
-              <th className={th}>Comprobante</th>
+              <th className={th}>Fecha comprobante</th>
+              <th className={th}>Nº</th>
               <th className={th}>Proveedor</th>
               <th className={th}>Producto</th>
-              <th className={thr}>Cant.</th>
+              <th className={thr}>Cantidad</th>
               <th className={thr}>Costo</th>
-              <th className={thr}>Dto %</th>
+              <th className={thr}>Desc. %</th>
               <th className={thr}>Subtotal</th>
               <th className={thr}>IVA %</th>
               <th className={thr}>IVA $</th>
-              <th className={thr}>P.IIBB</th>
-              <th className={thr}>P.IVA</th>
+              <th className={thr}>Perc. IIBB</th>
+              <th className={thr}>Perc. IVA</th>
               <th className={thr}>Total</th>
               <th className={thr}>Stock</th>
-              <th className={thr}>Resultado</th>
               <th className={th}>Costo actual</th>
+              <th className={th}>Resultado</th>
               <th className={th}>Acción</th>
             </tr>
           </thead>
@@ -147,7 +149,8 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
               return (
                 <tr key={f.id_item} className="border-t border-line hover:bg-hover">
                   <td className={`${td} whitespace-nowrap`}>{fecha(f.fecha)}</td>
-                  <td className={`${td} whitespace-nowrap`}>{f.numero}</td>
+                  <td className={`${td} whitespace-nowrap`}>{fecha(f.fecha_comprobante)}</td>
+                  <td className={`${td} whitespace-nowrap font-mono text-xs`}>{f.numero}</td>
                   <td className={td}>{f.proveedor}</td>
                   <td className={td}>{f.producto ?? <span className="text-muted">{f.descripcion} <em>(sin vincular)</em></span>}</td>
                   <td className={tdr}>{num(f.cantidad)}</td>
@@ -159,12 +162,15 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
                   <td className={tdr}>{f.perc_iibb ? money(f.perc_iibb) : "—"}</td>
                   <td className={tdr}>{f.perc_iva ? money(f.perc_iva) : "—"}</td>
                   <td className={`${tdr} font-semibold`}>{money(f.total)}</td>
-                  <td className={tdr}>{f.stock_ingresado == null ? "—" : `+${num(Number(f.stock_ingresado))}`}</td>
-                  <td className={tdr}>{f.stock_resultante == null ? <span className="text-muted">pendiente</span> : num(Number(f.stock_resultante))}</td>
+                  <td className={tdr}>
+                    {f.stock_ingresado == null ? <span className="text-muted">—</span> : `+${num(Number(f.stock_ingresado))}`}
+                    {f.stock_resultante == null ? <span className="block text-xs text-muted">pendiente</span> : <span className="block text-xs text-muted">→ {num(Number(f.stock_resultante))}</span>}
+                  </td>
+                  <td className={`${td} text-right font-mono`}>{f.costo_actual != null ? money(f.costo_actual) : <span className="text-muted">—</span>}</td>
                   <td className={td}>
                     {f.comparacion == null ? <span className="text-muted">—</span> : (
-                      <span className={f.comparacion === "Mayor" ? "text-red-600" : f.comparacion === "Menor" ? "text-green-600" : "text-muted"}>
-                        {money(f.costo_actual ?? 0)} · {f.comparacion}
+                      <span className={f.comparacion === "Mayor" ? "font-semibold text-red-600" : f.comparacion === "Menor" ? "font-semibold text-green-600" : "text-muted"}>
+                        {f.comparacion}
                       </span>
                     )}
                   </td>

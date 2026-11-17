@@ -13,10 +13,10 @@ export default async function Ingresos() {
   const sb = await supabaseServer();
 
   const comps = await traerTodo((a, b) => sb.from("comprobantes_compra")
-    .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,id_proveedor,proveedores(razon_social)")
+    .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,fecha_registro,id_proveedor,proveedores(razon_social)")
     .eq("imputa_stock", true).order("id_comprobante").range(a, b));
   const compsConSentido = ((comps.data ?? []) as unknown as {
-    id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string;
+    id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; fecha_registro: string | null;
     id_proveedor: number; proveedores: { razon_social: string } | null;
   }[]).filter((c) => movimientoDeTipo(c.tipo_comprobante) !== "neutral");
   const compPorId = new Map(compsConSentido.map((c) => [c.id_comprobante, c]));
@@ -67,7 +67,8 @@ export default async function Ingresos() {
         id_item: it.id_item,
         id_comprobante: it.id_comprobante,
         numero: c.numero_comprobante,
-        fecha: c.fecha_comprobante,
+        fecha: c.fecha_registro ?? c.fecha_comprobante,
+        fecha_comprobante: c.fecha_comprobante,
         proveedor: c.proveedores?.razon_social ?? "—",
         producto: it.id_producto != null ? (nombre.get(it.id_producto) ?? `Producto ${it.id_producto}`) : null,
         descripcion: it.descripcion_original ?? "",
