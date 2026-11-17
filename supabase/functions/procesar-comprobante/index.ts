@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const SECRET = Deno.env.get("INGESTA_SECRET") ?? "";
-const OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY") ?? "";
+const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const USUARIO = "auto-drive";
 
 const SYSTEM_PROMPT = `Sos un extractor especializado en comprobantes de compra argentinos.
@@ -46,54 +46,46 @@ ESTRUCTURA JSON (EXACTAMENTE):
 type ItemExtraido = { codigo?: string | null; descripcion?: string | null; cantidad?: unknown; precio_unitario?: unknown; descuento_pct?: unknown; importe?: unknown };
 type ComprobanteExtraido = { subtotal?: unknown; items?: ItemExtraido[] | null; [campo: string]: unknown };
 
-async function extraerConClaude(base64Data: string, mimeType: string): Promise<ComprobanteExtraido> {
-  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${OPENROUTER_KEY}`,
-      "HTTP-Referer": "https://dtup-web.vercel.app",
-      "X-Title": "DTup Comprobantes",
-    },
-    body: JSON.stringify({
-      model: "anthropic/claude-haiku-4-5",
-      max_tokens: 2000,
-      messages: [
-        {
-          role: "system",
-          content: SYSTEM_PROMPT,
-        },
-        {
+const MODELOS = ["gemini-3.8-flash", "gemini-flash-latest"];
+
+async function extraerConGemini(base64Data: string, mimeType: string): Promise<ComprobanteExtraido> {
+  let ultimo = "";
+  for (const modelo of MODELOS) {
+    const es25 = modelo.includes("2.5") || modelo.includes("latest") || modelo.includes("3.8");
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{
           role: "user",
-          content: [
-            {
-              type: "image_url",
-              image_url: {
-                url: `data:${mimeType};base64,${base64Data}`,
-              },
-            },
-            {
-              type: "text",
-              text: "Extrae datos del comprobante y devolvé JSON válido.",
-            },
+          parts: [
+            { inline_data: { mime_type: mimeType, data: base64Data } },
+            { text: "Extrae datos del comprobante y devolvé JSON válido." },
           ],
+        }],
+        generationConfig: {
+          temperature: 0, maxOutputTokens: 4000,
+          ...(es25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
         },
-      ],
-    }),
-  });
+      }),
+    });
 
-  if (!r.ok) {
+    if (r.ok) {
+      const d = await r.json();
+      const partes = d.candidates?.[0]?.content?.parts ?? [];
+      const texto = partes.map((p: { text?: string }) => p.text ?? "").join("");
+      const jsonMatch = texto.match(/\{[\s\S]*\}/);
+      return JSON.parse(jsonMatch ? jsonMatch[0] : texto || "{}");
+    }
+
     const txt = await r.text();
-    throw new Error(`OpenRouter API ${r.status}: ${txt.slice(0, 200)}`);
+    ultimo = `Gemini ${modelo} ${r.status}: ${txt.slice(0, 200)}`;
+    console.error(ultimo);
+    // 404 = modelo retirado (probá el siguiente) · 429/503 = cuota o saturación (el Apps Script reintenta).
+    if (![404, 429, 503].includes(r.status)) throw new Error(ultimo);
   }
-
-  const d = await r.json();
-  const content = d.choices?.[0]?.message?.content ?? "{}";
-
-  const jsonMatch = content.match(/\{[\s\S]*\}/);
-  const jsonStr = jsonMatch ? jsonMatch[0] : content;
-
-  return JSON.parse(jsonStr);
+  throw new Error(ultimo);
 }
 
 async function registrarArchivo(a: Record<string, unknown>) {
@@ -114,7 +106,7 @@ const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST" }, 405);
   if (!SECRET || req.headers.get("x-ingesta-secret") !== SECRET) return json({ error: "no autorizado" }, 401);
-  if (!OPENROUTER_KEY) return json({ error: "OPENROUTER_API_KEY no configurada en Supabase secrets" }, 500);
+  if (!GEMINI_KEY) return json({ error: "GEMINI_API_KEY no configurada en Supabase secrets" }, 500);
 
   const { fileId, nombre, mimeType, base64 } = await req.json();
   if (!fileId || !base64) return json({ error: "faltan fileId/base64" }, 400);
@@ -124,9 +116,9 @@ Deno.serve(async (req) => {
 
   let x: ComprobanteExtraido;
   try {
-    x = await extraerConClaude(base64, mimeType || "image/jpeg");
+    x = await extraerConGemini(base64, mimeType || "image/jpeg");
   } catch (e) {
-    console.error("OpenRouter Vision error:", e);
+    console.error("OCR error:", e);
     return json({ estado: "error", error: String(e) }, 502);
   }
 
@@ -259,6 +251,6 @@ Deno.serve(async (req) => {
     items: items.length,
     cuadra,
     sin_coincidencia: items.filter((i) => !i.id_producto).length,
-    modelo: "openrouter-haiku-4-5",
+    modelo: MODELOS[0],
   });
 });
