@@ -1,0 +1,107 @@
+import { NextRequest, NextResponse } from "next/server";
+import { usuarioActual } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+
+// Aprueba un comprobante y completa la cadena: cuenta corriente, stock y costos.
+// Misma lógica que procesar-comprobante (pasos 7 a 10), pero sobre un comprobante ya cargado.
+
+type Item = { id_item: number; id_producto: number | null; cantidad: number; factor_unidad: number; estado_coincidencia: string | null };
+
+const EXCLUIDO_CTA = 3;
+const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { user, rol, sb, nombre } = await usuarioActual();
+  if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+  if (rol !== "administrador") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+
+  const { id } = await params;
+  const idComp = parseInt(id);
+  if (!idComp) return NextResponse.json({ error: "Comprobante inválido" }, { status: 400 });
+
+  let body: { nota?: string | null; cta_cte?: boolean; stock?: boolean } = {};
+  try { body = await req.json(); } catch { /* sin cuerpo */ }
+
+  const pasos: { paso: string; ok: boolean; detalle: string }[] = [];
+
+  const { data: comp, error: errComp } = await sb.from("comprobantes_compra").select("*").eq("id_comprobante", idComp).maybeSingle();
+  if (errComp) return NextResponse.json({ error: errComp.message }, { status: 500 });
+  if (!comp) return NextResponse.json({ error: "Comprobante no encontrado" }, { status: 404 });
+  if (comp.estado === "APROBADO") return NextResponse.json({ error: "El comprobante ya está aprobado" }, { status: 409 });
+
+  const { data: sinVincular } = await sb.from("items_compra").select("id_item")
+    .eq("id_comprobante", idComp).is("id_producto", null)
+    .not("estado_coincidencia", "in", '("CREAR_NUEVO","IGNORAR","DESCARTADO")').limit(1);
+  if (sinVincular && sinVincular.length > 0) {
+    return NextResponse.json({ error: "El comprobante todavía tiene ítems sin vincular" }, { status: 422 });
+  }
+
+  const cta = body.cta_cte ?? comp.imputa_cta_cte;
+  const stock = body.stock ?? comp.imputa_stock;
+
+  // 1) Aprobar (en esta base resolver_comprobante también imputa la cuenta corriente).
+  const apr = await sb.rpc("resolver_comprobante", {
+    p_id: idComp, p_accion: "APROBAR", p_nota: (body.nota ?? "Aprobado desde la revisión") || null,
+    p_cta_cte: cta, p_stock: stock,
+  });
+  if (apr.error) return NextResponse.json({ error: apr.error.message }, { status: 500 });
+  pasos.push({ paso: "aprobar", ok: true, detalle: "APROBADO" });
+
+  const { data: flags } = await sb.from("comprobantes_compra").select("imputa_cta_cte,imputa_stock,cta_cte_aplicada_at,total_comprobante,tipo_comprobante").eq("id_comprobante", idComp).single();
+
+  // 2) Cuenta corriente: sólo si quedó pendiente.
+  if (!flags?.imputa_cta_cte) pasos.push({ paso: "cuenta_corriente", ok: true, detalle: "No imputa a cuenta corriente." });
+  else if (comp.id_proveedor === EXCLUIDO_CTA) pasos.push({ paso: "cuenta_corriente", ok: true, detalle: "Proveedor excluido (3)." });
+  else if (flags.cta_cte_aplicada_at) pasos.push({ paso: "cuenta_corriente", ok: true, detalle: "Ya imputado al aprobar." });
+  else {
+    const sim = await sb.rpc("aplicar_cta_cte", { p_simular: true });
+    const r = (sim.data ?? {}) as { comprobantes?: number; ya_estaban?: number; deuda_neta?: number };
+    const esperado = String(flags.tipo_comprobante).startsWith("NOTA_CREDITO") ? -Number(flags.total_comprobante) : Number(flags.total_comprobante);
+    const coincide = Number(r.comprobantes) === 1 && Number(r.ya_estaban) === 0 && Math.abs(Number(r.deuda_neta) - esperado) <= 0.005;
+    if (sim.error) pasos.push({ paso: "cuenta_corriente", ok: false, detalle: sim.error.message });
+    else if (!coincide) pasos.push({ paso: "cuenta_corriente", ok: false, detalle: "No coincide la simulación: queda pendiente de aplicar." });
+    else {
+      const real = await sb.rpc("aplicar_cta_cte", { p_simular: false });
+      pasos.push({ paso: "cuenta_corriente", ok: !real.error, detalle: real.error?.message ?? "Imputado." });
+    }
+  }
+
+  // 3) Stock por ítem, con la marca para no ingresar dos veces.
+  if (!flags?.imputa_stock) pasos.push({ paso: "stock", ok: true, detalle: "No imputa a stock." });
+  else {
+    const { data: items } = await sb.from("items_compra").select("id_item,id_producto,cantidad,factor_unidad,estado_coincidencia")
+      .eq("id_comprobante", idComp);
+    for (const f of (items ?? []) as Item[]) {
+      if (!f.id_producto || DESCARTADOS.includes(f.estado_coincidencia ?? "")) continue;
+      const marca = `comprobante:${idComp}:item:${f.id_item}`;
+      const [mov, espera] = await Promise.all([
+        sb.from("movimientos_stock").select("id_movimiento").eq("referencia_id", marca).limit(1),
+        supabaseAdmin().from("ingresos_sin_confirmar").select("id").eq("nota", marca).limit(1),
+      ]);
+      if (mov.data?.length || espera.data?.length) { pasos.push({ paso: "stock", ok: true, detalle: `${marca}: ya ingresado.` }); continue; }
+      const cant = Number(f.cantidad) * Number(f.factor_unidad || 1);
+      const r = await sb.rpc("ingresar_mercaderia", { p_id_producto: f.id_producto, p_cantidad: cant, p_nota: marca });
+      pasos.push({ paso: "stock", ok: !r.error, detalle: r.error ? `${marca}: ${r.error.message}` : `${marca}: +${cant}` });
+    }
+  }
+
+  // 4) Costos del comprobante.
+  const { data: itemsProd } = await sb.from("items_compra").select("id_producto").eq("id_comprobante", idComp);
+  const ids = [...new Set((itemsProd ?? []).map((i) => i.id_producto).filter((x): x is number => !!x))];
+  if (String(flags?.tipo_comprobante).startsWith("NOTA_")) pasos.push({ paso: "costos", ok: true, detalle: "Las notas no actualizan costos." });
+  else if (ids.length) {
+    const r = await sb.rpc("aplicar_costos_comprobantes", { p_productos: ids });
+    pasos.push({ paso: "costos", ok: !r.error, detalle: r.error?.message ?? `${r.data} costos actualizados de ${ids.length} productos.` });
+  }
+
+  await sb.from("auditoria").insert({
+    modulo: "COMPRAS", accion: "APROBAR_COMPROBANTE",
+    descripcion: `Comprobante ${comp.numero_comprobante} (id ${idComp}) aprobado desde la revisión`,
+    usuario_responsable: (nombre || user.email || "admin").slice(0, 150),
+    datos_anteriores: { estado: comp.estado },
+    datos_nuevos: { estado: "APROBADO", cta_cte: cta, stock, pasos },
+  });
+
+  const conError = pasos.some((p) => !p.ok);
+  return NextResponse.json({ ok: !conError, pasos }, { status: conError ? 207 : 200 });
+}
