@@ -28,6 +28,7 @@ type Form = {
   descuento_pct: number;
   comprar: number;
   es_insumo: boolean;
+  seccion?: string;
   es_fraccion: boolean;
   tipo_fraccion: string;
   cantidad_fraccion?: number | null;
@@ -106,6 +107,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     p.imagen_url || (p.id_producto_padre ? items.find((x) => x.id_producto === p.id_producto_padre)?.imagen_url ?? "" : "");
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>(filtroInicial);
+  const [uso, setUso] = useState<"ctos" | "vtas">("ctos");
   const [categoria, setCategoria] = useState<string>("");
   // Presentaciones hijas (x1, x3, x5). Existentes = hijos reales en la base. Marcas pendientes = solo en pantalla, todavía no crean nada.
   const presPorPadre = useMemo(() => {
@@ -581,8 +583,17 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     setMsg(`Costo de ${p.nombre}: ${p.costo_unitario.toLocaleString("es-AR")} → ${c.toLocaleString("es-AR")}.`);
   }
 
-  async function actualizarCostoRapido(p: Form, campo: string, valor: number | boolean) {
-    if ((campo === "precio_publico" || campo === "precio_reventa") ? !can("productos.precios") : !can("productos.costos")) return;
+  async function actualizarCostoRapido(p: Form, campo: string, valor: number | boolean | string) {
+    // Permisos por campo: cada columna de la grilla guarda con su permiso correspondiente.
+  const permisosCampo: Record<string, string> = {
+    precio_publico: "productos.precios", precio_reventa: "productos.precios",
+    seccion: "productos.datos", descripcion: "productos.datos",
+    stock_minimo: "productos.stock", visible_web: "productos.publicar",
+    costo_unitario: "productos.costos", tiene_iva: "productos.costos",
+    percepcion_pct: "productos.costos", retencion_pct: "productos.costos",
+    descuento_pct: "productos.costos", es_insumo: "productos.costos",
+  };
+  if (!can(permisosCampo[campo] ?? "productos.costos")) return;
     const id = p.id_producto!;
     const updatesProd: Record<string, unknown> = { ...sello() };
     // precios no tiene usuario_actualizacion (solo productos): el update de precios lleva solo la fecha.
@@ -595,6 +606,10 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     else if (campo === "precio_publico") updatesPrec.precio_publico = Number(valor);
     else if (campo === "precio_reventa") updatesPrec.precio_reventa = Number(valor);
     else if (campo === "es_insumo") updatesProd.es_insumo = Boolean(valor);
+    else if (campo === "seccion") updatesProd.seccion = String(valor);
+    else if (campo === "descripcion") updatesProd.descripcion = String(valor);
+    else if (campo === "stock_minimo") updatesProd.stock_minimo = Number(valor) || 0;
+    else if (campo === "visible_web") updatesProd.visible_web = Boolean(valor);
     else if (campo === "descuento_pct") {
       const pct = Number(valor);
       if (!Number.isFinite(pct) || pct < 0 || pct > 100) return setMsg(`${p.nombre}: el descuento tiene que estar entre 0 y 100 %.`);
@@ -796,6 +811,12 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
             {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
+        <label className="text-xs text-muted">Uso
+          <select className={selectCls + " ml-1"} value={uso} onChange={(e) => { setUso(e.target.value as "ctos" | "vtas"); setPagina(0); }} title="Ventas: vista simplificada para el uso común. Costos: grilla completa de administración.">
+            <option value="ctos">Costos (admin)</option>
+            <option value="vtas">Ventas (uso común)</option>
+          </select>
+        </label>
         <label className="text-xs text-muted">Filtro
           <select className={selectCls + " ml-1" + (filtro === "alza" ? " !border-red-500 font-semibold text-red-600" : "")} value={filtro}
             onChange={(e) => { setFiltro(e.target.value as Filtro); setPagina(0); setSel(new Set()); }}>
@@ -846,8 +867,15 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
             <tr className="border-b border-line">
               <th className="p-2 w-24">Stock</th>
               <th className="p-2">Nombre (Código)</th>
-              <th className="p-2 w-36 min-w-36">Categoría</th>
-              {can("productos.costos") && (
+              {uso === "vtas" ? (
+                <>
+                  <th className="p-2 text-right w-28">Reventa</th>
+                  <th className="p-2 text-right w-28">P. público</th>
+                </>
+              ) : (
+                <th className="p-2 w-36 min-w-36">Categoría</th>
+              )}
+              {uso === "ctos" && can("productos.costos") && (
                 <>
                   <th className="p-2 text-right min-w-56">Costo s/IVA</th>
                   <th className="p-2 text-center w-20">Desc. %</th>
@@ -870,6 +898,15 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
               )}
               <th className="p-2 text-center w-20">Cant.</th>
               <th className="p-2 text-center w-40">Presentaciones</th>
+              {uso === "vtas" && (
+                <>
+                  <th className="p-2 text-right w-20">Mín.</th>
+                  <th className="p-2 text-center w-14">Web</th>
+                  <th className="p-2 w-28">Sección</th>
+                  <th className="p-2 w-40">Descripción</th>
+                  <th className="p-2 whitespace-nowrap">Últ. mod.</th>
+                </>
+              )}
               <th className="p-2 w-20">Imagen</th>
               <th className="p-2 text-right">Acciones</th>
             </tr>
@@ -892,6 +929,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <span className="font-medium">{p.nombre}</span>
                   <span className="block font-mono text-xs text-muted" title="Código de barras (EAN)">EAN {p.codigo_ean || "—"}</span>
                 </td>
+                {uso === "ctos" && (
                 <td className="p-2 w-36 min-w-36">
                   <select
                     aria-label={`Categoría de ${p.nombre}`}
@@ -904,7 +942,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </td>
-                {can("productos.costos") && (
+                )}
+                {uso === "ctos" && can("productos.costos") && (
                   <>
                     <td className="p-2 text-right min-w-56">
                       <CeldaEditable valor={p.costo_unitario} onGuardar={(v) => actualizarCostoRapido(p, "costo_unitario", Number(v))} />
@@ -960,6 +999,16 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     </td>
                   </>
                 )}
+                   {uso === "vtas" && (
+                     <>
+                       <td className="p-2 text-right">
+                         <CeldaEditable valor={p.precio_reventa} onGuardar={(v) => actualizarCostoRapido(p, "precio_reventa", Number(v))} />
+                       </td>
+                       <td className="p-2 text-right">
+                         <CeldaEditable valor={p.precio_publico} onGuardar={(v) => actualizarCostoRapido(p, "precio_publico", Number(v))} />
+                       </td>
+                     </>
+                   )}
                 <td className="p-2 text-center">
                   {p.id_producto_padre ? <span className="text-xs text-muted">—</span> : (
                     <input
@@ -992,6 +1041,56 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                       })}
                     </div>
                   )}
+                   {uso === "vtas" && (
+                     <>
+                       <td className="p-2 text-center">
+                         <input
+                           key={`min-${p.id_producto}-${p.stock_minimo ?? ""}`}
+                           type="number" min={0} step="any"
+                           disabled={!can("productos.stock")}
+                           defaultValue={p.stock_minimo ?? ""}
+                           aria-label={`Stock mínimo de ${p.nombre}`}
+                           className="w-16 rounded border border-line bg-panel px-1 py-0.5 text-center text-sm"
+                           onBlur={(e) => actualizarCostoRapido(p, "stock_minimo", Number(e.target.value))}
+                         />
+                       </td>
+                       <td className="p-2 text-center">
+                         <input
+                           type="checkbox"
+                           checked={!!p.visible_web}
+                           disabled={!can("productos.publicar")}
+                           onChange={(e) => actualizarCostoRapido(p, "visible_web", e.target.checked)}
+                           title="Publicado en la tienda"
+                         />
+                       </td>
+                       <td className="p-2">
+                         <input
+                           key={`sec-${p.id_producto}-${p.seccion ?? ""}`}
+                           defaultValue={p.seccion ?? ""}
+                           disabled={!can("productos.datos")}
+                           onBlur={(e) => actualizarCostoRapido(p, "seccion", e.target.value)}
+                           placeholder="Sección"
+                           aria-label={`Sección de ${p.nombre}`}
+                           className="w-28 rounded border border-line bg-panel px-1 py-0.5 text-sm"
+                         />
+                       </td>
+                       <td className="p-2">
+                         <input
+                           key={`desc-${p.id_producto}-${p.descripcion ?? ""}`}
+                           defaultValue={p.descripcion ?? ""}
+                           disabled={!can("productos.datos")}
+                           onBlur={(e) => actualizarCostoRapido(p, "descripcion", e.target.value)}
+                           placeholder="Descripción"
+                           aria-label={`Descripción de ${p.nombre}`}
+                           className="w-40 rounded border border-line bg-panel px-1 py-0.5 text-sm"
+                         />
+                       </td>
+                       <td className="p-2 whitespace-nowrap text-xs text-muted">
+                         {p.fecha_actualizacion ? new Date(p.fecha_actualizacion).toLocaleDateString("es-AR") : "—"}
+                         {p.usuario_actualizacion ? <span className="block">{p.usuario_actualizacion}</span> : null}
+                       </td>
+                     </>
+                   )}
                 </td>
                 <td className="p-2">
                   <div className="flex items-center gap-1">
