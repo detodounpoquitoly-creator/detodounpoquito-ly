@@ -13,6 +13,8 @@ const EN_PRUEBA = [
   { href: "/panel/comprobantes-recibidos", titulo: "Comprobantes recibidos", detalle: "Borrador de la grilla con efectos y aprobación." },
   { href: "/panel/proveedores-vista", titulo: "Vista de proveedores", detalle: "Consulta de proveedores y saldos (sólo lectura)." },
   { href: "/panel/gestor-precios", titulo: "Gestor de precios", detalle: "Aumentos masivos por proveedor o categoría." },
+  { href: "/panel/imagenes", titulo: "Confirmar imágenes", detalle: "Control de fotos OCR. Fuera del menú (limpieza de pantallas)." },
+  { href: "/panel/crecimiento", titulo: "Recomendaciones", detalle: "Sugerencias para clientes. Fuera del menú (limpieza de pantallas)." },
 ];
 
 // Operativas: no tienen entrada en el menú, se abren desde Drive, botones o pestañas.
@@ -35,7 +37,7 @@ const REDIRIGE = [
   { href: "/panel/costos", titulo: "Análisis de costos (retirada)", detalle: "Redirige a Costos desde comprobantes." },
   { href: "/panel/validacion-costos", titulo: "Validación de costos (retirada)", detalle: "Redirige a Costos desde comprobantes." },
   { href: "/panel/ingreso/confirmar-stock", titulo: "Confirmar stock real (unificada)", detalle: "Redirige a Stock rápido." },
-  { href: "/panel/stock", titulo: "Stock (unificada)", detalle: "Redirige a Productos y stock." },
+  { href: "/panel/stock", titulo: "Stock (unificada)", detalle: "Redirige a Producto venta." },
 ];
 
 function Card({ href, titulo, detalle }: { href: string; titulo: string; detalle: string }) {

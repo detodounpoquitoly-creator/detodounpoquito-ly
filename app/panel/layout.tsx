@@ -19,16 +19,15 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   if (rol === "cliente") redirect("/");
   const items = [
     // "Productos y stock" se muestra con el permiso productos o stock; las secciones con menu: false no tienen entrada propia.
+    // Ly: el Asistente va primero, arriba de todo.
+    { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
     ...SECCIONES.filter((s) => !("menu" in s) && (puede(rol, permisos, s.k) || (s.k === "productos" && puede(rol, permisos, "stock"))))
       .map((s) => ({ href: s.href, label: s.label, icon: ICONOS[s.k] })),
-    { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
     ...(rol === "administrador" ? [{ href: "/panel/ingreso/costos", label: "Costos de comprobantes", icon: Receipt }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/cargadedocumentos", label: "Cargar documentos", icon: Camera }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/ingreso/comprobantes", label: "Comprobantes", icon: FileText }] : []),
-    ...(rol === "administrador" ? [{ href: "/panel/laboratorio", label: "Laboratorio", icon: FlaskConical }] : []),
-    ...(rol === "administrador" || permisos.includes("productos.imagen") ? [{ href: "/panel/imagenes", label: "Confirmar imágenes", icon: Image }] : []),
     ...((rol === "administrador" || permisos.includes("productos.stock")) ? [{ href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck }] : []),
-    ...(rol === "administrador" ? [{ href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift }] : []),
+    ...(rol === "administrador" ? [{ href: "/panel/laboratorio", label: "Laboratorio", icon: FlaskConical }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/apariencia", label: "Apariencia", icon: Palette }] : []),
   ];

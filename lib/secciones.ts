@@ -1,14 +1,14 @@
 // Secciones del panel que se pueden habilitar o quitar a cada vendedor.
 // El administrador siempre tiene todas. Las claves deben coincidir con la base (perfiles.permisos).
 export const SECCIONES = [
-  { k: "productos", href: "/panel/productos", label: "Productos y stock" },
+  { k: "productos", href: "/panel/productos", label: "Producto venta" },
   // "stock" sigue siendo un permiso (consulta de productos y stock) pero ya no es una entrada aparte del menú.
   { k: "stock", href: "/panel/productos", label: "Stock (solo consulta)", menu: false },
   { k: "ventas", href: "/panel/ventas", label: "Ventas" },
   // "pedidos" es una pestaña de Ventas (Pedidos web y Registro): no tiene entrada propia en el menú.
   { k: "pedidos", href: "/panel/ventas?tab=pedidos", label: "Pedidos web (en Ventas)", menu: false },
   // "ofertas" es un permiso: el botón Oferta de Productos lleva a /panel/ofertas. No aparece en el menú.
-  { k: "ofertas", href: "/panel/ofertas", label: "Ofertas (botón Oferta en Productos y stock)", menu: false },
+  { k: "ofertas", href: "/panel/ofertas", label: "Ofertas (botón Oferta en Producto venta)", menu: false },
   // Ingreso, Comprobantes y Proveedores se abren desde los botones de Drive (sin entrada propia en el menú).
   { k: "ingreso", href: "/panel/ingreso", label: "Ingreso de mercadería", menu: false },
   { k: "drive", href: "/panel/drive", label: "Drive" },

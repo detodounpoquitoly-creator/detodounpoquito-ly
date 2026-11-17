@@ -107,7 +107,8 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     p.imagen_url || (p.id_producto_padre ? items.find((x) => x.id_producto === p.id_producto_padre)?.imagen_url ?? "" : "");
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>(filtroInicial);
-  const [uso, setUso] = useState<"ctos" | "vtas">("ctos");
+  // Ly: la pantalla de productos abre en vista venta (Producto venta); el admin cambia a Costos con el selector.
+  const [uso, setUso] = useState<"ctos" | "vtas">("vtas");
   const [categoria, setCategoria] = useState<string>("");
   // Presentaciones hijas (x1, x3, x5). Existentes = hijos reales en la base. Marcas pendientes = solo en pantalla, todavía no crean nada.
   const presPorPadre = useMemo(() => {
@@ -757,7 +758,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">Productos</h1>
+        <h1 className="text-xl font-semibold">Producto venta</h1>
         <input className={input + " max-w-xs"} placeholder="Buscar nombre, código, marca…"
           value={q} onChange={(e) => { setQ(e.target.value); setPagina(0); }} />
         {proveedores.length > 0 && (
