@@ -16,12 +16,16 @@ const norm = (s:string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCas
 const cantidadNum = (s:string) => Number(s.replace(",", ".")) || 0;
 const campo = "rounded-lg border border-line bg-panel px-3 py-2.5 text-sm outline-none focus:border-accent";
 
-export default function NuevaVenta({ productos, medios, clientes }: { productos:Prod[]; medios:Medio[]; clientes:Cliente[] }) {
+export default function NuevaVenta({ productos, medios, clientes, agregarId }: { productos:Prod[]; medios:Medio[]; clientes:Cliente[]; agregarId?:number }) {
   const router = useRouter();
   const buscarRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
   const [resaltado, setResaltado] = useState(0);
-  const [lineas, setLineas] = useState<Linea[]>([]);
+  // Precarga desde el asistente (?agregar=id): arranca con ese producto, cantidad 1.
+  const [lineas, setLineas] = useState<Linea[]>(() => {
+    const p = agregarId ? productos.find((x) => x.id_producto === agregarId) : undefined;
+    return p ? [{ p, cantidad: "1" }] : [];
+  });
   // Cliente: vacío = consumidor final. Se puede escribir para buscar entre los clientes cargados.
   const [cliente, setCliente] = useState<Cliente | null>(null);
   const [busqCliente, setBusqCliente] = useState("");

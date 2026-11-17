@@ -16,7 +16,7 @@ const TABS = [
   { id: "registro", label: "Registro", permiso: "pedidos" },
 ] as const;
 
-export default async function Ventas({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function Ventas({ searchParams }: { searchParams: Promise<{ tab?: string; agregar?: string }> }) {
   const sp = await searchParams;
   const { rol, permisos } = await usuarioActual();
   const visibles = TABS.filter((t) => puede(rol, permisos, t.permiso));
@@ -31,7 +31,7 @@ export default async function Ventas({ searchParams }: { searchParams: Promise<{
       sb.from("medios_pago").select("id_medio,nombre").eq("activo", true).order("id_medio"),
       sb.from("clientes").select("id_cliente,nombre").eq("estado", "ACTIVO").order("nombre"),
     ]);
-    contenido = <NuevaVenta productos={(p.data ?? []) as Prod[]} medios={m.data ?? []} clientes={c.data ?? []} />;
+    contenido = <NuevaVenta productos={(p.data ?? []) as Prod[]} medios={m.data ?? []} clientes={c.data ?? []} agregarId={Number(sp.agregar) || undefined} />;
   } else {
     contenido = <PedidosLista registro={tab.id === "registro"} />;
   }
