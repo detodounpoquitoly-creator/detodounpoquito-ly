@@ -269,9 +269,7 @@ export default function EditarComprobante({
               </h3>
               <div className="space-y-2">
                 {comp.items.map((item) => {
-                  // El costo del producto es el precio neto de descuento (el importe del comprobante puede venir bruto).
-                  const costoNeto = Math.round(item.precio_unitario * (1 - Number(item.descuento_pct || 0) / 100) * 100) / 100;
-                  const costoDiferente = item.costo_actual !== null && Math.abs(item.costo_actual - costoNeto) > 0.01;
+                  const costoDiferente = item.costo_actual !== null && Math.abs(item.costo_actual - item.precio_unitario) > 0.01;
                   const busqAbierta = buscarEnItem === item.id_item;
 
                   return (
@@ -287,7 +285,6 @@ export default function EditarComprobante({
                             {item.descuento_pct > 0 && ` − ${item.descuento_pct}%`}
                             {" = "}
                             <span className="font-medium">{money(item.importe_total)}</span>
-                            {item.descuento_pct > 0 && <span className="ml-1 opacity-70">· costo neto {money(costoNeto)}</span>}
                             {item.codigo_proveedor && <span className="ml-2 opacity-60">Cód: {item.codigo_proveedor}</span>}
                           </div>
                         </div>
@@ -305,7 +302,7 @@ export default function EditarComprobante({
                           {/* Comparación de costos */}
                           {costoDiferente && (
                             <span className="text-xs rounded-full bg-amber-500/10 text-amber-700 px-2 py-0.5 font-medium">
-                              Costo anterior: {money(item.costo_actual!)} → nuevo: {money(costoNeto)}
+                              Costo anterior: {money(item.costo_actual!)} → nuevo: {money(item.precio_unitario)}
                             </span>
                           )}
                           {item.costo_actual !== null && !costoDiferente && (
@@ -313,7 +310,7 @@ export default function EditarComprobante({
                           )}
                           {costoDiferente && (
                             <button
-                              onClick={() => actualizarCosto(item.id_item, costoNeto)}
+                              onClick={() => actualizarCosto(item.id_item, item.precio_unitario)}
                               disabled={actualizandoCosto === item.id_item}
                               className={btn + " text-xs"}
                             >
