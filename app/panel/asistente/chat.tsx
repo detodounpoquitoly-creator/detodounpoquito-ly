@@ -1,10 +1,21 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { normalizarFrase } from "@/lib/asistente";
 
-type Msg = { rol: "user" | "model"; texto: string };
+type Msg = {
+  rol: "user" | "model";
+  texto: string;
+  enlace?: { href: string; label: string };
+  opciones?: { label: string; cmd: string }[];
+};
+
+const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
 
 export default function VoiceAssistant() {
+  const router = useRouter();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [txt, setTxt] = useState("");
   const [cargando, setCargando] = useState(false);
@@ -55,6 +66,14 @@ export default function VoiceAssistant() {
     }
   }, []);
 
+  // Frase corta sin verbo que coincide con algún producto activo (si no, sigue al chat de IA).
+  async function esProductoSolo(comando: string): Promise<boolean> {
+    const n = normalizarFrase(comando);
+    if (!n || n.split(" ").length > 4 || comando.includes("?")) return false;
+    const { data } = await supabaseBrowser().from("productos").select("id_producto").ilike("nombre", `%${n}%`).limit(1);
+    return !!data && data.length > 0;
+  }
+
   async function procesarComando(comando: string) {
     // Con imagen adjunta no se usan los comandos por frase: la lee la IA.
     const texto = imagen ? "" : comando.toLowerCase();
@@ -66,6 +85,7 @@ export default function VoiceAssistant() {
     try {
       let accionRealizada = "";
       let resultadoTexto = "";
+      let enlace: Msg["enlace"];
 
       // 1. "Vendí [cantidad] [producto]"
       const ventaMatch = texto.match(/vendí\s+(\d+([.,]\d+)?)\s+(.+)/);
@@ -144,22 +164,55 @@ export default function VoiceAssistant() {
         accionRealizada = "ACTUALIZAR_COSTO";
         resultadoTexto = `✅ Costo de ${prod.nombre} actualizado a $${precio}.`;
       }
-      // 4. "Buscar [producto]"
-      else if (texto.match(/buscar\s+(.+)/)) {
-        const match = texto.match(/buscar\s+(.+)/);
-        const productoNombre = match![1].trim();
+      // 4. "Buscar [producto]": nombre, stock y precio, con link a Productos
+      else if (!imagen && /^buscar\s+(.+)/.test(normalizarFrase(comando))) {
+        const productoNombre = normalizarFrase(comando).replace(/^buscar\s+/, "");
 
         const { data: prods, error: pErr } = await supabaseBrowser()
-          .from("productos")
-          .select("nombre, stock_actual, stock_minimo")
+          .from("panel_productos")
+          .select("nombre, stock_actual, precio_publico, precio_oferta")
+          .eq("estado", "ACTIVO")
           .ilike("nombre", `%${productoNombre}%`)
           .limit(5);
 
         if (pErr || !prods || prods.length === 0) throw new Error(`No encontré resultados para "${productoNombre}"`);
 
         accionRealizada = "BUSCAR_PRODUCTO";
-        const lista = prods.map(p => `${p.nombre} (Stock: ${p.stock_actual}/${p.stock_minimo})`).join(", ");
-        resultadoTexto = `🔍 Resultados para ${productoNombre}: ${lista}`;
+        const lista = prods.map((p) => {
+          const precio = Number(p.precio_oferta ?? p.precio_publico ?? 0);
+          return `• ${p.nombre} — stock ${p.stock_actual}${precio ? ` — ${money(precio)}` : ""}`;
+        }).join("\n");
+        resultadoTexto = `🔍 Resultados para "${productoNombre}":\n${lista}`;
+        enlace = { href: "/panel/productos", label: "Ver en Productos" };
+      }
+      // 5. "Stock [producto]": abre Stock rápido
+      else if (!imagen && /^stock\s+(.+)/.test(normalizarFrase(comando))) {
+        router.push("/panel/stock-rapido");
+        setMsgs([...nuevos, { rol: "model", texto: "Abriendo Stock rápido.", enlace: { href: "/panel/stock-rapido", label: "Ir a Stock rápido" } }]);
+        setCargando(false);
+        return;
+      }
+      // 6. "Crear venta" / "Nueva venta": abre la pantalla de ventas
+      else if (!imagen && /^(crear|nueva|nuevo)\s+venta$/.test(normalizarFrase(comando))) {
+        router.push("/panel/ventas?tab=nueva");
+        setMsgs([...nuevos, { rol: "model", texto: "Abriendo Nueva venta.", enlace: { href: "/panel/ventas?tab=nueva", label: "Ir a Nueva venta" } }]);
+        setCargando(false);
+        return;
+      }
+      // 7. Un producto solo (sin verbo): ofrece Buscar, Stock o Venta
+      else if (!imagen && await esProductoSolo(comando)) {
+        const nombre = normalizarFrase(comando);
+        setMsgs([...nuevos, {
+          rol: "model",
+          texto: `¿Qué querés hacer con "${nombre}"?`,
+          opciones: [
+            { label: "Buscar", cmd: `buscar ${nombre}` },
+            { label: "Stock", cmd: `stock ${nombre}` },
+            { label: "Venta", cmd: "crear venta" },
+          ],
+        }]);
+        setCargando(false);
+        return;
       }
       else {
         // Fallback al chat de IA existente si no es un comando operativo
@@ -185,7 +238,7 @@ export default function VoiceAssistant() {
         datos_nuevos: { comando: comando, resultado: resultadoTexto }
       });
 
-      setMsgs([...nuevos, { rol: "model", texto: resultadoTexto }]);
+      setMsgs([...nuevos, { rol: "model", texto: resultadoTexto, enlace }]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setMsgs([...nuevos, { rol: "model", texto: `❌ Error: ${e instanceof Error ? e.message : String(e)}` }]);
@@ -230,6 +283,15 @@ export default function VoiceAssistant() {
             <li key={i} className={m.rol === "user" ? "text-muted" : ""}>
               <b>{m.rol === "user" ? "Vos: " : "Asistente: "}</b>
               <span className="whitespace-pre-wrap">{m.texto}</span>
+              {m.enlace && <> <Link href={m.enlace.href} className="text-accent underline">{m.enlace.label}</Link></>}
+              {m.opciones && (
+                <span className="mt-1 flex gap-2">
+                  {m.opciones.map((o) => (
+                    <button key={o.label} type="button" disabled={cargando} onClick={() => procesarComando(o.cmd)}
+                      className="rounded-md border border-line bg-panel px-3 py-1 text-xs hover:bg-hover disabled:opacity-50">{o.label}</button>
+                  ))}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -260,7 +322,7 @@ export default function VoiceAssistant() {
         </button>
       </div>
       <div className="text-[10px] text-muted italic">
-        Comandos: &quot;Vendí [cant] [prod]&quot;, &quot;Ingresaron [cant] [prod]&quot;, &quot;Actualizar costo de [prod] a [precio]&quot;
+        Comandos: &quot;Vendí [cant] [prod]&quot;, &quot;Ingresaron [cant] [prod]&quot;, &quot;Actualizar costo de [prod] a [precio]&quot;, &quot;Buscar [prod]&quot;, &quot;Stock [prod]&quot;, &quot;Crear venta&quot;
       </div>
     </div>
   );

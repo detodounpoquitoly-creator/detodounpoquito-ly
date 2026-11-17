@@ -13,7 +13,7 @@ type Interpretacion = { accion?: string; texto?: string; producto?: string; cant
 const SYSTEM =
   "Sos un intérprete de comandos operativos para un Pet Shop. Tu única tarea es convertir el texto del usuario en un JSON estrictamente válido. " +
   'Si el usuario quiere vender, ingresar mercadería, actualizar costo o buscar, devolvé este formato: {"accion": "vender" | "ingresar" | "actualizar_costo" | "buscar", "producto": "nombre", "cantidad": numero, "precio": numero}. ' +
-  'Si la intención no es operativa, devolvé {"accion": "chat", "texto": "tu respuesta corta en español rioplatense"}. Respondé solo el JSON.';
+  'Si la intención no es operativa, devolvé {"accion": "chat", "texto": "tu respuesta corta en español rioplatense"}. Respondé SOLO el JSON, sin texto antes ni después.';
 
 // Lo que el administrador le enseñó (comandos aprobados e instrucciones) se suma al prompt, acotado en tamaño.
 const MAX_ENTRENAMIENTO = 4000;
@@ -65,11 +65,12 @@ async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[],
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-    body: JSON.stringify({ model: modelo, max_tokens: 600, system, messages: msgs }),
+    body: JSON.stringify({ model: modelo, max_tokens: 1500, system, messages: msgs }),
   });
   if (!res.ok) throw new Error(`api.anthropic.com respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
-  return String(data?.content?.[0]?.text ?? "");
+  const bloques: { type?: string; text?: string }[] = data?.content ?? [];
+  return bloques.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("\n");
 }
 
 async function consultarIA(messages: Mensaje[], system: string, imagen?: Imagen): Promise<Interpretacion> {
@@ -106,7 +107,15 @@ async function consultarIA(messages: Mensaje[], system: string, imagen?: Imagen)
   try {
     return JSON.parse(raw) as Interpretacion;
   } catch {
-    throw new Error("la IA no devolvió JSON válido");
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (m) {
+      try {
+        return JSON.parse(m[0]) as Interpretacion;
+      } catch {
+        /* cae al error de abajo */
+      }
+    }
+    throw new Error(`la IA no devolvió JSON válido (respuesta: "${raw.slice(0, 150)}")`);
   }
 }
 

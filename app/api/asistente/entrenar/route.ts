@@ -20,7 +20,7 @@ type Propuesta = { frase: string; accion: string; accion_tipo: string | null; pa
 
 function normalizarPropuesta(raw: string): Propuesta {
   const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error("la IA no devolvió JSON válido");
+  if (!m) throw new Error(`la IA no devolvió JSON válido (respuesta: "${raw.slice(0, 150)}")`);
   const j = JSON.parse(m[0]) as Partial<Propuesta>;
   const frase = String(j.frase ?? "").trim();
   if (!frase) throw new Error("la IA no pudo armar una frase");
@@ -69,16 +69,17 @@ export async function POST(req: NextRequest) {
         headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
         body: JSON.stringify({
           model: process.env.ANTHROPIC_MODEL || "claude-haiku-5-5",
-          max_tokens: 600,
+          max_tokens: 1500,
           system: SYSTEM,
           messages: [{ role: "user", content: [
             { type: "image", source: { type: "base64", media_type: imagen.type, data: b64 } },
-            { type: "text", text: texto || "Mirá la imagen y proponé qué tiene que aprender el asistente." },
+            { type: "text", text: (texto || "Mirá la imagen y proponé qué tiene que aprender el asistente.") + "\n\nRespondé SOLO el JSON, sin texto antes ni después." },
           ] }],
         }),
       });
       if (!res.ok) throw new Error(`api.anthropic.com respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
-      raw = String((await res.json())?.content?.[0]?.text ?? "");
+      const bloques: { type?: string; text?: string }[] = (await res.json())?.content ?? [];
+      raw = bloques.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("\n");
     } else {
       const key = process.env.GROQ_API_KEY?.trim() || process.env.Grock_API_Key?.trim();
       if (!key) throw new Error("Falta GROQ_API_KEY en el servidor.");
