@@ -147,6 +147,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     }
   }
   const [pagina, setPagina] = useState(0);
+  const [ordenComprar, setOrdenComprar] = useState<"none" | "desc" | "asc">("none");
   const [sel, setSel] = useState<Set<number>>(new Set());
   // form: edición de un producto existente. nuevo: alta con el formulario único (components/panel/ProductoForm).
   const [form, setForm] = useState<Form | null>(null);
@@ -288,9 +289,14 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     const t = q.trim().toLowerCase();
     const f = filtros.find((x) => x.k === filtro)!.f;
     const r = items.filter((i) => f(i) && (!categoria || i.categoria === categoria) && (!prov || !!provDe.get(i.id_producto!)?.has(prov)) && (!t || [i.nombre, i.codigo_interno, i.categoria, i.marca].join(" ").toLowerCase().includes(t)));
+    // Orden por compra sugerida (se elige desde el encabezado de la columna Comprar).
+    if (ordenComprar !== "none") {
+      const dir = ordenComprar === "desc" ? -1 : 1;
+      return [...r].sort((a, b) => ((a.comprar ?? 0) - (b.comprar ?? 0)) * dir || a.nombre.localeCompare(b.nombre, "es"));
+    }
     // Los de costo web más bajo que el real van siempre arriba de todo.
     return alzas.size ? [...r.filter((i) => alzas.has(i.id_producto!)), ...r.filter((i) => !alzas.has(i.id_producto!))] : r;
-  }, [items, q, filtro, filtros, categoria, prov, provDe, alzas]);
+  }, [items, q, filtro, filtros, categoria, prov, provDe, alzas, ordenComprar]);
   const delProv = useMemo(() => (prov ? items.filter((i) => !!provDe.get(i.id_producto!)?.has(prov)) : items), [items, prov, provDe]);
   const cuenta = useMemo(() => Object.fromEntries(filtros.map((x) => [x.k, delProv.filter(x.f).length])), [delProv, filtros]);
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
@@ -853,7 +859,13 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <th className="p-2 text-right w-28">P. público</th>
                   <th className="p-2 text-right w-28">Reventa</th>
                   <th className="p-2 text-center w-16">Insumo</th>
-                  <th className="p-2 text-right w-20">Comprar</th>
+                  <th
+                    className="p-2 text-right w-20 cursor-pointer select-none"
+                    onClick={() => { setOrdenComprar((o) => (o === "desc" ? "asc" : "desc")); setPagina(0); }}
+                    title="Ordenar por cantidad sugerida"
+                  >
+                    Comprar {ordenComprar === "desc" ? "↓" : ordenComprar === "asc" ? "↑" : ""}
+                  </th>
                 </>
               )}
               <th className="p-2 text-center w-20">Cant.</th>
