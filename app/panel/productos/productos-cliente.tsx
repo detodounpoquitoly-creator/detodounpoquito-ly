@@ -951,7 +951,14 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   </td>
                   <td className="p-2">
                     {(() => {
-                      const secciones = [...new Set([p.seccion ?? "", ...items.map((i) => i.seccion ?? "")].filter(Boolean))].sort();
+                      // Ly: sección se elige de las existentes. Si todavía no hay ninguna cargada,
+                      // se permite escribir la primera; a partir de ahí se elige de la lista.
+                      const secciones = [...new Set(items.map((i) => i.seccion ?? "").filter(Boolean))].sort();
+                      if (secciones.length === 0) {
+                        return (
+                          <input key={`sec-${p.id_producto}-${p.seccion ?? ""}`} defaultValue={p.seccion ?? ""} disabled={!can("productos.datos")} onBlur={(e) => actualizarCostoRapido(p, "seccion", e.target.value)} placeholder="Sin secciones: escribí la primera" aria-label={`Sección de ${p.nombre}`} className="w-32 rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60" />
+                        );
+                      }
                       return (
                         <select key={`sec-${p.id_producto}-${p.seccion ?? ""}`} value={p.seccion ?? ""} disabled={!can("productos.datos")} onChange={(e) => actualizarCostoRapido(p, "seccion", e.target.value)} aria-label={`Sección de ${p.nombre}`} className="w-32 rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60">
                           {!p.seccion && <option value="">—</option>}

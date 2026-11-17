@@ -27,12 +27,16 @@ export default async function Ventas({ searchParams }: { searchParams: Promise<{
   let contenido: React.ReactNode;
   if (tab.id === "nueva") {
     const sb = await supabaseServer();
-    const [p, m, c] = await Promise.all([
-      sb.from("panel_productos").select("id_producto,codigo_interno,nombre,marca,es_fraccion,tipo_fraccion,stock_actual,precio_publico,precio_oferta,imagen_url").eq("estado", "ACTIVO").order("nombre"),
+    const [p, m, c, im] = await Promise.all([
+      sb.from("panel_productos").select("id_producto,codigo_interno,nombre,marca,es_fraccion,tipo_fraccion,stock_actual,precio_publico,precio_oferta").eq("estado", "ACTIVO").order("nombre"),
       sb.from("medios_pago").select("id_medio,nombre").eq("activo", true).order("id_medio"),
       sb.from("clientes").select("id_cliente,nombre").eq("estado", "ACTIVO").order("nombre"),
+      // La imagen viene de productos (panel_productos no la expone) y se junta acá para el buscador con imagen.
+      sb.from("productos").select("id_producto,imagen_url").eq("estado", "ACTIVO"),
     ]);
-    contenido = <NuevaVenta productos={(p.data ?? []) as Prod[]} medios={m.data ?? []} clientes={c.data ?? []} agregarId={Number(sp.agregar) || undefined} />;
+    const imgMap = new Map((im.data ?? []).map((x) => [x.id_producto, x.imagen_url as string | null]));
+    const productos = (p.data ?? []).map((x) => ({ ...x, imagen_url: imgMap.get((x as { id_producto: number }).id_producto) ?? null }));
+    contenido = <NuevaVenta productos={productos as Prod[]} medios={m.data ?? []} clientes={c.data ?? []} agregarId={Number(sp.agregar) || undefined} />;
   } else {
     contenido = <PedidosLista registro={tab.id === "registro"} />;
   }
