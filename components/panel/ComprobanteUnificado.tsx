@@ -190,7 +190,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
           <tbody>
             {filas.map((f, idx) => {
               const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
-              const unitario = f.cantidad > 0 ? f.importe / f.cantidad : 0;
+              // Costo neto: el precio del comprobante menos el descuento (el importe puede venir bruto).
+              const unitario = Math.round(f.precio * (1 - f.dto / 100) * 100) / 100;
               const dif = actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
               return (
                 <tr key={f.id_item} className="border-t border-line">
