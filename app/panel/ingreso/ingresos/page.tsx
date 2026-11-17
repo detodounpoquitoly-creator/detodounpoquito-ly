@@ -13,10 +13,10 @@ export default async function Ingresos() {
   const sb = await supabaseServer();
 
   const comps = await traerTodo((a, b) => sb.from("comprobantes_compra")
-    .select("id_comprobante,tipo_comprobante,fecha_comprobante,id_proveedor,proveedores(razon_social)")
+    .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,id_proveedor,proveedores(razon_social)")
     .eq("imputa_stock", true).order("id_comprobante").range(a, b));
   const compsConSentido = ((comps.data ?? []) as unknown as {
-    id_comprobante: number; tipo_comprobante: string; fecha_comprobante: string;
+    id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string;
     id_proveedor: number; proveedores: { razon_social: string } | null;
   }[]).filter((c) => movimientoDeTipo(c.tipo_comprobante) !== "neutral");
   const compPorId = new Map(compsConSentido.map((c) => [c.id_comprobante, c]));
@@ -25,12 +25,15 @@ export default async function Ingresos() {
   const ids = [...compPorId.keys()];
   const items: {
     id_item: number; id_comprobante: number; cantidad: number | string; precio_unitario: number | string;
+    descuento_pct?: number | string | null; importe_total?: number | string | null;
+    iva_pct?: number | string | null; perc_iibb?: number | string | null; perc_iva?: number | string | null;
+    factor_unidad?: number | string | null;
     id_producto: number | null; estado_coincidencia: string | null; descripcion_original: string | null;
   }[] = [];
   for (let i = 0; i < ids.length; i += 200) {
     const tanda = ids.slice(i, i + 200);
     const r = await traerTodo((a, b) => sb.from("items_compra")
-      .select("id_item,id_comprobante,cantidad,precio_unitario,id_producto,estado_coincidencia,descripcion_original")
+      .select("id_item,id_comprobante,cantidad,precio_unitario,descuento_pct,importe_total,iva_pct,perc_iibb,perc_iva,factor_unidad,id_producto,estado_coincidencia,descripcion_original")
       .in("id_comprobante", tanda).order("id_item").range(a, b));
     items.push(...((r.data ?? []) as unknown as typeof items));
   }
@@ -41,6 +44,13 @@ export default async function Ingresos() {
   ]);
   const nombre = new Map(((prods.data ?? []) as unknown as { id_producto: number; nombre: string }[]).map((p) => [p.id_producto, p.nombre]));
   const costo = new Map(((precios.data ?? []) as unknown as { id_producto: number; costo_unitario: number | string }[]).map((p) => [p.id_producto, Number(p.costo_unitario)]));
+
+  // Resultado de stock por renglón: movimiento generado con la marca comprobante:id:item:id.
+  const movs = await traerTodo((a, b) => sb.from("movimientos_stock")
+    .select("referencia_id,cantidad,stock_resultante").eq("origen", "INGRESO")
+    .like("referencia_id", "comprobante:%").order("id_movimiento").range(a, b));
+  const movPorMarca = new Map(((movs.data ?? []) as unknown as { referencia_id: string; cantidad: number | string; stock_resultante: number | string }[])
+    .map((m) => [m.referencia_id, m]));
 
   const filas: FilaIngreso[] = items
     .filter((it) => !DESCARTADOS.includes(it.estado_coincidencia ?? ""))
@@ -56,6 +66,7 @@ export default async function Ingresos() {
       return {
         id_item: it.id_item,
         id_comprobante: it.id_comprobante,
+        numero: c.numero_comprobante,
         fecha: c.fecha_comprobante,
         proveedor: c.proveedores?.razon_social ?? "—",
         producto: it.id_producto != null ? (nombre.get(it.id_producto) ?? `Producto ${it.id_producto}`) : null,
@@ -63,6 +74,17 @@ export default async function Ingresos() {
         id_producto: it.id_producto,
         cantidad: Number(it.cantidad),
         costo_unitario: precio,
+        descuento_pct: Number(it.descuento_pct ?? 0),
+        importe: Number(it.importe_total ?? 0),
+        iva_pct: Number(it.iva_pct ?? 21),
+        iva: Math.round(Number(it.importe_total ?? 0) * Number(it.iva_pct ?? 21) / 100 * 100) / 100,
+        perc_iibb: Number(it.perc_iibb ?? 0),
+        perc_iva: Number(it.perc_iva ?? 0),
+        total: Math.round((Number(it.importe_total ?? 0)
+          + Number(it.importe_total ?? 0) * Number(it.iva_pct ?? 21) / 100
+          + Number(it.perc_iibb ?? 0) + Number(it.perc_iva ?? 0)) * 100) / 100,
+        stock_ingresado: movPorMarca.get(`comprobante:${it.id_comprobante}:item:${it.id_item}`)?.cantidad ?? null,
+        stock_resultante: movPorMarca.get(`comprobante:${it.id_comprobante}:item:${it.id_item}`)?.stock_resultante ?? null,
         costo_actual: actual,
         comparacion: cmp,
         sentido: movimientoDeTipo(c.tipo_comprobante) === "debe" ? "Suma" : "Resta",
