@@ -26,6 +26,7 @@ type Form = {
   percepcion_pct: number;
   retencion_pct: number;
   descuento_pct: number;
+  comprar: number;
   es_insumo: boolean;
   es_fraccion: boolean;
   tipo_fraccion: string;
@@ -46,12 +47,12 @@ type Form = {
 
 const vacio: Form = {
   codigo_interno: "", nombre: "", categoria: "", marca: "", descripcion: "",
-  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, descuento_pct: 0, es_insumo: false, es_fraccion: false, tipo_fraccion: "",
+  imagen_url: "", tiene_iva: true, percepcion_pct: 0, retencion_pct: 0, descuento_pct: 0, comprar: 0, es_insumo: false, es_fraccion: false, tipo_fraccion: "",
   stock_actual: 0, stock_minimo: 0, estado: "ACTIVO", visible_web: false,
   costo_unitario: 0, precio_publico: 0, precio_reventa: 0, margen_publico: 0,
 };
 
-export type Filtro = "todos" | "alza" | "revisar" | "lista" | "bajo" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados";
+export type Filtro = "todos" | "alza" | "revisar" | "lista" | "bajo" | "stockbajo" | "negativo" | "referencia" | "ocultos" | "visibles" | "sinprecio" | "sincosto" | "inactivos" | "duplicados" | "comprar";
 const POR_PAGINA = 50;
 type Baja = { fuente: string; documento: string | null; proveedor: string | null; fecha: string; costo: number; variacion_pct: number; descuento_pct?: number | null };
 type Vinculo = { id_producto: number | null; id_proveedor: number | null };
@@ -70,7 +71,8 @@ const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
   { k: "sinprecio", t: "Sin precio", f: (i) => i.precio_publico <= 0 },
   { k: "sincosto", t: "Sin costo", f: (i) => i.costo_unitario <= 0 },
   { k: "inactivos", t: "Inactivos", f: (i) => i.estado !== "ACTIVO" },
-  { k: "duplicados", t: "Duplicados", f: () => false }, // se resuelve con la lista completa (gruposDuplicados)
+  { k: "duplicados", t: "Duplicados", f: () => false },
+  { k: "comprar", t: "Para comprar", f: (i) => (i.comprar ?? 0) > 0 },
 ];
 
 // Categorías exactas tal como están cargadas en productos.categoria.
@@ -98,6 +100,7 @@ function CeldaEditable({ valor, onGuardar, tipo = "number" }: { valor: unknown; 
 
 export default function ProductosCliente({ filtroInicial = "todos" }: { filtroInicial?: Filtro }) {
   const [items, setItems] = useState<Form[]>([]);
+  const [cobertura, setCobertura] = useState("30");
   // Foto efectiva: la propia; si el hijo no tiene, la del padre (solo en pantalla, no cambia la base).
   const imagenEfectiva = (p: Form) =>
     p.imagen_url || (p.id_producto_padre ? items.find((x) => x.id_producto === p.id_producto_padre)?.imagen_url ?? "" : "");
@@ -178,12 +181,14 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
 
   async function cargar() {
     // Sin permiso de costos no se consulta la tabla precios (trae el costo): se leen solo los precios de venta.
-    const [p, pr] = await Promise.all([
+    const [p, pr, sug] = await Promise.all([
       traerTodo<Record<string, unknown>>((a, b) => sb.from("productos").select("*").order("nombre").order("id_producto").range(a, b)),
       traerTodo<Record<string, unknown>>((a, b) => (can("productos.costos") ? sb.from("precios").select("*") : sb.from("panel_productos").select("id_producto,precio_publico,precio_reventa")).order("id_producto").range(a, b)),
+      traerTodo<{ id_producto: number; sugerido: number }>((a, b) => sb.from("v_compra_sugerida").select("id_producto,sugerido").order("id_producto").range(a, b)),
     ]);
     if (p.error) return setMsg(p.error.message);
     const precios = new Map((pr.data ?? []).map((x) => [x.id_producto, x] as [unknown, Record<string, unknown>]));
+    const compra = new Map((sug.data ?? []).map((x) => [x.id_producto, Number(x.sugerido ?? 0)]));
     setItems(
       ((p.data ?? []) as Partial<Form>[]).map((x) => ({
         ...vacio,
@@ -197,6 +202,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
         stock_actual: Number(x.stock_actual), stock_minimo: Number(x.stock_minimo),
         percepcion_pct: Number(x.percepcion_pct ?? 0), retencion_pct: Number(x.retencion_pct ?? 0),
         descuento_pct: Number(x.descuento_pct ?? 0),
+        comprar: Number(compra.get(Number(x.id_producto)) ?? 0),
       }))
     );
   }
@@ -207,7 +213,39 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       setYo(user?.email ?? "");
       setAcc({ rol: data?.rol ?? "cliente", permisos: data?.permisos ?? [] });
     })();
+    sb.from("configuracion").select("valor").eq("clave", "cobertura_compra_dias").maybeSingle()
+      .then((r) => { if (r.data?.valor) setCobertura(String(r.data.valor)); });
   }, []);
+
+  // Crea propuestas de compra para lo sugerido (sin duplicar las que ya están pendientes).
+  async function crearPropuestas() {
+    const conSugerido = filtrados.filter((p) => (p.comprar ?? 0) > 0 && p.id_producto);
+    if (conSugerido.length === 0) return;
+    const pend = await sb.from("propuestas_compra").select("id_producto").eq("estado", "PENDIENTE");
+    if (pend.error) return setMsg(pend.error.message);
+    const ya = new Set((pend.data ?? []).map((x) => x.id_producto));
+    const filas = conSugerido
+      .filter((p) => !ya.has(p.id_producto))
+      .map((p) => ({
+        id_producto: p.id_producto!,
+        cantidad_sugerida: p.comprar,
+        motivo: `Sugerido por rotación (cobertura ${cobertura} días)`,
+        estado: "PENDIENTE",
+      }));
+    if (filas.length === 0) return setMsg("Ya hay propuestas pendientes para esos productos.");
+    const r = await sb.from("propuestas_compra").insert(filas);
+    if (r.error) return setMsg(r.error.message);
+    setMsg(`${filas.length} propuestas creadas.`);
+  }
+
+  // Cobertura de compra: se guarda en configuracion y se recalcula la sugerencia.
+  async function guardarCobertura() {
+    const n = Math.max(1, Math.min(365, Math.round(Number(cobertura) || 30)));
+    setCobertura(String(n));
+    const r = await sb.from("configuracion").upsert({ clave: "cobertura_compra_dias", valor: String(n) }, { onConflict: "clave" });
+    if (r.error) return setMsg(r.error.message);
+    await cargar();
+  }
   useEffect(() => {
     if (!acc) return;
     cargar();
@@ -758,6 +796,18 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
             {filtrosVisibles.map((x) => <option key={x.k} value={x.k}>{x.t} ({cuenta[x.k] ?? 0})</option>)}
           </select>
         </label>
+        <label className="text-xs text-muted">Cobertura (días)
+          <input
+            type="number" min={1} max={365} value={cobertura}
+            onChange={(e) => setCobertura(e.target.value)}
+            onBlur={() => guardarCobertura()}
+            className="ml-1 w-16 rounded-md border border-line bg-panel px-2 py-1.5 text-sm"
+            title="Días de venta que querés cubrir con la compra sugerida"
+          />
+        </label>
+        {filtro === "comprar" && filtrados.some((p) => (p.comprar ?? 0) > 0) && (
+          <button className={btn} onClick={crearPropuestas}>Crear propuestas ({filtrados.filter((p) => (p.comprar ?? 0) > 0).length})</button>
+        )}
         {filtrados.length > POR_PAGINA && (
           <button className={btn} onClick={() => setSel(new Set(filtrados.map((p) => p.id_producto!)))}>
             Seleccionar los {filtrados.length} del filtro
@@ -803,6 +853,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <th className="p-2 text-right w-28">P. público</th>
                   <th className="p-2 text-right w-28">Reventa</th>
                   <th className="p-2 text-center w-16">Insumo</th>
+                  <th className="p-2 text-right w-20">Comprar</th>
                 </>
               )}
               <th className="p-2 text-center w-20">Cant.</th>
@@ -889,6 +940,11 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                         onChange={(e) => actualizarCostoRapido(p, "es_insumo", e.target.checked)}
                         title="Insumo: no se vende ni entra en la lista de compra"
                       />
+                    </td>
+                    <td className="p-2 text-right font-mono">
+                      {p.comprar > 0
+                        ? <span className={p.stock_actual <= p.stock_minimo ? "font-semibold text-accent" : ""}>{p.comprar}</span>
+                        : <span className="text-muted">—</span>}
                     </td>
                   </>
                 )}
