@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import ComprobanteUnificado from "@/components/panel/ComprobanteUnificado";
 
 export const metadata = { title: "Comprobante | De Todo Un Poquito" };
@@ -28,6 +29,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       ])
     : [{ data: [] }, { data: [] }];
 
+  // Imagen del borrador: se firma del lado del servidor (bucket privado, 10 minutos).
+  let imagenUrl: string | null = null;
+  if (comp.imagen_path) {
+    const { data: firmada } = await supabaseAdmin().storage.from("comprobantes").createSignedUrl(comp.imagen_path, 600);
+    imagenUrl = firmada?.signedUrl ?? null;
+  }
+
   return (
     <ComprobanteUnificado
       comp={comp}
@@ -36,6 +44,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       cuit={prov?.cuit ?? null}
       productos={prods ?? []}
       costos={precios ?? []}
+      imagenUrl={imagenUrl}
     />
   );
 }

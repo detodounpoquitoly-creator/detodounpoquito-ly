@@ -36,6 +36,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const fecha = String(body.fecha_comprobante ?? actual.fecha_comprobante);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return NextResponse.json({ error: "Fecha inválida" }, { status: 400 });
 
+  const tipo = String(body.tipo_comprobante ?? actual.tipo_comprobante).trim().toUpperCase();
+  const numero = String(body.numero_comprobante ?? actual.numero_comprobante).trim();
+  if (!tipo || tipo.length > 20) return NextResponse.json({ error: "Tipo de comprobante inválido" }, { status: 400 });
+  if (!numero || numero.length > 30) return NextResponse.json({ error: "Número de comprobante inválido" }, { status: 400 });
+
   const subtotal = num(body.subtotal ?? actual.subtotal);
   const iva = num(body.total_iva ?? actual.total_iva);
   const percIibb = num(body.perc_iibb ?? actual.perc_iibb ?? 0);
@@ -46,6 +51,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const cabeceraBase: Record<string, unknown> = {
+    tipo_comprobante: tipo,
+    numero_comprobante: numero,
     fecha_comprobante: fecha,
     subtotal, total_iva: iva,
     total_percepciones: Math.round((percIibb + percIva) * 100) / 100,
@@ -56,7 +63,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   let up = await sb.from("comprobantes_compra").update(cabeceraExtra).eq("id_comprobante", idComp);
   if (up.error && sinColumna(up.error)) up = await sb.from("comprobantes_compra").update(cabeceraBase).eq("id_comprobante", idComp);
-  if (up.error) return NextResponse.json({ error: up.error.message }, { status: 500 });
+  if (up.error) {
+    if (up.error.code === "23505") return NextResponse.json({ error: "Ya existe un comprobante con ese tipo y número para el proveedor" }, { status: 409 });
+    return NextResponse.json({ error: up.error.message }, { status: 500 });
+  }
 
   const items = Array.isArray(body.items) ? (body.items as ItemIn[]) : [];
   const errores: string[] = [];
