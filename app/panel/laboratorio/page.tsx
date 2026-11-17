@@ -8,6 +8,8 @@ export const metadata = { title: "Laboratorio | De Todo Un Poquito" };
 // están listas para el menú principal; cuando se terminan, se promueven.
 const PANTALLAS = [
   { href: "/panel/ingreso/revision", titulo: "Revisión de comprobantes", detalle: "Aprobar o revisar con efectos de cuenta corriente y stock. Falta sumar descuento, IVA, percepciones y retenciones." },
+  { href: "/panel/ingreso/comprobantes", titulo: "Comprobantes", detalle: "Lista completa con cuenta, stock y descuento." },
+  { href: "/panel/ingreso/historial", titulo: "Importar historial de ingresos", detalle: "Subir la planilla con el total acumulado por producto." },
   { href: "/panel/ingreso/aplicar-cta-cte", titulo: "Aplicar a cuenta corriente", detalle: "Imputar comprobantes aprobados que quedaron pendientes." },
   { href: "/panel/comprobantes-recibidos", titulo: "Comprobantes recibidos", detalle: "Borrador de la grilla con efectos y aprobación." },
   { href: "/panel/proveedores-vista", titulo: "Vista de proveedores", detalle: "Consulta de proveedores y saldos (sólo lectura)." },
