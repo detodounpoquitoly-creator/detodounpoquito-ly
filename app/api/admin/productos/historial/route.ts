@@ -20,10 +20,19 @@ export async function POST(req: NextRequest) {
   const sb = supabaseAdmin();
   let guardadas = 0;
   const errores: string[] = [];
+  // Defensa: un producto no puede aparecer dos veces en el mismo INSERT ... ON CONFLICT.
+  const porProducto = new Map<number, FilaIn>();
+  for (const f of filas) {
+    const id = Number(f.id_producto);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const prev = porProducto.get(id);
+    if (!prev || Number(f.ingresos ?? 0) > Number(prev.ingresos ?? 0)) porProducto.set(id, f);
+  }
+  const filasUnicas = [...porProducto.values()];
 
   // En tandas: upsert por id_producto (los productos ya existen, solo se actualizan estas columnas).
-  for (let i = 0; i < filas.length; i += 200) {
-    const tanda = filas.slice(i, i + 200)
+  for (let i = 0; i < filasUnicas.length; i += 200) {
+    const tanda = filasUnicas.slice(i, i + 200)
       .filter((f) => Number.isInteger(f.id_producto) && Number(f.id_producto) > 0)
       .map((f) => ({
         id_producto: Number(f.id_producto),

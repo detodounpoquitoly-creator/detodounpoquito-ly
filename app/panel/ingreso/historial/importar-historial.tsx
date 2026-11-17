@@ -105,15 +105,22 @@ export default function ImportarHistorial() {
   async function importar() {
     const conProducto = filas.filter((f) => f.id_producto);
     if (conProducto.length === 0) return setMsg("No hay filas con producto para importar.");
+    // La planilla puede traer dos filas para el mismo producto (código y nombre): se queda la de más ingresos.
+    const unicos = new Map<number, Fila>();
+    for (const f of conProducto) {
+      const prev = unicos.get(f.id_producto!);
+      if (!prev || f.ingresos > prev.ingresos) unicos.set(f.id_producto!, f);
+    }
+    const repetidas = conProducto.length - unicos.size;
     setBusy(true); setMsg("");
     const res = await fetch("/api/admin/productos/historial", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ hasta, filas: conProducto.map((f) => ({ id_producto: f.id_producto, ingresos: f.ingresos, vencimiento: f.vencimiento, stock_referencia: f.stock })) }),
+      body: JSON.stringify({ hasta, filas: [...unicos.values()].map((f) => ({ id_producto: f.id_producto, ingresos: f.ingresos, vencimiento: f.vencimiento, stock_referencia: f.stock })) }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok && res.status !== 207) return setMsg(data.error ?? "No se pudo importar");
-    setMsg(`Importados ${data.guardadas ?? 0} productos.${data.errores?.length ? " Avisos: " + data.errores.join("; ") : ""}`);
+    setMsg(`Importados ${data.guardadas ?? 0} productos (${repetidas} filas repetidas unificadas).${data.errores?.length ? " Avisos: " + data.errores.join("; ") : ""}`);
   }
 
   const visibles = filas.filter((f) => !soloNoMatch || !f.id_producto);
