@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 type Comp = {
@@ -43,6 +44,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     iva: Number(i.iva_pct ?? 21), importe: Number(i.importe_total),
   })));
   const [msg, setMsg] = useState("");
+  const [aplicando, setAplicando] = useState<number | null>(null);
+  const router = useRouter();
   const [busy, setBusy] = useState<"" | "guardar" | "aprobar">("");
 
   const nombreProd = useMemo(() => new Map(productos.map((p) => [p.id_producto, p.nombre])), [productos]);
@@ -83,6 +86,20 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     });
   }
   const perc = percPorFila();
+
+  // Aplica el costo del renglón (el que muestra la columna "Costo comp.") al producto, con su historial.
+  async function aplicarCosto(idItem: number, costo: number) {
+    setAplicando(idItem); setMsg("");
+    const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/costos`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_item: idItem, nuevo_precio: costo }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setAplicando(null);
+    if (!res.ok) { setMsg(data.error ?? "No se pudo actualizar el costo"); return; }
+    setMsg(`Costo actualizado: ${money(costo)}`);
+    router.refresh();
+  }
 
   async function guardar(): Promise<boolean> {
     setBusy("guardar"); setMsg("");
@@ -185,6 +202,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
               <th className="p-2 text-right">Costo actual</th>
               <th className="p-2 text-right">Costo comp.</th>
               <th className="p-2 text-right">Dif.</th>
+              <th className="p-2 text-right">Costo</th>
             </tr>
           </thead>
           <tbody>
@@ -209,6 +227,21 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                   <td className="p-2 text-right">{actual != null ? money(actual) : "—"}</td>
                   <td className="p-2 text-right font-semibold">{money(unitario)}</td>
                   <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-green-600"}`}>{dif == null ? "—" : `${dif > 0 ? "+" : ""}${dif.toFixed(1)}%`}</td>
+                  <td className="p-2 text-right">
+                    {actual != null && f.id_producto && Math.abs(actual - unitario) > 0.01 ? (
+                      <button
+                        type="button"
+                        onClick={() => aplicarCosto(f.id_item, unitario)}
+                        disabled={aplicando !== null}
+                        className="rounded border border-line px-2 py-1 text-xs font-semibold hover:bg-hover disabled:opacity-40"
+                        title={`Aplicar ${money(unitario)} como costo de ${nombreProd.get(f.id_producto) ?? "el producto"}`}
+                      >
+                        {aplicando === f.id_item ? "…" : "Actualizar"}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted">al día</span>
+                    )}
+                  </td>
                 </tr>
               );
             })}
