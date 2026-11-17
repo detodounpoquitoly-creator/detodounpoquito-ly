@@ -7,11 +7,13 @@ import { mensajeError } from "@/lib/mensaje-error";
 
 type Prod = { id_producto: number; codigo_interno: string; nombre: string };
 type Fila = {
-  linea: number; codigo: string; nombre: string; ingresos: number; stock: number | null; vencimiento: string | null;
-  id_producto: number | null; match: "codigo" | "nombre" | "no";
+  linea: number; codigo: string; nombre: string; categoria: string; ean: string; costo: number;
+  ingresos: number; stock: number | null; vencimiento: string | null;
+  id_producto: number | null; match: "codigo" | "nombre" | "no"; ignorar?: boolean;
 };
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const codNuevo = () => Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join("");
 
 // Numero tolerante: acepta 1.057,00 (es-AR), 22.595,23, 595.23 (OCR) y 7.686 (miles sin decimales).
 function num(s: string): number {
@@ -57,7 +59,8 @@ export default function ImportarHistorial() {
   const [hasta, setHasta] = useState(new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }));
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const [soloNoMatch, setSoloNoMatch] = useState(true);
+  const [soloResolver, setSoloResolver] = useState(false);
+  const [buscas, setBuscas] = useState<Record<number, string>>({});
 
   useEffect(() => {
     traerTodo<Prod>((a, b) => sb.from("productos").select("id_producto,codigo_interno,nombre").order("id_producto").range(a, b))
@@ -67,18 +70,37 @@ export default function ImportarHistorial() {
   const porCod = useMemo(() => new Map(prods.map((p) => [String(p.codigo_interno ?? "").toUpperCase().trim(), p])), [prods]);
   const porNom = useMemo(() => new Map(prods.map((p) => [norm(p.nombre), p])), [prods]);
 
+  // Candidatos por palabras del nombre (sin contar la fila misma).
+  const candidatos = useMemo(() => {
+    const mapa: Record<number, Prod[]> = {};
+    for (const f of filas) {
+      if (f.match !== "no" || f.ignorar) continue;
+      const tokens = (norm(f.nombre) + " " + norm(f.codigo)).split(" ").filter((t) => t.length > 3);
+      const hits: Prod[] = [];
+      for (const t of tokens) {
+        for (const p of prods) {
+          if (hits.length >= 3) break;
+          const np = norm(p.nombre);
+          if (np.includes(t) && np !== norm(f.nombre) && !hits.some((h) => h.id_producto === p.id_producto)) hits.push(p);
+        }
+      }
+      mapa[f.linea] = hits;
+    }
+    return mapa;
+  }, [filas, prods]);
+
   async function leerArchivo(f: File) {
     setMsg("");
     const texto = await f.text();
     const primera = texto.split(/\r?\n/).find((l) => l.trim().length > 0) ?? "";
     const delim = primera.includes("\t") ? "\t" : primera.includes(";") ? ";" : ",";
     const matriz = csv(texto, delim).filter((l) => l.some((c) => c.trim() !== ""));
-    // Busca el encabezado (la planilla puede tener titulos arriba).
     const idxHead = matriz.findIndex((l) => l.some((c) => norm(c) === "idproducto"));
     if (idxHead < 0) { setMsg("No encontré la columna IdProducto. Revisá el archivo."); return; }
     const head = matriz[idxHead].map((c) => norm(c));
     const col = (nombres: string[]) => head.findIndex((h) => nombres.some((n) => h === n || h.startsWith(n)));
-    const cId = col(["idproducto"]), cNom = col(["producto"]), cIng = col(["ingresos"]), cVenc = col(["vencimiento"]), cStock = col(["stock"]);
+    const cId = col(["idproducto"]), cNom = col(["producto"]), cIng = col(["ingresos"]), cVenc = col(["vencimiento"]),
+      cStock = col(["stock"]), cCat = col(["categoria"]), cEan = col(["codigobarra"]), cCosto = col(["costoneto"]);
 
     const out: Fila[] = [];
     for (let i = idxHead + 1; i < matriz.length; i++) {
@@ -91,6 +113,9 @@ export default function ImportarHistorial() {
       const p = pCod ?? pNom ?? null;
       out.push({
         linea: i + 1, codigo, nombre,
+        categoria: cCat >= 0 ? (l[cCat] || "").trim() : "",
+        ean: cEan >= 0 ? (l[cEan] || "").trim() : "",
+        costo: cCosto >= 0 ? num(l[cCosto]) : 0,
         ingresos: cIng >= 0 ? num(l[cIng]) : 0,
         stock: cStock >= 0 && String(l[cStock] ?? "").trim() !== "" ? num(l[cStock]) : null,
         vencimiento: cVenc >= 0 ? fecha(l[cVenc]) : null,
@@ -99,11 +124,38 @@ export default function ImportarHistorial() {
       });
     }
     setFilas(out);
-    setMsg(`${out.length} filas leídas · ${out.filter((x) => x.id_producto).length} con producto · ${out.filter((x) => !x.id_producto).length} sin match`);
+    setMsg(`${out.length} filas leídas · ${out.filter((x) => x.id_producto).length} con producto · ${out.filter((x) => !x.id_producto).length} para resolver`);
+  }
+
+  function vincular(f: Fila, p: Prod) {
+    setFilas((xs) => xs.map((x) => (x.linea === f.linea ? { ...x, id_producto: p.id_producto, match: "nombre" } : x)));
+  }
+
+  async function crearProducto(f: Fila) {
+    setMsg("");
+    const payload = {
+      producto: {
+        codigo_interno: codNuevo(),
+        nombre: f.nombre, categoria: f.categoria || "ARTÍCULOS", tiene_iva: true,
+        codigo_ean: /^\d{6,14}$/.test(f.ean) ? f.ean : null,
+        stock_actual: Math.max(0, Math.round(f.stock ?? 0)),
+      },
+      precios: { costo_unitario: f.costo || 0, precio_publico: 0, precio_reventa: 0 },
+    };
+    const res = await fetch("/api/stock/nuevo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setMsg(`${f.nombre}: ${data.error ?? "No se pudo crear"}`);
+    setFilas((xs) => xs.map((x) => (x.linea === f.linea ? { ...x, id_producto: data.id_producto, match: "nombre" } : x)));
+    setProds((ps) => [...ps, { id_producto: data.id_producto, codigo_interno: payload.producto.codigo_interno, nombre: f.nombre }]);
+    setMsg(`Creado: ${f.nombre}`);
+  }
+
+  function ignorar(f: Fila) {
+    setFilas((xs) => xs.map((x) => (x.linea === f.linea ? { ...x, ignorar: !x.ignorar } : x)));
   }
 
   async function importar() {
-    const conProducto = filas.filter((f) => f.id_producto);
+    const conProducto = filas.filter((f) => f.id_producto && !f.ignorar);
     if (conProducto.length === 0) return setMsg("No hay filas con producto para importar.");
     // La planilla puede traer dos filas para el mismo producto (código y nombre): se queda la de más ingresos.
     const unicos = new Map<number, Fila>();
@@ -123,8 +175,11 @@ export default function ImportarHistorial() {
     setMsg(`Importados ${data.guardadas ?? 0} productos (${repetidas} filas repetidas unificadas).${data.errores?.length ? " Avisos: " + data.errores.join("; ") : ""}`);
   }
 
-  const visibles = filas.filter((f) => !soloNoMatch || !f.id_producto);
-  const sinMatch = filas.filter((f) => !f.id_producto).length;
+  const visibles = filas.filter((f) => {
+    if (!soloResolver) return true;
+    return f.match === "no" && !f.ignorar;
+  });
+  const pendientes = filas.filter((f) => f.match === "no" && !f.ignorar).length;
 
   return (
     <div className="space-y-4">
@@ -150,39 +205,79 @@ export default function ImportarHistorial() {
       {filas.length > 0 && (
         <>
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={soloNoMatch} onChange={(e) => setSoloNoMatch(e.target.checked)} /> Mostrar sólo sin match ({sinMatch})</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={soloResolver} onChange={(e) => setSoloResolver(e.target.checked)} /> Resolver sin match ({pendientes})</label>
             <span className="text-muted">{visibles.length} filas en pantalla · {filas.length} leídas</span>
           </div>
-          <div className="max-h-[520px] overflow-auto rounded-lg border border-line">
+          <div className="max-h-[560px] overflow-auto rounded-lg border border-line">
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-hover">
                 <tr>
                   <th className="p-2 text-left text-xs text-muted">Línea</th>
-                  <th className="p-2 text-left text-xs text-muted">Código</th>
                   <th className="p-2 text-left text-xs text-muted">Producto (planilla)</th>
-                  <th className="p-2 text-left text-xs text-muted">Producto del sistema</th>
                   <th className="p-2 text-right text-xs text-muted">Ingresos</th>
-                  <th className="p-2 text-left text-xs text-muted">Vencimiento</th>
-                  <th className="p-2 text-right text-xs text-muted">Stock ref.</th>
                   <th className="p-2 text-left text-xs text-muted">Match</th>
+                  <th className="p-2 text-left text-xs text-muted">Resolver</th>
                 </tr>
               </thead>
               <tbody>
-                {visibles.slice(0, 300).map((f) => {
-                  const p = f.id_producto ? prods.find((x) => x.id_producto === f.id_producto) : null;
+                {visibles.slice(0, 250).map((f) => {
+                  const cand = candidatos[f.linea] ?? [];
+                  const busqueda = buscas[f.linea] ?? "";
+                  const encontrados = busqueda.trim().length > 2
+                    ? prods.filter((p) => norm(p.nombre).includes(norm(busqueda))).slice(0, 5)
+                    : [];
+                  const vinculada = !!f.id_producto;
                   return (
-                    <tr key={f.linea} className="border-t border-line">
+                    <tr key={f.linea} className={"border-t border-line" + (f.ignorar ? " opacity-40" : "")}>
                       <td className="p-2 font-mono text-xs">{f.linea}</td>
-                      <td className="p-2 font-mono text-xs">{f.codigo || "—"}</td>
-                      <td className="p-2">{f.nombre}</td>
-                      <td className="p-2">{p ? p.nombre : <span className="text-muted">—</span>}</td>
+                      <td className="p-2">
+                        <p className="font-medium">{f.nombre}</p>
+                        <p className="text-xs text-muted">{f.codigo || "—"}{f.categoria ? ` · ${f.categoria}` : ""}{f.costo ? ` · costo ${f.costo.toLocaleString("es-AR")}` : ""}</p>
+                      </td>
                       <td className="p-2 text-right font-mono">{f.ingresos.toLocaleString("es-AR")}</td>
-                      <td className="p-2">{f.vencimiento ? new Date(f.vencimiento + "T12:00").toLocaleDateString("es-AR") : "—"}</td>
-                      <td className="p-2 text-right font-mono">{f.stock == null ? "—" : f.stock.toLocaleString("es-AR")}</td>
                       <td className="p-2">
                         {f.match === "codigo" ? <span className="text-green-600">código</span>
                           : f.match === "nombre" ? <span className="text-accent">nombre</span>
+                          : f.ignorar ? <span className="text-muted">ignorado</span>
                           : <span className="text-red-600">sin match</span>}
+                      </td>
+                      <td className="p-2">
+                        {vinculada ? (
+                          <span className="text-green-600">→ {prods.find((p) => p.id_producto === f.id_producto)?.nombre}</span>
+                        ) : f.match === "no" && !f.ignorar ? (
+                          <div className="space-y-1">
+                            {cand.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {cand.map((p) => (
+                                  <button key={p.id_producto} onClick={() => vincular(f, p)} title="Vincular a este producto"
+                                    className="rounded border border-line px-2 py-0.5 text-xs hover:bg-hover">
+                                    {p.nombre.slice(0, 34)}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <input
+                              value={busqueda}
+                              onChange={(e) => setBuscas((b) => ({ ...b, [f.linea]: e.target.value }))}
+                              placeholder="Buscar producto…"
+                              className="w-48 rounded border border-line bg-panel px-2 py-0.5 text-xs"
+                            />
+                            <div className="flex flex-wrap gap-1">
+                              {encontrados.map((p) => (
+                                <button key={p.id_producto} onClick={() => vincular(f, p)} title="Vincular a este producto"
+                                  className="rounded border border-line px-2 py-0.5 text-xs hover:bg-hover">
+                                  {p.nombre.slice(0, 34)}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex gap-1">
+                              <button onClick={() => crearProducto(f)} className="rounded border border-line px-2 py-0.5 text-xs hover:bg-hover">Crear producto</button>
+                              <button onClick={() => ignorar(f)} className="rounded border border-line px-2 py-0.5 text-xs hover:bg-hover">Ignorar</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -190,7 +285,7 @@ export default function ImportarHistorial() {
               </tbody>
             </table>
           </div>
-          {visibles.length > 300 && <p className="text-xs text-muted">Mostrando 300 de {visibles.length}. El import toma todas.</p>}
+          {visibles.length > 250 && <p className="text-xs text-muted">Mostrando 250 de {visibles.length}. El import toma todas.</p>}
         </>
       )}
     </div>
