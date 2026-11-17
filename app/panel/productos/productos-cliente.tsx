@@ -29,6 +29,8 @@ type Form = {
   comprar: number;
   es_insumo: boolean;
   seccion?: string;
+  ingresos_base?: number | null;
+  ingresos_base_hasta?: string | null;
   es_fraccion: boolean;
   tipo_fraccion: string;
   cantidad_fraccion?: number | null;
@@ -587,6 +589,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
   async function actualizarCostoRapido(p: Form, campo: string, valor: number | boolean | string) {
     // Permisos por campo: cada columna de la grilla guarda con su permiso correspondiente.
   const permisosCampo: Record<string, string> = {
+    nombre: "productos.datos", codigo_ean: "productos.datos",
     precio_publico: "productos.precios", precio_reventa: "productos.precios",
     seccion: "productos.datos", descripcion: "productos.datos",
     stock_minimo: "productos.stock", visible_web: "productos.publicar",
@@ -607,6 +610,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     else if (campo === "precio_publico") updatesPrec.precio_publico = Number(valor);
     else if (campo === "precio_reventa") updatesPrec.precio_reventa = Number(valor);
     else if (campo === "es_insumo") updatesProd.es_insumo = Boolean(valor);
+    else if (campo === "nombre") updatesProd.nombre = String(valor).trim();
+    else if (campo === "codigo_ean") updatesProd.codigo_ean = String(valor).trim() || null;
     else if (campo === "seccion") updatesProd.seccion = String(valor);
     else if (campo === "descripcion") updatesProd.descripcion = String(valor);
     else if (campo === "stock_minimo") updatesProd.stock_minimo = Number(valor) || 0;
@@ -863,189 +868,210 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
         </p>
       )}
       {uso === "vtas" ? (
-        // Ly: seleccionador con imagen, como el de Stock rápido. La tarjeta abre la edición completa.
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {visiblesPag.map((p) => (
-            <div key={p.id_producto} className="flex gap-3 rounded-xl border border-line bg-panel p-3">
-              <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-hover">
-                {p.imagen_url ? (
-                  <img src={p.imagen_url} alt="" className="size-full object-contain" />
-                ) : can("productos.imagen") ? (
-                  <button type="button" onClick={() => setForm(p)} className="size-full p-1 text-center text-xs font-semibold opacity-80 hover:opacity-100">
-                    Cargar imagen
-                  </button>
-                ) : (
-                  <span className="text-xs opacity-50">sin foto</span>
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <button type="button" onClick={() => setForm(p)} title="Abrir edición" className="block w-full truncate text-left font-semibold hover:text-accent">
-                  {p.nombre}
-                </button>
-                <p className="truncate text-xs text-muted">{p.codigo_interno ?? "—"}{p.codigo_ean ? ` · EAN ${p.codigo_ean}` : ""}</p>
-                <div className="mt-1 flex items-center gap-2">
-                  <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, -1)} aria-label={`Restar uno a ${p.nombre}`}>−</button>
-                  <span className={`w-10 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
-                  <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)} aria-label={`Sumar uno a ${p.nombre}`}>+</button>
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <div>
-                    <p className="text-[11px] text-muted">P. público</p>
-                    <CeldaEditable valor={p.precio_publico} onGuardar={(v) => actualizarCostoRapido(p, "precio_publico", Number(v))} />
-                  </div>
-                  <div>
-                    <p className="text-[11px] text-muted">Reventa</p>
-                    <CeldaEditable valor={p.precio_reventa} onGuardar={(v) => actualizarCostoRapido(p, "precio_reventa", Number(v))} />
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
+        // Ly: vista venta, planilla de columnas fijas. Precios y EAN solo lectura; el código interno del
+        // sistema no se muestra. Última modificación (usuario y fecha/hora) la pone el sistema y nadie la edita.
+        <div className="overflow-x-auto rounded-md border border-line bg-panel">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted bg-hover/50">
+              <tr className="border-b border-line">
+                <th className="p-2 text-right w-28">Precio reventa</th>
+                <th className="p-2 text-right w-28">Precio público</th>
+                <th className="p-2 min-w-48">Producto</th>
+                <th className="p-2 w-32">EAN</th>
+                <th className="p-2 w-36">Imagen</th>
+                <th className="p-2 text-center w-24">Cantidad</th>
+                <th className="p-2">Fracciones</th>
+                <th className="p-2 text-center w-24">Stock mínimo</th>
+                <th className="p-2 text-center w-20">Stock</th>
+                <th className="p-2 text-center w-14">Web</th>
+                <th className="p-2 w-28">Sección</th>
+                <th className="p-2 w-40">Descripción</th>
+                <th className="p-2 whitespace-nowrap">Última modificación</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visiblesPag.map((p) => (
+                <tr key={p.id_producto} className={"border-t border-line hover:bg-hover/30" + (p.estado !== "ACTIVO" ? " opacity-60" : "")}>
+                  <td className="p-2 text-right font-mono">${Number(p.precio_reventa).toLocaleString("es-AR")}</td>
+                  <td className="p-2 text-right font-mono">${Number(p.precio_publico).toLocaleString("es-AR")}</td>
+                  <td className="min-w-48 cursor-pointer p-2 hover:text-accent" title="Abrir edición" onClick={() => setForm(p)}>
+                    <span className="font-medium">{p.nombre}</span>
+                  </td>
+                  <td className="p-2 font-mono text-xs">{p.codigo_ean || "—"}</td>
+                  <td className="p-2">
+                    <div className="flex items-center gap-1">
+                      {p.imagen_url ? <img src={p.imagen_url} alt="" className="size-8 shrink-0 rounded border border-line object-contain" /> : <span className="shrink-0 text-xs text-muted">No</span>}
+                      <input key={`img-${p.id_producto}-${p.imagen_url}`} type="url" disabled={!can("productos.imagen")} defaultValue={p.imagen_url ?? ""} aria-label={`URL de imagen de ${p.nombre}`} title="URL de la foto. Vacío = sin foto." placeholder="URL" className="w-24 rounded border border-line bg-panel px-1 py-0.5 text-xs disabled:opacity-60" onBlur={(e) => guardarImagenGrilla(p, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                    </div>
+                  </td>
+                  <td className="p-2 text-center">
+                    {p.id_producto_padre ? <span className="text-xs text-muted">padre</span> : (
+                      <input key={`cant-${p.id_producto}-${p.stock_actual}`} type="number" min={0} step="any" disabled={!can("productos.stock")} defaultValue={p.stock_actual} aria-label={`Cantidad de ${p.nombre}`} title="Cantidad real: se guarda como conteo" className="w-20 rounded border border-line bg-panel px-1 py-0.5 text-center font-mono text-sm disabled:opacity-60" onBlur={(e) => contar(p, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                    )}
+                  </td>
+                  <td className="p-2">
+                    {p.id_producto_padre ? <span className="text-xs text-muted">hija</span> : (
+                      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
+                        <input key={`fr-${p.id_producto}-${p.cantidad_fraccion ?? ""}`} type="number" min={0} step="any" disabled={!can("productos.datos")} defaultValue={p.cantidad_fraccion ?? ""} aria-label={`Cantidad de fraccionamiento de ${p.nombre}`} title="Cantidad base del fraccionamiento (ej: 15 para bolsa de 15 kg). Vacío = no fraccionado." placeholder="Cant." className="w-16 rounded border border-line bg-panel px-1 py-0.5 text-center font-mono disabled:opacity-60" onBlur={(e) => actualizarCantidadFraccion(p, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                        {opcionesPresentacion(p.categoria, p.cantidad_fraccion).map((n) => {
+                          const existe = presPorPadre.get(p.id_producto!)?.has(n) ?? false;
+                          // Químicos: se habilitan recién cuando hay una Cant. cargada.
+                          const quimico = String(p.categoria ?? "").trim().toUpperCase() === "QUÍMICOS";
+                          const sinCantidad = quimico && !(p.cantidad_fraccion && p.cantidad_fraccion > 0);
+                          return (
+                            <label key={n} title={existe ? `Ya existe ${etiquetaPresentacion(p.categoria, n)}` : sinCantidad ? "Cargá la Cant. de la grilla para habilitar" : `Ver cálculo y crear ${etiquetaPresentacion(p.categoria, n)} (usa la Cant. de la grilla)`} className="flex items-center gap-1">
+                              <input type="checkbox" className="accent-accent" checked={existe} disabled={existe || sinCantidad || !can("productos.datos")} onChange={() => abrirVistaPreviaFraccion(p, n)} />
+                              {etiquetaPresentacion(p.categoria, n)}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </td>
+                  <td className="p-2 text-center">
+                    <input key={`min-${p.id_producto}-${p.stock_minimo ?? ""}`} type="number" min={0} step="any" disabled={!can("productos.stock")} defaultValue={p.stock_minimo ?? ""} aria-label={`Stock mínimo de ${p.nombre}`} className="w-16 rounded border border-line bg-panel px-1 py-0.5 text-center text-sm disabled:opacity-60" onBlur={(e) => actualizarCostoRapido(p, "stock_minimo", Number(e.target.value))} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                  </td>
+                  <td className="p-2 text-center font-mono">
+                    {p.id_producto_padre ? <span className="text-xs text-muted">padre</span> : (
+                      <span className={p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}>{p.stock_actual}</span>
+                    )}
+                  </td>
+                  <td className="p-2 text-center">
+                    <input type="checkbox" checked={!!p.visible_web} disabled={!can("productos.publicar")} onChange={(e) => actualizarCostoRapido(p, "visible_web", e.target.checked)} title="Publicado en la tienda" />
+                  </td>
+                  <td className="p-2">
+                    <input key={`sec-${p.id_producto}-${p.seccion ?? ""}`} defaultValue={p.seccion ?? ""} disabled={!can("productos.datos")} onBlur={(e) => actualizarCostoRapido(p, "seccion", e.target.value)} placeholder="Sección" aria-label={`Sección de ${p.nombre}`} className="w-24 rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60" />
+                  </td>
+                  <td className="p-2">
+                    <input key={`desc-${p.id_producto}-${p.descripcion ?? ""}`} defaultValue={p.descripcion ?? ""} disabled={!can("productos.datos")} onBlur={(e) => actualizarCostoRapido(p, "descripcion", e.target.value)} placeholder="Descripción" aria-label={`Descripción de ${p.nombre}`} className="w-36 rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60" />
+                  </td>
+                  <td className="p-2 whitespace-nowrap text-xs text-muted">
+                    {p.usuario_actualizacion || "—"}
+                    {p.fecha_actualizacion ? <span className="block">{new Date(p.fecha_actualizacion).toLocaleString("es-AR")}</span> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       ) : (
+      // Ly: vista Costos (admin), planilla de columnas fijas. El ID del sistema no se edita;
+      // la última modificación (usuario y fecha/hora) la pone el sistema.
       <div className="overflow-x-auto rounded-md border border-line bg-panel">
         <table className="w-full text-sm">
           <thead className="text-left text-muted bg-hover/50">
             <tr className="border-b border-line">
-              <th className="p-2 w-24">Stock</th>
-              <th className="p-2">Nombre (Código)</th>
-              <th className="p-2 w-36 min-w-36">Categoría</th>
-              {uso === "ctos" && can("productos.costos") && (
-                <>
-                  <th className="p-2 text-right min-w-56">Costo s/IVA</th>
-                  <th className="p-2 text-center w-20">Desc. %</th>
-                  <th className="p-2 text-center w-20">Perc. %</th>
-                  <th className="p-2 text-center w-20">Ret. %</th>
-                  <th className="p-2 text-center w-16">IVA</th>
-                  <th className="p-2 text-right w-28">Costo c/IVA</th>
-                  <th className="p-2 text-right w-20">Margen</th>
-                  <th className="p-2 text-right w-28">P. público</th>
-                  <th className="p-2 text-right w-28">Reventa</th>
-                  <th className="p-2 text-center w-16">Insumo</th>
-                  <th
-                    className="p-2 text-right w-20 cursor-pointer select-none"
-                    onClick={() => { setOrdenComprar((o) => (o === "desc" ? "asc" : "desc")); setPagina(0); }}
-                    title="Ordenar por cantidad sugerida"
-                  >
-                    Comprar {ordenComprar === "desc" ? "↓" : ordenComprar === "asc" ? "↑" : ""}
-                  </th>
-                </>
-              )}
-              <th className="p-2 text-center w-20">Cant.</th>
-              <th className="p-2 text-center w-40">Presentaciones</th>
-              <th className="p-2 w-20">Imagen</th>
-              <th className="p-2 text-right">Acciones</th>
+              <th className="p-2 w-24">ID</th>
+              <th className="p-2 min-w-56">Producto</th>
+              <th className="p-2 text-right w-28">Costo s/IVA</th>
+              <th className="p-2 text-center w-20">Desc. %</th>
+              <th className="p-2 text-center w-14">IVA</th>
+              <th className="p-2 text-center w-20">Perc. IIBB</th>
+              <th className="p-2 text-center w-20">Perc. IVA</th>
+              <th className="p-2 text-right w-28">Total</th>
+              <th className="p-2 text-right w-20">Margen</th>
+              <th className="p-2 text-right w-28">P. público</th>
+              <th className="p-2 text-right w-28">Reventa</th>
+              <th className="p-2 text-center w-16">Insumo</th>
+              <th className="p-2 text-center w-20">Comprar</th>
+              <th className="p-2 w-36">Categoría</th>
+              <th className="p-2 min-w-40">Proveedor</th>
+              <th className="p-2 w-36">EAN</th>
+              <th className="p-2 w-36">Imagen</th>
+              <th className="p-2 text-center w-24">Cantidad</th>
+              <th className="p-2">Fracciones</th>
+              <th className="p-2 text-right w-24">Ingresos</th>
+              <th className="p-2 text-center w-24">Stock mínimo</th>
+              <th className="p-2 text-center w-24">Stock</th>
+              <th className="p-2 text-center w-14">Web</th>
+              <th className="p-2 w-28">Sección</th>
+              <th className="p-2 w-40">Descripción</th>
+              <th className="p-2 whitespace-nowrap">Última modificación</th>
+              <th className="p-2 w-20">Acciones</th>
             </tr>
           </thead>
           <tbody>
             {visiblesPag.map((p) => (
               <tr key={p.id_producto} className={"border-t border-line hover:bg-hover/30" + (p.estado !== "ACTIVO" ? " opacity-60" : "")}>
+                <td className="p-2 font-mono text-xs" title="ID del sistema (no se edita)">{p.codigo_interno}</td>
                 <td className="p-2">
-                  {p.id_producto_padre ? (
-                    <div className="text-center text-xs text-muted" title="El stock es el del producto padre">padre</div>
-                  ) : (
-                    <div className="flex items-center justify-center gap-2">
-                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, -1)}>-</button>
-                      <span className={`w-12 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
-                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)}>+</button>
-                    </div>
-                  )}
+                  <input key={`nom-${p.id_producto}-${p.nombre}`} defaultValue={p.nombre} disabled={!can("productos.datos")} onBlur={(e) => actualizarCostoRapido(p, "nombre", e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} aria-label={`Nombre de ${p.nombre}`} className="w-56 rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60" />
                 </td>
-                <td className="min-w-56 cursor-pointer p-2 hover:text-accent" title="Abrir edición" onClick={() => setForm(p)}>
-                  <span className="font-medium">{p.nombre}</span>
-                  <span className="block font-mono text-xs text-muted" title="Código de barras (EAN)">EAN {p.codigo_ean || "—"}</span>
+                <td className="p-2 text-right">
+                  <CeldaEditable valor={p.costo_unitario} onGuardar={(v) => actualizarCostoRapido(p, "costo_unitario", Number(v))} />
                 </td>
-                {uso === "ctos" && (
-                <td className="p-2 w-36 min-w-36">
-                  <select
-                    aria-label={`Categoría de ${p.nombre}`}
-                    className="w-full rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60"
-                    disabled={!can("productos.datos")}
-                    value={p.categoria ?? ""}
-                    onChange={(e) => actualizarCategoria(p, e.target.value)}
-                  >
+                <td className="p-2 text-center">
+                  <CeldaEditable valor={p.descuento_pct} onGuardar={(v) => actualizarCostoRapido(p, "descuento_pct", Number(v))} />
+                </td>
+                <td className="p-2 text-center">
+                  <input type="checkbox" checked={p.tiene_iva} onChange={(e) => actualizarCostoRapido(p, "tiene_iva", e.target.checked)} title="Tiene IVA" />
+                </td>
+                <td className="p-2 text-center">
+                  <CeldaEditable valor={p.percepcion_pct} onGuardar={(v) => actualizarCostoRapido(p, "percepcion_pct", Number(v))} />
+                </td>
+                <td className="p-2 text-center">
+                  <CeldaEditable valor={p.retencion_pct} onGuardar={(v) => actualizarCostoRapido(p, "retencion_pct", Number(v))} />
+                </td>
+                <td className="p-2 text-right font-mono">
+                  ${costoConImpuestos(p.costo_unitario, p).toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                </td>
+                <td className="p-2 text-right font-mono">
+                  {(() => {
+                    const conIva = costoConImpuestos(p.costo_unitario, p);
+                    if (!(p.precio_publico > 0) || !(conIva > 0)) return <span className="text-muted">—</span>;
+                    const m = (p.precio_publico / conIva - 1) * 100;
+                    return <span className={m < 20 ? "text-accent" : "text-green-600"}>{m.toFixed(0)}%</span>;
+                  })()}
+                </td>
+                <td className="p-2 text-right">
+                  <CeldaEditable valor={p.precio_publico} onGuardar={(v) => actualizarCostoRapido(p, "precio_publico", Number(v))} />
+                </td>
+                <td className="p-2 text-right">
+                  <CeldaEditable valor={p.precio_reventa} onGuardar={(v) => actualizarCostoRapido(p, "precio_reventa", Number(v))} />
+                </td>
+                <td className="p-2 text-center">
+                  <input type="checkbox" checked={!!p.es_insumo} disabled={!can("productos.costos")} onChange={(e) => actualizarCostoRapido(p, "es_insumo", e.target.checked)} title="Insumo: no se vende ni entra en la lista de compra" />
+                </td>
+                <td className="p-2 text-right font-mono">
+                  {p.comprar > 0
+                    ? <span className={p.stock_actual <= p.stock_minimo ? "font-semibold text-accent" : ""}>{p.comprar}</span>
+                    : <span className="text-muted">—</span>}
+                </td>
+                <td className="p-2">
+                  <select aria-label={`Categoría de ${p.nombre}`} className="w-full rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60" disabled={!can("productos.datos")} value={p.categoria ?? ""} onChange={(e) => actualizarCategoria(p, e.target.value)}>
                     {!CATEGORIAS.includes(p.categoria as (typeof CATEGORIAS)[number]) && <option value={p.categoria ?? ""}>{p.categoria || "Sin categoría"}</option>}
                     {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </td>
-                )}
-                {uso === "ctos" && can("productos.costos") && (
-                  <>
-                    <td className="p-2 text-right min-w-56">
-                      <CeldaEditable valor={p.costo_unitario} onGuardar={(v) => actualizarCostoRapido(p, "costo_unitario", Number(v))} />
-                    </td>
-                    <td className="p-2 text-center">
-                      <CeldaEditable valor={p.descuento_pct} onGuardar={(v) => actualizarCostoRapido(p, "descuento_pct", Number(v))} />
-                      {/* Aviso de costo pendiente: muestra el descuento que trae la lista o comprobante, aún no aplicado. */}
-                      {(() => {
-                        const av = bajas.get(p.id_producto!) ?? alzas.get(p.id_producto!);
-                        const d = Number(av?.descuento_pct ?? 0);
-                        return d > 0 ? <span className="block text-xs text-accent" title="Descuento del aviso de costo (pendiente de aplicar)">aviso {d}%</span> : null;
-                      })()}
-                    </td>
-                    <td className="p-2 text-center w-20">
-                      <CeldaEditable valor={p.percepcion_pct} onGuardar={(v) => actualizarCostoRapido(p, "percepcion_pct", Number(v))} />
-                    </td>
-                    <td className="p-2 text-center w-20">
-                      <CeldaEditable valor={p.retencion_pct} onGuardar={(v) => actualizarCostoRapido(p, "retencion_pct", Number(v))} />
-                    </td>
-                    <td className="p-2 text-center">
-                      <input type="checkbox" checked={p.tiene_iva} onChange={(e) => actualizarCostoRapido(p, "tiene_iva", e.target.checked)} />
-                    </td>
-                    <td className="p-2 text-right font-mono">
-                      ${costoConImpuestos(p.costo_unitario, p).toLocaleString("es-AR", { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="p-2 text-right font-mono">
-                      {(() => {
-                        const conIva = costoConImpuestos(p.costo_unitario, p);
-                        if (!(p.precio_publico > 0) || !(conIva > 0)) return <span className="text-muted">—</span>;
-                        const m = (p.precio_publico / conIva - 1) * 100;
-                        return <span className={m < 20 ? "text-accent" : "text-green-600"}>{m.toFixed(0)}%</span>;
-                      })()}
-                    </td>
-                    <td className="p-2 text-right">
-                      <CeldaEditable valor={p.precio_publico} onGuardar={(v) => actualizarCostoRapido(p, "precio_publico", Number(v))} />
-                    </td>
-                    <td className="p-2 text-right">
-                      <CeldaEditable valor={p.precio_reventa} onGuardar={(v) => actualizarCostoRapido(p, "precio_reventa", Number(v))} />
-                    </td>
-                    <td className="p-2 text-center">
-                      <input
-                        type="checkbox"
-                        checked={!!p.es_insumo}
-                        disabled={!can("productos.costos")}
-                        onChange={(e) => actualizarCostoRapido(p, "es_insumo", e.target.checked)}
-                        title="Insumo: no se vende ni entra en la lista de compra"
-                      />
-                    </td>
-                    <td className="p-2 text-right font-mono">
-                      {p.comprar > 0
-                        ? <span className={p.stock_actual <= p.stock_minimo ? "font-semibold text-accent" : ""}>{p.comprar}</span>
-                        : <span className="text-muted">—</span>}
-                    </td>
-                  </>
-                )}
-                <td className="p-2 text-center">
-                  {p.id_producto_padre ? <span className="text-xs text-muted">—</span> : (
-                    <input
-                      key={`cant-${p.id_producto}-${p.cantidad_fraccion ?? ""}`}
-                      type="number" min={0} step="any"
-                      disabled={!can("productos.datos")}
-                      defaultValue={p.cantidad_fraccion ?? ""}
-                      aria-label={`Cantidad de fraccionamiento de ${p.nombre}`}
-                      title="Cantidad base del fraccionamiento (ej: 15 para bolsa de 15 kg). Vacío = no fraccionado."
-                      className="w-20 rounded border border-line bg-panel px-1 py-0.5 text-center font-mono text-sm disabled:opacity-60"
-                      onBlur={(e) => actualizarCantidadFraccion(p, e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                    />
-                  )}
+                <td className="p-2 text-xs" title="Proveedores vinculados por alias, compras o listas">
+                  {(() => {
+                    const ids = provDe.get(p.id_producto!);
+                    if (!ids || ids.size === 0) return <span className="text-muted">—</span>;
+                    return [...ids].map((idv) => proveedores.find((x) => x.id === idv)?.nombre ?? "").filter(Boolean).join(", ");
+                  })()}
+                </td>
+                <td className="p-2">
+                  <input key={`ean-${p.id_producto}-${p.codigo_ean ?? ""}`} defaultValue={p.codigo_ean ?? ""} disabled={!can("productos.datos")} onBlur={(e) => actualizarCostoRapido(p, "codigo_ean", e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} aria-label={`EAN de ${p.nombre}`} placeholder="EAN" className="w-28 rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs disabled:opacity-60" />
+                </td>
+                <td className="p-2">
+                  <div className="flex items-center gap-1">
+                    {imagenEfectiva(p) ? (
+                      <img src={imagenEfectiva(p)} alt="" className="size-8 shrink-0 rounded border border-line object-contain" />
+                    ) : <span className="shrink-0 text-xs text-muted">No</span>}
+                    <input key={`img-${p.id_producto}-${p.imagen_url}`} type="url" disabled={!can("productos.imagen")} defaultValue={p.imagen_url ?? ""} aria-label={`URL de imagen de ${p.nombre}`} title="URL de la foto. Vacío = sin foto." placeholder="URL" className="w-24 rounded border border-line bg-panel px-1 py-0.5 text-xs disabled:opacity-60" onBlur={(e) => guardarImagenGrilla(p, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                  </div>
                 </td>
                 <td className="p-2 text-center">
+                  {p.id_producto_padre ? <span className="text-xs text-muted">padre</span> : (
+                    <input key={`cant-${p.id_producto}-${p.stock_actual}`} type="number" min={0} step="any" disabled={!can("productos.stock")} defaultValue={p.stock_actual} aria-label={`Cantidad de ${p.nombre}`} title="Cantidad real: se guarda como conteo" className="w-20 rounded border border-line bg-panel px-1 py-0.5 text-center font-mono text-sm disabled:opacity-60" onBlur={(e) => contar(p, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                  )}
+                </td>
+                <td className="p-2">
                   {p.id_producto_padre ? <span className="text-xs text-muted">hija</span> : (
-                    <div className="flex justify-center gap-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
+                      <input key={`fr-${p.id_producto}-${p.cantidad_fraccion ?? ""}`} type="number" min={0} step="any" disabled={!can("productos.datos")} defaultValue={p.cantidad_fraccion ?? ""} aria-label={`Cantidad de fraccionamiento de ${p.nombre}`} title="Cantidad base del fraccionamiento (ej: 15 para bolsa de 15 kg). Vacío = no fraccionado." placeholder="Cant." className="w-16 rounded border border-line bg-panel px-1 py-0.5 text-center font-mono disabled:opacity-60" onBlur={(e) => actualizarCantidadFraccion(p, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
                       {opcionesPresentacion(p.categoria, p.cantidad_fraccion).map((n) => {
                         const existe = presPorPadre.get(p.id_producto!)?.has(n) ?? false;
-                        // Químicos: se habilitan recién cuando hay una Cant. cargada.
                         const quimico = String(p.categoria ?? "").trim().toUpperCase() === "QUÍMICOS";
                         const sinCantidad = quimico && !(p.cantidad_fraccion && p.cantidad_fraccion > 0);
                         return (
@@ -1058,23 +1084,35 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     </div>
                   )}
                 </td>
+                <td className="p-2 text-right font-mono text-xs" title="Total ingresado según el historial importado">
+                  {Number(p.ingresos_base ?? 0) ? Number(p.ingresos_base).toLocaleString("es-AR") : <span className="text-muted">—</span>}
+                </td>
+                <td className="p-2 text-center">
+                  <input key={`min-${p.id_producto}-${p.stock_minimo ?? ""}`} type="number" min={0} step="any" disabled={!can("productos.stock")} defaultValue={p.stock_minimo ?? ""} aria-label={`Stock mínimo de ${p.nombre}`} className="w-16 rounded border border-line bg-panel px-1 py-0.5 text-center text-sm disabled:opacity-60" onBlur={(e) => actualizarCostoRapido(p, "stock_minimo", Number(e.target.value))} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                </td>
+                <td className="p-2 text-center">
+                  {p.id_producto_padre ? (
+                    <div className="text-center text-xs text-muted" title="El stock es el del producto padre">padre</div>
+                  ) : (
+                    <div className="flex items-center justify-center gap-2">
+                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, -1)} aria-label={`Restar uno a ${p.nombre}`}>-</button>
+                      <span className={`w-10 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
+                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)} aria-label={`Sumar uno a ${p.nombre}`}>+</button>
+                    </div>
+                  )}
+                </td>
+                <td className="p-2 text-center">
+                  <input type="checkbox" checked={!!p.visible_web} disabled={!can("productos.publicar")} onChange={(e) => actualizarCostoRapido(p, "visible_web", e.target.checked)} title="Publicado en la tienda" />
+                </td>
                 <td className="p-2">
-                  <div className="flex items-center gap-1">
-                    {imagenEfectiva(p) ? (
-                      <img src={imagenEfectiva(p)} alt="" className="size-8 shrink-0 rounded border border-line object-contain" />
-                    ) : <span className="shrink-0 text-xs text-muted">No</span>}
-                    <input
-                      key={`img-${p.id_producto}-${p.imagen_url}`}
-                      type="url" disabled={!can("productos.imagen")}
-                      defaultValue={p.imagen_url ?? ""}
-                      aria-label={`URL de imagen de ${p.nombre}`}
-                      title="URL de la foto. Vacío = sin foto."
-                      placeholder="URL"
-                      className="w-24 rounded border border-line bg-panel px-1 py-0.5 text-xs disabled:opacity-60"
-                      onBlur={(e) => guardarImagenGrilla(p, e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                    />
-                  </div>
+                  <input key={`sec-${p.id_producto}-${p.seccion ?? ""}`} defaultValue={p.seccion ?? ""} disabled={!can("productos.datos")} onBlur={(e) => actualizarCostoRapido(p, "seccion", e.target.value)} placeholder="Sección" aria-label={`Sección de ${p.nombre}`} className="w-24 rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60" />
+                </td>
+                <td className="p-2">
+                  <input key={`desc-${p.id_producto}-${p.descripcion ?? ""}`} defaultValue={p.descripcion ?? ""} disabled={!can("productos.datos")} onBlur={(e) => actualizarCostoRapido(p, "descripcion", e.target.value)} placeholder="Descripción" aria-label={`Descripción de ${p.nombre}`} className="w-36 rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60" />
+                </td>
+                <td className="p-2 whitespace-nowrap text-xs text-muted">
+                  {p.usuario_actualizacion || "—"}
+                  {p.fecha_actualizacion ? <span className="block">{new Date(p.fecha_actualizacion).toLocaleString("es-AR")}</span> : null}
                 </td>
                 <td className="p-2 text-right">
                   <div className="flex justify-end gap-1">
