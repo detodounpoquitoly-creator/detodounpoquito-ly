@@ -5,7 +5,9 @@ import Link from "next/link";
 
 
 
+export type Proveedor = { id_proveedor: number; razon_social: string };
 export type Fila = {
+  id_proveedor: number;
   id_comprobante: number; fecha_carga: string; fecha_comprobante: string; tipo_comprobante: string; numero_comprobante: string;
   proveedor: string; subtotal: number; total_iva: number; perc_iibb: number; perc_iva: number; total_percepciones: number;
   total_comprobante: number; estado: string; nota_revision: string | null; imagen_path: string | null; id_archivo_drive: string | null;
@@ -20,12 +22,17 @@ const thr = "p-2 text-right text-xs font-semibold text-muted whitespace-nowrap";
 const td = "p-2 text-sm";
 const tdr = "p-2 text-sm text-right font-mono whitespace-nowrap";
 
-export default function ListaComprobantes({ filas }: { filas: Fila[] }) {
+export default function ListaComprobantes({ filas, proveedores, saldos }: { filas: Fila[]; proveedores: Proveedor[]; saldos: Record<number, number> }) {
   const [q, setQ] = useState("");
   const [estado, setEstado] = useState("");
+  const [prov, setProv] = useState("");
+
+  const provSel = prov ? Number(prov) : null;
+  const saldoProv = provSel != null ? saldos[provSel] : null;
 
   const visibles = filas.filter((x) => {
     if (estado && x.estado !== estado) return false;
+    if (provSel != null && x.id_proveedor !== provSel) return false;
     const t = q.trim().toLowerCase();
     if (!t) return true;
     return x.proveedor.toLowerCase().includes(t) || x.numero_comprobante.toLowerCase().includes(t);
@@ -50,6 +57,15 @@ export default function ListaComprobantes({ filas }: { filas: Fila[] }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
+        <select value={prov} onChange={(e) => setProv(e.target.value)} className="rounded-md border border-line bg-panel px-2 py-2 text-sm" aria-label="Filtrar por proveedor">
+          <option value="">Todos los proveedores</option>
+          {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
+        </select>
+        {provSel != null && saldoProv != null && (
+          <span className="rounded-md border border-line bg-hover px-3 py-2 text-sm font-semibold">
+            {proveedores.find((p) => p.id_proveedor === provSel)?.razon_social} — Saldo: {money(saldoProv)}
+          </span>
+        )}
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar proveedor o numero…"
           className="min-w-0 flex-1 rounded-md border border-line bg-panel px-3 py-2 text-sm" />
         <select value={estado} onChange={(e) => setEstado(e.target.value)} className="rounded-md border border-line bg-panel px-2 py-2 text-sm">
