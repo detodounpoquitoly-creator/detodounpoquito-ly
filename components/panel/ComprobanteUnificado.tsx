@@ -23,9 +23,11 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const calcImporte = (cantidad: number, precio: number, dto: number) => r2(cantidad * precio * (1 - dto / 100));
 const num = (v: string) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 
-export default function ComprobanteUnificado({ comp, items, proveedor, cuit, productos, costos }: {
-  comp: Comp; items: ItemDb[]; proveedor: string; cuit: string | null; productos: Prod[]; costos: Costo[];
+export default function ComprobanteUnificado({ comp, items, proveedor, cuit, productos, costos, imagenUrl }: {
+  comp: Comp; items: ItemDb[]; proveedor: string; cuit: string | null; productos: Prod[]; costos: Costo[]; imagenUrl: string | null;
 }) {
+  const [tipo, setTipo] = useState(comp.tipo_comprobante);
+  const [numero, setNumero] = useState(comp.numero_comprobante);
   const [fecha, setFecha] = useState(comp.fecha_comprobante);
   const [subtotal, setSubtotal] = useState(String(comp.subtotal));
   const [iva, setIva] = useState(String(comp.total_iva));
@@ -53,6 +55,10 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const okItems = Math.abs(sumaItems - subtotalN) <= 1;
   const okTotal = Math.abs(totalCalc - totalN) <= 1;
   const editable = comp.estado !== "APROBADO";
+  const esBorrador = comp.estado === "BORRADOR";
+  const faltaNumero = numero.trim().length === 0 || numero.trim().startsWith("BORRADOR-");
+  const faltaTotal = !(totalN > 0);
+  const puedeAprobar = editable && !faltaNumero && !faltaTotal && okItems && okTotal;
 
   function setFila(id: number, campo: "cantidad" | "precio" | "dto" | "iva", valor: string) {
     setFilas((xs) => xs.map((f) => {
@@ -83,6 +89,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/editar`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        tipo_comprobante: tipo, numero_comprobante: numero,
         fecha_comprobante: fecha, subtotal: subtotalN, total_iva: ivaN, perc_iibb: percIibbN, perc_iva: percIvaN,
         total_comprobante: totalN, nota_revision: nota,
         items: filas.map((f, idx) => ({
@@ -100,6 +107,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   }
 
   async function aprobar() {
+    if (faltaNumero) { setMsg("Completá el número del comprobante antes de aprobar."); return; }
+    if (faltaTotal) { setMsg("Completá el total del comprobante antes de aprobar."); return; }
     if (!okItems || !okTotal) { setMsg("Revisá los cuadres antes de aprobar (los importes tienen que cerrar)."); return; }
     const ok = await guardar();
     if (!ok) return;
@@ -121,7 +130,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/panel/ingreso/revision" className="text-sm underline">← Revisión</Link>
-        <h1 className="text-xl font-bold">{comp.tipo_comprobante} {comp.numero_comprobante}</h1>
+        <h1 className="text-xl font-bold">{tipo} {numero}</h1>
         <span className="rounded bg-hover px-2 py-0.5 text-xs font-semibold">{comp.estado}</span>
         {comp.cta_cte_aplicada_at && <span className="rounded bg-hover px-2 py-0.5 text-xs">cuenta corriente aplicada</span>}
         {comp.id_archivo_drive && <span className="text-xs text-muted">imagen: {comp.id_archivo_drive}</span>}
@@ -129,6 +138,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
       <div className="grid gap-3 rounded-xl border border-line bg-panel p-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="text-xs text-muted">Proveedor<input className={input} value={`${proveedor}${cuit ? ` (${cuit})` : ""}`} readOnly /></label>
+        <label className="text-xs text-muted">Tipo<input className={input} value={tipo} onChange={(e) => setTipo(e.target.value.toUpperCase())} disabled={!editable} /></label>
+        <label className="text-xs text-muted">Número<input className={input} value={numero} onChange={(e) => setNumero(e.target.value)} disabled={!editable} /></label>
         <label className="text-xs text-muted">Fecha comprobante<input className={input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!editable} /></label>
         <label className="text-xs text-muted">Subtotal<input className={numInput} value={subtotal} onChange={(e) => setSubtotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
         <label className="text-xs text-muted">IVA<input className={numInput} value={iva} onChange={(e) => setIva(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
@@ -137,6 +148,26 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <label className="text-xs text-muted">Total<input className={numInput} value={total} onChange={(e) => setTotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
         <label className="text-xs text-muted">Notas<input className={input} value={nota} onChange={(e) => setNota(e.target.value)} disabled={!editable} /></label>
       </div>
+
+      {esBorrador && (
+        <p className="rounded-lg border border-line bg-hover px-3 py-2 text-sm">
+          Borrador: completá {faltaNumero ? "el número" : ""}{faltaNumero && faltaTotal ? " y " : ""}{faltaTotal ? "el total" : ""}
+          {!faltaNumero && !faltaTotal ? "los datos y aprobá" : ""}. Después agregá los renglones.
+        </p>
+      )}
+
+      {imagenUrl && (
+        <div className="rounded-xl border border-line bg-panel p-3">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Documento</p>
+          {imagenUrl.includes(".pdf") ? (
+            <iframe src={imagenUrl} className="h-[520px] w-full rounded border border-line" />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={imagenUrl} alt="Comprobante" className="mx-auto max-h-[420px] rounded" />
+          )}
+          <a href={imagenUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm underline">Abrir original</a>
+        </div>
+      )}
 
       <div className="overflow-x-auto rounded-xl border border-line">
         <table className="w-full text-sm">
@@ -198,7 +229,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <button onClick={guardar} disabled={!editable || busy !== ""} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-40">
           {busy === "guardar" ? "Guardando…" : "Guardar cambios"}
         </button>
-        <button onClick={aprobar} disabled={!editable || busy !== ""} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+        <button onClick={aprobar} disabled={!puedeAprobar || busy !== ""} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
           {busy === "aprobar" ? "Aprobando…" : "Aprobar"}
         </button>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={!editable} /> Cuenta corriente</label>

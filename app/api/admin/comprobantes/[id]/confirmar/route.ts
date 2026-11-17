@@ -29,6 +29,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!comp) return NextResponse.json({ error: "Comprobante no encontrado" }, { status: 404 });
   if (comp.estado === "APROBADO") return NextResponse.json({ error: "El comprobante ya está aprobado" }, { status: 409 });
 
+  // Un borrador recién capturado tiene número provisorio y totales en cero: no se aprueba así.
+  if (comp.estado === "BORRADOR") {
+    if (String(comp.numero_comprobante).startsWith("BORRADOR-")) {
+      return NextResponse.json({ error: "Completá el número del comprobante antes de aprobar" }, { status: 422 });
+    }
+    if (!(Number(comp.total_comprobante) > 0)) {
+      return NextResponse.json({ error: "Completá el total del comprobante antes de aprobar" }, { status: 422 });
+    }
+    const aCargado = await sb.from("comprobantes_compra").update({ estado: "CARGADO" }).eq("id_comprobante", idComp);
+    if (aCargado.error) return NextResponse.json({ error: aCargado.error.message }, { status: 500 });
+  }
+
   const { data: sinVincular } = await sb.from("items_compra").select("id_item")
     .eq("id_comprobante", idComp).is("id_producto", null)
     .not("estado_coincidencia", "in", '("CREAR_NUEVO","IGNORAR","DESCARTADO")').limit(1);
