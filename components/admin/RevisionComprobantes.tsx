@@ -94,6 +94,11 @@ export default function RevisionComprobantes() {
   return (
     <div style={{ padding: 16, maxWidth: 1400, margin: '0 auto' }}>
       <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 12 }}>Revision de comprobantes</h1>
+      <p style={{ margin: "0 0 12px" }}>
+        <a href="/panel/ingreso/comprobantes" style={{ fontSize: 14, fontWeight: 600, textDecoration: "underline" }}>
+          Ver todos los comprobantes (cuenta, stock y descuento)
+        </a>
+      </p>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <button style={tabStyle('CARGADO')} onClick={() => setTab('CARGADO')}>Pendientes ({cont})</button>
         <button style={tabStyle('REVISAR')} onClick={() => setTab('REVISAR')}>En revision ({rev})</button>
