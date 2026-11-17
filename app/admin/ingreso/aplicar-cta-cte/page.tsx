@@ -1,7 +1,6 @@
-import AplicarCuentaCorriente from '@/components/admin/AplicarCuentaCorriente';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Aplicar a cuenta corriente | De Todo Un Poquito' };
-
+// Se movió al panel: /panel/ingreso/aplicar-cta-cte
 export default function Page() {
-  return <AplicarCuentaCorriente />;
+  redirect('/panel/ingreso/aplicar-cta-cte');
 }

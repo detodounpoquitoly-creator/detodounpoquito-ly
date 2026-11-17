@@ -1,7 +1,6 @@
-import MapeoItems from '@/components/admin/MapeoItems';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Mapeo de ítems | De Todo Un Poquito' };
-
+// Se movió al panel: /panel/mapeo
 export default function Page() {
-  return <MapeoItems />;
+  redirect('/panel/mapeo');
 }

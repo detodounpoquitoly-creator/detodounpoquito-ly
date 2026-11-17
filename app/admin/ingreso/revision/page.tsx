@@ -1,7 +1,6 @@
-import RevisionComprobantes from "@/components/admin/RevisionComprobantes";
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: "Revisión de comprobantes" };
-
+// Se movió al panel: /panel/ingreso/revision (misma pantalla, con barra lateral y menú).
 export default function Page() {
-  return <RevisionComprobantes />;
+  redirect('/panel/ingreso/revision');
 }
