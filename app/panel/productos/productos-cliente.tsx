@@ -862,20 +862,54 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
           El stock queda registrado como conteo real; al cambiar el costo el precio no se toca (después podés usar &quot;Aplicar precio sugerido&quot;).
         </p>
       )}
+      {uso === "vtas" ? (
+        // Ly: seleccionador con imagen, como el de Stock rápido. La tarjeta abre la edición completa.
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {visiblesPag.map((p) => (
+            <div key={p.id_producto} className="flex gap-3 rounded-xl border border-line bg-panel p-3">
+              <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-hover">
+                {p.imagen_url ? (
+                  <img src={p.imagen_url} alt="" className="size-full object-contain" />
+                ) : can("productos.imagen") ? (
+                  <button type="button" onClick={() => setForm(p)} className="size-full p-1 text-center text-xs font-semibold opacity-80 hover:opacity-100">
+                    Cargar imagen
+                  </button>
+                ) : (
+                  <span className="text-xs opacity-50">sin foto</span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <button type="button" onClick={() => setForm(p)} title="Abrir edición" className="block w-full truncate text-left font-semibold hover:text-accent">
+                  {p.nombre}
+                </button>
+                <p className="truncate text-xs text-muted">{p.codigo_interno ?? "—"}{p.codigo_ean ? ` · EAN ${p.codigo_ean}` : ""}</p>
+                <div className="mt-1 flex items-center gap-2">
+                  <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, -1)} aria-label={`Restar uno a ${p.nombre}`}>−</button>
+                  <span className={`w-10 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
+                  <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)} aria-label={`Sumar uno a ${p.nombre}`}>+</button>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <div>
+                    <p className="text-[11px] text-muted">P. público</p>
+                    <CeldaEditable valor={p.precio_publico} onGuardar={(v) => actualizarCostoRapido(p, "precio_publico", Number(v))} />
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-muted">Reventa</p>
+                    <CeldaEditable valor={p.precio_reventa} onGuardar={(v) => actualizarCostoRapido(p, "precio_reventa", Number(v))} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
       <div className="overflow-x-auto rounded-md border border-line bg-panel">
         <table className="w-full text-sm">
           <thead className="text-left text-muted bg-hover/50">
             <tr className="border-b border-line">
               <th className="p-2 w-24">Stock</th>
               <th className="p-2">Nombre (Código)</th>
-              {uso === "vtas" ? (
-                <>
-                  <th className="p-2 text-right w-28">Reventa</th>
-                  <th className="p-2 text-right w-28">P. público</th>
-                </>
-              ) : (
-                <th className="p-2 w-36 min-w-36">Categoría</th>
-              )}
+              <th className="p-2 w-36 min-w-36">Categoría</th>
               {uso === "ctos" && can("productos.costos") && (
                 <>
                   <th className="p-2 text-right min-w-56">Costo s/IVA</th>
@@ -899,15 +933,6 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
               )}
               <th className="p-2 text-center w-20">Cant.</th>
               <th className="p-2 text-center w-40">Presentaciones</th>
-              {uso === "vtas" && (
-                <>
-                  <th className="p-2 text-right w-20">Mín.</th>
-                  <th className="p-2 text-center w-14">Web</th>
-                  <th className="p-2 w-28">Sección</th>
-                  <th className="p-2 w-40">Descripción</th>
-                  <th className="p-2 whitespace-nowrap">Últ. mod.</th>
-                </>
-              )}
               <th className="p-2 w-20">Imagen</th>
               <th className="p-2 text-right">Acciones</th>
             </tr>
@@ -1000,16 +1025,6 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     </td>
                   </>
                 )}
-                   {uso === "vtas" && (
-                     <>
-                       <td className="p-2 text-right">
-                         <CeldaEditable valor={p.precio_reventa} onGuardar={(v) => actualizarCostoRapido(p, "precio_reventa", Number(v))} />
-                       </td>
-                       <td className="p-2 text-right">
-                         <CeldaEditable valor={p.precio_publico} onGuardar={(v) => actualizarCostoRapido(p, "precio_publico", Number(v))} />
-                       </td>
-                     </>
-                   )}
                 <td className="p-2 text-center">
                   {p.id_producto_padre ? <span className="text-xs text-muted">—</span> : (
                     <input
@@ -1042,56 +1057,6 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                       })}
                     </div>
                   )}
-                   {uso === "vtas" && (
-                     <>
-                       <td className="p-2 text-center">
-                         <input
-                           key={`min-${p.id_producto}-${p.stock_minimo ?? ""}`}
-                           type="number" min={0} step="any"
-                           disabled={!can("productos.stock")}
-                           defaultValue={p.stock_minimo ?? ""}
-                           aria-label={`Stock mínimo de ${p.nombre}`}
-                           className="w-16 rounded border border-line bg-panel px-1 py-0.5 text-center text-sm"
-                           onBlur={(e) => actualizarCostoRapido(p, "stock_minimo", Number(e.target.value))}
-                         />
-                       </td>
-                       <td className="p-2 text-center">
-                         <input
-                           type="checkbox"
-                           checked={!!p.visible_web}
-                           disabled={!can("productos.publicar")}
-                           onChange={(e) => actualizarCostoRapido(p, "visible_web", e.target.checked)}
-                           title="Publicado en la tienda"
-                         />
-                       </td>
-                       <td className="p-2">
-                         <input
-                           key={`sec-${p.id_producto}-${p.seccion ?? ""}`}
-                           defaultValue={p.seccion ?? ""}
-                           disabled={!can("productos.datos")}
-                           onBlur={(e) => actualizarCostoRapido(p, "seccion", e.target.value)}
-                           placeholder="Sección"
-                           aria-label={`Sección de ${p.nombre}`}
-                           className="w-28 rounded border border-line bg-panel px-1 py-0.5 text-sm"
-                         />
-                       </td>
-                       <td className="p-2">
-                         <input
-                           key={`desc-${p.id_producto}-${p.descripcion ?? ""}`}
-                           defaultValue={p.descripcion ?? ""}
-                           disabled={!can("productos.datos")}
-                           onBlur={(e) => actualizarCostoRapido(p, "descripcion", e.target.value)}
-                           placeholder="Descripción"
-                           aria-label={`Descripción de ${p.nombre}`}
-                           className="w-40 rounded border border-line bg-panel px-1 py-0.5 text-sm"
-                         />
-                       </td>
-                       <td className="p-2 whitespace-nowrap text-xs text-muted">
-                         {p.fecha_actualizacion ? new Date(p.fecha_actualizacion).toLocaleDateString("es-AR") : "—"}
-                         {p.usuario_actualizacion ? <span className="block">{p.usuario_actualizacion}</span> : null}
-                       </td>
-                     </>
-                   )}
                 </td>
                 <td className="p-2">
                   <div className="flex items-center gap-1">
@@ -1123,6 +1088,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
           </tbody>
         </table>
       </div>
+      )}
       <div className="flex items-center justify-between text-sm text-muted">
         <span>{filtrados.length} productos · página {pag + 1} de {paginas}</span>
         <div className="flex gap-2">
