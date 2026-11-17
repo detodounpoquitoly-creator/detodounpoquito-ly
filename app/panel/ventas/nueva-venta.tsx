@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Trash2, Search, Minus, X } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
-export type Prod = { id_producto:number; codigo_interno:string; nombre:string; marca:string|null; es_fraccion:boolean; tipo_fraccion:string|null; stock_actual:number; precio_publico:number|null; precio_oferta:number|null };
+export type Prod = { id_producto:number; codigo_interno:string; nombre:string; marca:string|null; es_fraccion:boolean; tipo_fraccion:string|null; stock_actual:number; precio_publico:number|null; precio_oferta:number|null; imagen_url?:string|null };
 type Medio = { id_medio:number; nombre:string };
 type Cliente = { id_cliente:number; nombre:string };
 type Linea = { p:Prod; cantidad:string };
@@ -132,7 +132,11 @@ export default function NuevaVenta({ productos, medios, clientes, agregarId }: {
                 <li key={p.id_producto}>
                   <button onMouseDown={(e) => e.preventDefault()} onClick={() => agregar(p)} onMouseEnter={() => setResaltado(i)}
                     className={`flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm ${i === resaltado ? "bg-hover" : ""}`}>
-                    <span className="min-w-0 truncate">{p.nombre}{p.marca ? ` · ${p.marca}` : ""}{p.es_fraccion && <em className="ml-2 text-xs not-italic text-muted">por {p.tipo_fraccion ?? "medida"}</em>}</span>
+                    {/* Ly: el buscador de la venta muestra la imagen del producto, como Stock rápido. */}
+                    <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md bg-hover">
+                      {p.imagen_url ? <img src={p.imagen_url} alt="" className="size-full object-contain" /> : <span className="text-xs text-muted">—</span>}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{p.nombre}{p.marca ? ` · ${p.marca}` : ""}{p.es_fraccion && <em className="ml-2 text-xs not-italic text-muted">por {p.tipo_fraccion ?? "medida"}</em>}</span>
                     <span className="shrink-0 text-right text-muted">
                       <span className="block font-semibold text-fg">{money(precioDe(p))}</span>
                       <span className={`block text-xs ${Number(p.stock_actual) <= 0 ? "text-accent" : ""}`}>stock {Number(p.stock_actual)}</span>
@@ -153,6 +157,9 @@ export default function NuevaVenta({ productos, medios, clientes, agregarId }: {
           )}
           {lineas.map((l) => (
             <div key={l.p.id_producto} className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-0">
+              <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-md bg-hover">
+                {l.p.imagen_url ? <img src={l.p.imagen_url} alt="" className="size-full object-contain" /> : <span className="text-xs text-muted">—</span>}
+              </span>
               <div className="min-w-0 flex-1 basis-48">
                 <p className="truncate text-sm font-medium">{l.p.nombre}</p>
                 <p className="text-xs text-muted">
