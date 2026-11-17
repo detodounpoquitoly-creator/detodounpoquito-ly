@@ -4,7 +4,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { mensajeError } from "@/lib/mensaje-error";
 
 const sb = supabaseBrowser();
-type Item = { id_producto: number; nombre: string; codigo_interno: string | null; codigo_ean: string | null; imagen_url: string | null; stock_actual: number; stock_confirmado_at: string | null };
+type Item = { id_producto: number; nombre: string; codigo_interno: string | null; codigo_ean: string | null; imagen_url: string | null; stock_actual: number; stock_confirmado_at?: string | null };
 
 const LIMITE = 60;
 const INTERVALO_MS = 5000;
@@ -19,6 +19,9 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
   const [q, setQ] = useState("");
   const [prov, setProv] = useState("");
   const [sinConfirmar, setSinConfirmar] = useState(false);
+  const [soloBajo, setSoloBajo] = useState(false);
+  const [resumen, setResumen] = useState({ sinConfirmar: 0, filas: 0, unidades: 0 });
+  const [busyMasivo, setBusyMasivo] = useState<"" | "confirmar" | "aplicar">("");
   const [proveedores, setProveedores] = useState<{ id_proveedor: number; razon_social: string }[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [borrador, setBorrador] = useState<Record<number, string>>({});
@@ -27,23 +30,34 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
   const qRef = useRef("");
   const provRef = useRef("");
   const sinConfirmarRef = useRef(false);
+  const soloBajoRef = useRef(false);
   const guardando = useRef(new Set<number>());
 
-  async function buscar(texto: string, proveedor: string, pendientes = sinConfirmar) {
+  async function buscar(texto: string, proveedor: string, pendientes = sinConfirmar, bajo = soloBajo) {
     const t = limpiar(texto);
-    // Filtro por proveedor: productos con alias cargado para ese proveedor (relación alias_producto_proveedor).
-    const sel: string = proveedor
-      ? "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual,stock_confirmado_at,alias_producto_proveedor!inner(id_proveedor)"
-      : "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual,stock_confirmado_at";
-    let sql = sb.from("productos")
-      .select(sel)
-      .eq("estado", "ACTIVO")
-      .order("nombre")
-      .limit(LIMITE);
-    if (proveedor) sql = sql.eq("alias_producto_proveedor.id_proveedor", Number(proveedor));
-    if (pendientes) sql = sql.is("stock_confirmado_at", null);
-    if (t) sql = sql.or(`nombre.ilike.%${t}%,codigo_interno.ilike.%${t}%,codigo_ean.ilike.%${t}%`);
-    const r = await sql;
+    let r;
+    if (bajo) {
+      let q = sb.from("v_stock_bajo")
+        .select("id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual")
+        .order("nombre")
+        .limit(LIMITE);
+      if (t) q = q.or(`nombre.ilike.%${t}%,codigo_interno.ilike.%${t}%,codigo_ean.ilike.%${t}%`);
+      r = await q;
+    } else {
+      // Filtro por proveedor: productos con alias cargado para ese proveedor (relación alias_producto_proveedor).
+      const sel: string = proveedor
+        ? "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual,stock_confirmado_at,alias_producto_proveedor!inner(id_proveedor)"
+        : "id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual,stock_confirmado_at";
+      let sql = sb.from("productos")
+        .select(sel)
+        .eq("estado", "ACTIVO")
+        .order("nombre")
+        .limit(LIMITE);
+      if (proveedor) sql = sql.eq("alias_producto_proveedor.id_proveedor", Number(proveedor));
+      if (pendientes) sql = sql.is("stock_confirmado_at", null);
+      if (t) sql = sql.or(`nombre.ilike.%${t}%,codigo_interno.ilike.%${t}%,codigo_ean.ilike.%${t}%`);
+      r = await sql;
+    }
     setCargando(false);
     if (r.error) return setMsg(mensajeError(r.error));
     // Mientras se guarda un producto, no pisar su valor con la lectura de fondo.
@@ -61,21 +75,53 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
     sb.from("proveedores").select("id_proveedor,razon_social").order("razon_social").then((r) => {
       if (!r.error) setProveedores((r.data ?? []) as { id_proveedor: number; razon_social: string }[]);
     });
+    void cargarResumen();
   }, []);
+
+  // Cantidades para el panel de pendientes (sin confirmar e ingresos en espera).
+  async function cargarResumen() {
+    const [sinConf, res] = await Promise.all([
+      sb.from("productos").select("id_producto", { count: "exact", head: true }).is("stock_confirmado_at", null),
+      sb.rpc("ingresos_pendientes_resumen"),
+    ]);
+    const d = (res.data ?? {}) as { filas?: number; unidades?: number };
+    setResumen({ sinConfirmar: sinConf.count ?? 0, filas: Number(d.filas ?? 0), unidades: Number(d.unidades ?? 0) });
+  }
+
+  async function confirmarTodos() {
+    setBusyMasivo("confirmar"); setMsg("");
+    const r = await sb.rpc("confirmar_stock_masivo", { p_nota: "Confirmación masiva desde Stock rápido" });
+    setBusyMasivo("");
+    if (r.error) return setMsg(mensajeError(r.error));
+    setMsg(`Confirmados ${r.data} productos (valor del sistema).`);
+    await cargarResumen();
+    await buscar(q, prov, sinConfirmar, soloBajo);
+  }
+
+  async function aplicarIngresos() {
+    setBusyMasivo("aplicar"); setMsg("");
+    const r = await sb.rpc("aplicar_ingresos_pendientes");
+    setBusyMasivo("");
+    if (r.error) return setMsg(mensajeError(r.error));
+    setMsg(`Ingresos en espera aplicados: ${r.data}.`);
+    await cargarResumen();
+    await buscar(q, prov, sinConfirmar, soloBajo);
+  }
 
   // Búsqueda con pausa al escribir, y al cambiar de proveedor o de filtro.
   useEffect(() => {
     qRef.current = q;
     provRef.current = prov;
     sinConfirmarRef.current = sinConfirmar;
-    const t = setTimeout(() => buscar(q, prov, sinConfirmar), 250);
+    soloBajoRef.current = soloBajo;
+    const t = setTimeout(() => buscar(q, prov, sinConfirmar, soloBajo), 250);
     return () => clearTimeout(t);
-  }, [q, prov, sinConfirmar]);
+  }, [q, prov, sinConfirmar, soloBajo]);
 
   // Sincronización: relee la misma columna stock_actual que usa Productos y stock.
   useEffect(() => {
     const t = setInterval(() => {
-      if (document.visibilityState === "visible") buscar(qRef.current, provRef.current, sinConfirmarRef.current);
+      if (document.visibilityState === "visible") buscar(qRef.current, provRef.current, sinConfirmarRef.current, soloBajoRef.current);
     }, INTERVALO_MS);
     return () => clearInterval(t);
   }, []);
@@ -159,6 +205,32 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
           />
           Solo sin confirmar
         </label>
+        <label className="mt-1 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={soloBajo}
+            onChange={(e) => { setCargando(true); setSoloBajo(e.target.checked); }}
+          />
+          Solo stock bajo (mínimo cargado)
+        </label>
+        {(resumen.sinConfirmar > 0 || resumen.filas > 0) && (
+          <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-line px-3 py-2 text-sm">
+            <span>Sin confirmar: <b>{resumen.sinConfirmar}</b></span>
+            <button
+              type="button" onClick={confirmarTodos} disabled={!puedeEditar || busyMasivo !== "" || resumen.sinConfirmar === 0}
+              className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+            >
+              {busyMasivo === "confirmar" ? "Confirmando…" : "Confirmar todos"}
+            </button>
+            <span className="ml-2">Ingresos en espera: <b>{resumen.filas}</b> ({resumen.unidades} u.)</span>
+            <button
+              type="button" onClick={aplicarIngresos} disabled={!puedeEditar || busyMasivo !== "" || resumen.filas === 0}
+              className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+            >
+              {busyMasivo === "aplicar" ? "Aplicando…" : "Aplicar al stock"}
+            </button>
+          </div>
+        )}
         {msg && <p className="mt-2 text-sm">{msg}</p>}
       </div>
 
