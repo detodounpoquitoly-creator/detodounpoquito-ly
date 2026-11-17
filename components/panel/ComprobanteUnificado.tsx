@@ -1,0 +1,209 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+
+type Comp = {
+  id_comprobante: number; id_proveedor: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string;
+  subtotal: number; total_iva: number; total_percepciones: number; total_comprobante: number; estado: string;
+  nota_revision: string | null; imputa_cta_cte: boolean; imputa_stock: boolean; cta_cte_aplicada_at: string | null;
+  id_archivo_drive: string | null; perc_iibb?: number | null; perc_iva?: number | null;
+};
+type ItemDb = {
+  id_item: number; id_producto: number | null; descripcion_original: string; cantidad: number; precio_unitario: number;
+  descuento_pct: number; importe_total: number; factor_unidad: number; estado_coincidencia: string;
+  iva_pct?: number | null; perc_iibb?: number | null; perc_iva?: number | null;
+};
+type Fila = { id_item: number; descripcion: string; id_producto: number | null; cantidad: number; precio: number; dto: number; iva: number; importe: number };
+type Prod = { id_producto: number; nombre: string };
+type Costo = { id_producto: number; costo_unitario: number };
+
+const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const calcImporte = (cantidad: number, precio: number, dto: number) => r2(cantidad * precio * (1 - dto / 100));
+const num = (v: string) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+
+export default function ComprobanteUnificado({ comp, items, proveedor, cuit, productos, costos }: {
+  comp: Comp; items: ItemDb[]; proveedor: string; cuit: string | null; productos: Prod[]; costos: Costo[];
+}) {
+  const [fecha, setFecha] = useState(comp.fecha_comprobante);
+  const [subtotal, setSubtotal] = useState(String(comp.subtotal));
+  const [iva, setIva] = useState(String(comp.total_iva));
+  const [percIibb, setPercIibb] = useState(String(comp.perc_iibb ?? comp.total_percepciones ?? 0));
+  const [percIva, setPercIva] = useState(String(comp.perc_iva ?? 0));
+  const [total, setTotal] = useState(String(comp.total_comprobante));
+  const [nota, setNota] = useState(comp.nota_revision ?? "");
+  const [ctaCte, setCtaCte] = useState(!!comp.imputa_cta_cte);
+  const [stock, setStock] = useState(!!comp.imputa_stock);
+  const [filas, setFilas] = useState<Fila[]>(items.map((i) => ({
+    id_item: i.id_item, descripcion: i.descripcion_original, id_producto: i.id_producto,
+    cantidad: Number(i.cantidad), precio: Number(i.precio_unitario), dto: Number(i.descuento_pct),
+    iva: Number(i.iva_pct ?? 21), importe: Number(i.importe_total),
+  })));
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState<"" | "guardar" | "aprobar">("");
+
+  const nombreProd = useMemo(() => new Map(productos.map((p) => [p.id_producto, p.nombre])), [productos]);
+  const costoProd = useMemo(() => new Map(costos.map((c) => [c.id_producto, Number(c.costo_unitario)])), [costos]);
+
+  const sumaItems = r2(filas.reduce((a, f) => a + f.importe, 0));
+  const subtotalN = num(subtotal), ivaN = num(iva), percIibbN = num(percIibb), percIvaN = num(percIva), totalN = num(total);
+  const percTotal = r2(percIibbN + percIvaN);
+  const totalCalc = r2(subtotalN + ivaN + percTotal);
+  const okItems = Math.abs(sumaItems - subtotalN) <= 1;
+  const okTotal = Math.abs(totalCalc - totalN) <= 1;
+  const editable = comp.estado !== "APROBADO";
+
+  function setFila(id: number, campo: "cantidad" | "precio" | "dto" | "iva", valor: string) {
+    setFilas((xs) => xs.map((f) => {
+      if (f.id_item !== id) return f;
+      const n = campo === "iva" ? Math.min(100, Math.max(0, num(valor))) : Math.max(0, num(valor));
+      const nueva = { ...f, [campo]: n } as Fila;
+      nueva.importe = calcImporte(nueva.cantidad, nueva.precio, nueva.dto);
+      return nueva;
+    }));
+  }
+
+  // Percepciones por renglón: prorrateo por importe, el último absorbe el redondeo.
+  function percPorFila(): { iibb: number; iva: number }[] {
+    const base = sumaItems || 1;
+    let acumIibb = 0, acumIva = 0;
+    return filas.map((f, idx) => {
+      const ultimo = idx === filas.length - 1;
+      const iibb = ultimo ? r2(percIibbN - acumIibb) : r2(percIibbN * (f.importe / base));
+      const piv = ultimo ? r2(percIvaN - acumIva) : r2(percIvaN * (f.importe / base));
+      acumIibb = r2(acumIibb + iibb); acumIva = r2(acumIva + piv);
+      return { iibb, iva: piv };
+    });
+  }
+  const perc = percPorFila();
+
+  async function guardar(): Promise<boolean> {
+    setBusy("guardar"); setMsg("");
+    const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/editar`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fecha_comprobante: fecha, subtotal: subtotalN, total_iva: ivaN, perc_iibb: percIibbN, perc_iva: percIvaN,
+        total_comprobante: totalN, nota_revision: nota,
+        items: filas.map((f, idx) => ({
+          id_item: f.id_item, cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto,
+          importe_total: f.importe, iva_pct: f.iva, perc_iibb: perc[idx].iibb, perc_iva: perc[idx].iva,
+        })),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy("");
+    if (!res.ok && res.status !== 207) { setMsg(data.error ?? "No se pudo guardar"); return false; }
+    if (res.status === 207) { setMsg(`Guardado con avisos: ${(data.errores ?? []).join("; ")}`); return true; }
+    setMsg("Cambios guardados.");
+    return true;
+  }
+
+  async function aprobar() {
+    if (!okItems || !okTotal) { setMsg("Revisá los cuadres antes de aprobar (los importes tienen que cerrar)."); return; }
+    const ok = await guardar();
+    if (!ok) return;
+    setBusy("aprobar"); setMsg("");
+    const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nota, cta_cte: ctaCte, stock }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy("");
+    if (!res.ok) { setMsg(data.error ?? "No se pudo aprobar"); return; }
+    setMsg("Aprobado. " + ((data.pasos ?? []) as { detalle: string }[]).map((p) => p.detalle).join(" · "));
+  }
+
+  const input = "w-full rounded-lg border border-line bg-panel px-2 py-1.5 text-sm";
+  const numInput = `${input} text-right`;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Link href="/panel/ingreso/revision" className="text-sm underline">← Revisión</Link>
+        <h1 className="text-xl font-bold">{comp.tipo_comprobante} {comp.numero_comprobante}</h1>
+        <span className="rounded bg-hover px-2 py-0.5 text-xs font-semibold">{comp.estado}</span>
+        {comp.cta_cte_aplicada_at && <span className="rounded bg-hover px-2 py-0.5 text-xs">cuenta corriente aplicada</span>}
+        {comp.id_archivo_drive && <span className="text-xs text-muted">imagen: {comp.id_archivo_drive}</span>}
+      </div>
+
+      <div className="grid gap-3 rounded-xl border border-line bg-panel p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="text-xs text-muted">Proveedor<input className={input} value={`${proveedor}${cuit ? ` (${cuit})` : ""}`} readOnly /></label>
+        <label className="text-xs text-muted">Fecha comprobante<input className={input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!editable} /></label>
+        <label className="text-xs text-muted">Subtotal<input className={numInput} value={subtotal} onChange={(e) => setSubtotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">IVA<input className={numInput} value={iva} onChange={(e) => setIva(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Perc. IIBB<input className={numInput} value={percIibb} onChange={(e) => setPercIibb(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Perc. IVA<input className={numInput} value={percIva} onChange={(e) => setPercIva(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Total<input className={numInput} value={total} onChange={(e) => setTotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Notas<input className={input} value={nota} onChange={(e) => setNota(e.target.value)} disabled={!editable} /></label>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border border-line">
+        <table className="w-full text-sm">
+          <thead className="bg-hover">
+            <tr className="text-left">
+              <th className="p-2">Producto / descripción</th>
+              <th className="p-2 text-right">Cant.</th>
+              <th className="p-2 text-right">Precio</th>
+              <th className="p-2 text-right">Dto %</th>
+              <th className="p-2 text-right">IVA %</th>
+              <th className="p-2 text-right">Importe</th>
+              <th className="p-2 text-right">IVA $</th>
+              <th className="p-2 text-right">P.IIBB</th>
+              <th className="p-2 text-right">P.IVA</th>
+              <th className="p-2 text-right">Costo actual</th>
+              <th className="p-2 text-right">Costo comp.</th>
+              <th className="p-2 text-right">Dif.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f, idx) => {
+              const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
+              const unitario = f.cantidad > 0 ? f.importe / f.cantidad : 0;
+              const dif = actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
+              return (
+                <tr key={f.id_item} className="border-t border-line">
+                  <td className="p-2">
+                    <p className="font-medium">{f.id_producto ? nombreProd.get(f.id_producto) ?? f.descripcion : f.descripcion}</p>
+                    <p className="text-xs text-muted">{f.descripcion}{f.id_producto ? "" : " · sin vincular"}</p>
+                  </td>
+                  <td className="p-2"><input className={`${numInput} w-16`} value={f.cantidad} onChange={(e) => setFila(f.id_item, "cantidad", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-24`} value={f.precio} onChange={(e) => setFila(f.id_item, "precio", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-16`} value={f.dto} onChange={(e) => setFila(f.id_item, "dto", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-16`} value={f.iva} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2 text-right font-semibold">{money(f.importe)}</td>
+                  <td className="p-2 text-right">{money(r2(f.importe * f.iva / 100))}</td>
+                  <td className="p-2 text-right">{money(perc[idx]?.iibb ?? 0)}</td>
+                  <td className="p-2 text-right">{money(perc[idx]?.iva ?? 0)}</td>
+                  <td className="p-2 text-right">{actual != null ? money(actual) : "—"}</td>
+                  <td className="p-2 text-right font-semibold">{money(unitario)}</td>
+                  <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-green-600"}`}>{dif == null ? "—" : `${dif > 0 ? "+" : ""}${dif.toFixed(1)}%`}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="grid gap-2 text-sm sm:grid-cols-2">
+        <p>Suma de ítems: <b>{money(sumaItems)}</b> / Subtotal: <b>{money(subtotalN)}</b>{" "}
+          <span className={okItems ? "font-bold text-green-600" : "font-bold text-accent"}>{okItems ? "CUADRA" : "NO CUADRA"}</span></p>
+        <p>Subtotal + IVA + percepciones: <b>{money(totalCalc)}</b> / Total: <b>{money(totalN)}</b>{" "}
+          <span className={okTotal ? "font-bold text-green-600" : "font-bold text-accent"}>{okTotal ? "CUADRA" : "NO CUADRA"}</span></p>
+      </div>
+
+      {msg && <p className="text-sm font-semibold">{msg}</p>}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button onClick={guardar} disabled={!editable || busy !== ""} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-40">
+          {busy === "guardar" ? "Guardando…" : "Guardar cambios"}
+        </button>
+        <button onClick={aprobar} disabled={!editable || busy !== ""} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+          {busy === "aprobar" ? "Aprobando…" : "Aprobar"}
+        </button>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={!editable} /> Cuenta corriente</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={!editable} /> Stock</label>
+      </div>
+    </div>
+  );
+}

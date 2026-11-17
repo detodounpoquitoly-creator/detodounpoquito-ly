@@ -123,6 +123,11 @@ export default function RevisionComprobantes() {
               <div style={{ flex: '1 1 420px' }}>
                 <h2 style={{ fontSize: 18, fontWeight: 700 }}>{sel.proveedor || 'Sin proveedor'} {sel.proveedor_cuit ? '(' + sel.proveedor_cuit + ')' : ''}</h2>
                 <p style={{ fontSize: 14, margin: '4px 0 10px' }}>{sel.tipo_comprobante} {sel.numero_comprobante} - {sel.fecha_comprobante}</p>
+                <p style={{ margin: '0 0 10px' }}>
+                  <a href={`/panel/ingreso/revision/${sel.id_comprobante}`} style={{ fontSize: 14, fontWeight: 600, textDecoration: 'underline' }}>
+                    Abrir pantalla completa (editar datos, IVA, percepciones y costos)
+                  </a>
+                </p>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                   <thead>
                     <tr style={{ background: '#f3f4f6', textAlign: 'left' }}>
