@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { supabaseBrowser } from "@/lib/supabase/client";
-import { mensajeError } from "@/lib/mensaje-error";
 
-type Fila = {
+
+
+export type Fila = {
   id_comprobante: number; fecha_carga: string; fecha_comprobante: string; tipo_comprobante: string; numero_comprobante: string;
   proveedor: string; subtotal: number; total_iva: number; perc_iibb: number; perc_iva: number; total_percepciones: number;
   total_comprobante: number; estado: string; nota_revision: string | null; imagen_path: string | null; id_archivo_drive: string | null;
@@ -20,31 +20,9 @@ const thr = "p-2 text-right text-xs font-semibold text-muted whitespace-nowrap";
 const td = "p-2 text-sm";
 const tdr = "p-2 text-sm text-right font-mono whitespace-nowrap";
 
-export default function ListaComprobantes() {
-  const sb = useMemo(() => supabaseBrowser(), []);
-  const [filas, setFilas] = useState<Fila[]>([]);
+export default function ListaComprobantes({ filas }: { filas: Fila[] }) {
   const [q, setQ] = useState("");
   const [estado, setEstado] = useState("");
-  const [msg, setMsg] = useState("");
-  const [cargando, setCargando] = useState(true);
-
-  useEffect(() => {
-    let vigente = true;
-    sb.from("v_comprobantes_lista").select("*")
-      .order("fecha_comprobante", { ascending: false }).order("id_comprobante", { ascending: false }).limit(1000)
-      .then((r) => {
-        if (!vigente) return;
-        setCargando(false);
-        if (r.error) return setMsg(mensajeError(r.error));
-        setFilas(((r.data ?? []) as unknown as Record<string, unknown>[]).map((x) => ({
-          ...x,
-          subtotal: Number(x.subtotal), total_iva: Number(x.total_iva), perc_iibb: Number(x.perc_iibb), perc_iva: Number(x.perc_iva),
-          total_percepciones: Number(x.total_percepciones), total_comprobante: Number(x.total_comprobante),
-          descuento: Number(x.descuento), items: Number(x.items), items_ingresados: Number(x.items_ingresados),
-        })) as unknown as Fila[]);
-      });
-    return () => { vigente = false; };
-  }, [sb]);
 
   const visibles = filas.filter((x) => {
     if (estado && x.estado !== estado) return false;
@@ -80,8 +58,6 @@ export default function ListaComprobantes() {
         </select>
         <button type="button" onClick={exportar} className="rounded-md border border-line bg-panel px-3 py-2 text-sm hover:bg-hover">Exportar CSV ({visibles.length})</button>
       </div>
-      {msg && <p className="text-sm text-red-600">{msg}</p>}
-      {cargando ? <p className="text-sm text-muted">Cargando…</p> : (
         <div className="overflow-x-auto rounded-lg border border-line bg-panel">
           <table className="w-full text-sm">
             <thead className="border-b border-line">
@@ -126,7 +102,6 @@ export default function ListaComprobantes() {
             </tbody>
           </table>
         </div>
-      )}
     </div>
   );
 }
