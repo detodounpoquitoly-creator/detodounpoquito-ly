@@ -33,9 +33,23 @@ export async function POST(req: NextRequest) {
         stock_referencia: f.stock_referencia != null && Number.isFinite(Number(f.stock_referencia)) ? Number(f.stock_referencia) : null,
       }));
     if (tanda.length === 0) continue;
-    const r = await sb.from("productos").upsert(tanda, { onConflict: "id_producto" });
+
+    // El upsert de PostgREST arma un INSERT: hay que incluir las columnas NOT NULL (codigo_interno, nombre).
+    const ids = tanda.map((t) => t.id_producto);
+    const { data: existentes, error: errSel } = await sb.from("productos").select("id_producto,codigo_interno,nombre").in("id_producto", ids);
+    if (errSel) { errores.push(errSel.message); continue; }
+    const porId = new Map((existentes ?? []).map((p) => [p.id_producto, p]));
+    const payload = tanda
+      .filter((t) => porId.has(t.id_producto))
+      .map((t) => {
+        const p = porId.get(t.id_producto)!;
+        return { ...t, codigo_interno: p.codigo_interno, nombre: p.nombre };
+      });
+    if (payload.length === 0) continue;
+
+    const r = await sb.from("productos").upsert(payload, { onConflict: "id_producto" });
     if (r.error) errores.push(r.error.message);
-    else guardadas += tanda.length;
+    else guardadas += payload.length;
   }
 
   await sb.from("auditoria").insert({
