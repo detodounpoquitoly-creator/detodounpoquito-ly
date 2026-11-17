@@ -34,17 +34,15 @@ export async function POST(req: NextRequest) {
       }));
     if (tanda.length === 0) continue;
 
-    // El upsert de PostgREST arma un INSERT: hay que incluir las columnas NOT NULL (codigo_interno, nombre).
+    // El upsert de PostgREST arma un INSERT: se envía la fila completa del producto con los campos nuevos,
+    // así ninguna columna NOT NULL queda nula.
     const ids = tanda.map((t) => t.id_producto);
-    const { data: existentes, error: errSel } = await sb.from("productos").select("id_producto,codigo_interno,nombre").in("id_producto", ids);
+    const { data: existentes, error: errSel } = await sb.from("productos").select("*").in("id_producto", ids);
     if (errSel) { errores.push(errSel.message); continue; }
     const porId = new Map((existentes ?? []).map((p) => [p.id_producto, p]));
     const payload = tanda
       .filter((t) => porId.has(t.id_producto))
-      .map((t) => {
-        const p = porId.get(t.id_producto)!;
-        return { ...t, codigo_interno: p.codigo_interno, nombre: p.nombre };
-      });
+      .map((t) => ({ ...porId.get(t.id_producto)!, ...t }));
     if (payload.length === 0) continue;
 
     const r = await sb.from("productos").upsert(payload, { onConflict: "id_producto" });
