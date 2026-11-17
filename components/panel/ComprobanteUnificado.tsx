@@ -124,7 +124,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   }
 
   const input = "w-full rounded-lg border border-line bg-panel px-2 py-1.5 text-sm";
-  const numInput = `${input} text-right`;
+  const numInput = "rounded-lg border border-line bg-panel px-2 py-1.5 text-right text-sm tabular-nums";
 
   return (
     <div className="space-y-4">
@@ -198,10 +198,10 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                     <p className="font-medium">{f.id_producto ? nombreProd.get(f.id_producto) ?? f.descripcion : f.descripcion}</p>
                     <p className="text-xs text-muted">{f.descripcion}{f.id_producto ? "" : " · sin vincular"}</p>
                   </td>
-                  <td className="p-2"><input className={`${numInput} w-16`} value={f.cantidad} onChange={(e) => setFila(f.id_item, "cantidad", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
-                  <td className="p-2"><input className={`${numInput} w-24`} value={f.precio} onChange={(e) => setFila(f.id_item, "precio", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
-                  <td className="p-2"><input className={`${numInput} w-16`} value={f.dto} onChange={(e) => setFila(f.id_item, "dto", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
-                  <td className="p-2"><input className={`${numInput} w-16`} value={f.iva} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-20`} value={f.cantidad} onChange={(e) => setFila(f.id_item, "cantidad", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-28`} value={f.precio} onChange={(e) => setFila(f.id_item, "precio", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-20`} value={f.dto} onChange={(e) => setFila(f.id_item, "dto", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-20`} value={f.iva} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
                   <td className="p-2 text-right font-semibold">{money(f.importe)}</td>
                   <td className="p-2 text-right">{money(r2(f.importe * f.iva / 100))}</td>
                   <td className="p-2 text-right">{money(perc[idx]?.iibb ?? 0)}</td>

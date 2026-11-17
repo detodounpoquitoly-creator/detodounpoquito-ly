@@ -795,6 +795,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <th className="p-2 text-center w-20">Ret. %</th>
                   <th className="p-2 text-center w-16">IVA</th>
                   <th className="p-2 text-right w-28">Costo c/IVA</th>
+                  <th className="p-2 text-right w-20">Margen</th>
                 </>
               )}
               <th className="p-2 text-center w-20">Cant.</th>
@@ -858,6 +859,14 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     </td>
                     <td className="p-2 text-right font-mono">
                       ${costoConImpuestos(p.costo_unitario, p).toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                    </td>
+                    <td className="p-2 text-right font-mono">
+                      {(() => {
+                        const conIva = costoConImpuestos(p.costo_unitario, p);
+                        if (!(p.precio_publico > 0) || !(conIva > 0)) return <span className="text-muted">—</span>;
+                        const m = (p.precio_publico / conIva - 1) * 100;
+                        return <span className={m < 20 ? "text-accent" : "text-green-600"}>{m.toFixed(0)}%</span>;
+                      })()}
                     </td>
                   </>
                 )}
