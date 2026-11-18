@@ -38,7 +38,7 @@ type Lista = {
 const MAPEADOS = ["COINCIDE", "MANUAL"];
 const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
 const TABS = [
-  { id: "comprobantes", label: "Comprobantes" },
+  // Ly: la pestaña Comprobantes se sacó (la lista buena es /panel/ingreso/comprobantes).
   { id: "ingresos", label: "Ingresos" },
   { id: "listas", label: "Listas" },
   { id: "proveedores", label: "Proveedores" },
@@ -67,7 +67,7 @@ export default async function DrivePage({
   searchParams: Promise<{ tab?: string; tipo?: string; prov?: string; mes?: string; producto?: string; estado?: string }>;
 }) {
   const sp = await searchParams;
-  const tab = (TABS.find((t) => t.id === sp.tab)?.id ?? "comprobantes") as (typeof TABS)[number]["id"];
+  const tab = (TABS.find((t) => t.id === sp.tab)?.id ?? "ingresos") as (typeof TABS)[number]["id"];
 
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
@@ -184,15 +184,6 @@ export default async function DrivePage({
           </Link>
         ))}
       </nav>
-
-      {tab === "comprobantes" && (
-        <section className={card}>
-          <div className="mb-3 flex justify-end">
-            {puedeCompras && <Link href="/panel/compras" className={btnCls}>Ir a Compras (carga y edición)</Link>}
-          </div>
-          <GrillaComprobantes comps={compsAll} movs={movsAll} />
-        </section>
-      )}
 
       {tab === "ingresos" && (
         <>
