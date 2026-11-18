@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, AlertCircle, Gift, Image, FlaskConical, Camera, FileText, type LucideIcon } from "lucide-react";
+import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, FlaskConical, Camera, FileText, type LucideIcon } from "lucide-react";
 import { usuarioActual } from "@/lib/supabase/server";
 import { SECCIONES } from "@/lib/secciones";
 import { puede } from "@/lib/permisos";

@@ -26,6 +26,9 @@ export default function RevisionComprobantes() {
   const [nota, setNota] = useState('');
   const [ctaCte, setCtaCte] = useState(true);
   const [stock, setStock] = useState(true);
+  // Ly: tercer efecto. La migracion 20261117_efecto_costo agrega la columna imputa_costo y hace
+  // que Aprobar aplique los costos del comprobante cuando el efecto esta activo.
+  const [costo, setCosto] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -61,7 +64,7 @@ export default function RevisionComprobantes() {
   // Al cambiar de comprobante, el formulario toma sus valores (ajuste de estado durante el render, sin efecto).
   if (formPara !== selId) {
     setFormPara(selId);
-    if (sel) { setNota(sel.nota_revision || ''); setCtaCte(!!sel.imputa_cta_cte); setStock(!!sel.imputa_stock); setMsg(''); }
+    if (sel) { setNota(sel.nota_revision || ''); setCtaCte(!!sel.imputa_cta_cte); setStock(!!sel.imputa_stock); setCosto((sel as Record<string, unknown>).imputa_costo !== false); setMsg(''); }
   }
 
   const sumaItems = sel ? sel.items.reduce((a, i) => a + Number(i.importe || 0), 0) : 0;
@@ -74,7 +77,7 @@ export default function RevisionComprobantes() {
     if (!sel) return;
     setBusy(true); setMsg('');
     const { error } = await supabase.rpc('resolver_comprobante', {
-      p_id: sel.id_comprobante, p_accion: accion, p_nota: nota, p_cta_cte: ctaCte, p_stock: stock,
+      p_id: sel.id_comprobante, p_accion: accion, p_nota: nota, p_cta_cte: ctaCte, p_stock: stock, p_costo: costo,
     });
     setBusy(false);
     if (error) { setMsg('Error: ' + error.message); return; }
@@ -159,6 +162,7 @@ export default function RevisionComprobantes() {
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
                   <label style={box}><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} /> Suma a cuenta corriente</label>
                   <label style={box}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} /> Suma a stock</label>
+                  <label style={box} title="Al aprobar, los costos de este comprobante se aplican a los productos (misma regla que Costos desde comprobantes)"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} /> Aplica costos</label>
                 </div>
 
                 <textarea value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Nota (opcional): pagos a mano, faltantes, devoluciones..."
