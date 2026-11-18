@@ -14,6 +14,7 @@ type Comp = CompGrilla;
 
 type Item = {
   id_item: number;
+  id_comprobante: number;
   cantidad: number | string;
   precio_unitario: number | string;
   estado_coincidencia: string;
@@ -85,7 +86,7 @@ export default async function DrivePage({
       .select("id_movimiento_cc,tipo,concepto,importe,fecha_operacion,id_proveedor,proveedores(razon_social)")
       .order("fecha_operacion", { ascending: false }).limit(5000),
     sb.from("items_compra")
-      .select("id_item,cantidad,precio_unitario,estado_coincidencia,id_producto,comprobantes_compra!inner(fecha_comprobante,id_proveedor,proveedores(razon_social))")
+      .select("id_item,id_comprobante,cantidad,precio_unitario,estado_coincidencia,id_producto,comprobantes_compra!inner(fecha_comprobante,id_proveedor,proveedores(razon_social))")
       .order("id_item", { ascending: false }).limit(5000),
     sb.from("proveedores").select("id_proveedor,razon_social").ilike("estado", "activo").order("razon_social"),
   ]);
@@ -235,7 +236,7 @@ export default async function DrivePage({
                 <thead>
                   <tr>
                     <th className={th}>Fecha</th><th className={th}>Proveedor</th><th className={th}>Producto</th>
-                    <th className={th}>Estado</th><th className={`${th} text-right`}>Cantidad</th><th className={`${th} text-right`}>Precio unitario</th>
+                    <th className={th}>Estado</th><th className={`${th} text-right`}>Cantidad</th><th className={`${th} text-right`}>Precio unitario</th><th className={th}>Acción</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -247,6 +248,7 @@ export default async function DrivePage({
                       <td className={td}>{ESTADOS_INGRESO.find((e) => e.id === ingresoEstado(i))?.label ?? i.estado_coincidencia}</td>
                       <td className={`${td} text-right font-mono`}>{Number(i.cantidad).toLocaleString("es-AR")}</td>
                       <td className={`${td} text-right font-mono`}>{money(i.precio_unitario)}</td>
+                      <td className={`${td} whitespace-nowrap`}><Link className="underline" href={`/panel/ingreso/revision/${i.id_comprobante}`}>Editar</Link></td>
                     </tr>
                   ))}
                 </tbody>
@@ -272,7 +274,9 @@ export default async function DrivePage({
                   const r = listaResumen.get(p.id_proveedor);
                   return (
                     <tr key={p.id_proveedor} className={`border-t border-line ${zebra(idx)}`}>
-                      <td className={td}>{p.razon_social}</td>
+                      <td className={td}>
+                        <Link href={`/panel/proveedores-vista?id=${p.id_proveedor}`} className="underline" title="Ver comprobantes y archivos del proveedor">{p.razon_social}</Link>
+                      </td>
                       <td className={td}>{r ? r.docs.size : 0}</td>
                       <td className={td}>{r?.ultimoDoc || "—"}</td>
                       <td className={td}>{r?.ultima ? fecha(r.ultima) : "Sin lista cargada"}</td>

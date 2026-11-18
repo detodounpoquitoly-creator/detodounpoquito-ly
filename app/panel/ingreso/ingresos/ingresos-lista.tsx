@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 export type FilaIngreso = {
   id_item: number;
@@ -175,6 +176,7 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
                     )}
                   </td>
                   <td className={`${td} whitespace-nowrap`}>
+                    <Link className={`${BTN} mr-2`} href={`/panel/ingreso/revision/${f.id_comprobante}`}>Editar</Link>
                     <button type="button" className={`${BTN} mr-2`} disabled={!puedeActualizar || ocupado === f.id_item}
                       title={puedeActualizar ? "Pasar el costo del producto a este precio" : motivoNoActualizar}
                       onClick={() => actualizar(f)}>Actualizar</button>
