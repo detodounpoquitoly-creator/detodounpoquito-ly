@@ -61,7 +61,10 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const esBorrador = comp.estado === "BORRADOR";
   const faltaNumero = numero.trim().length === 0 || numero.trim().startsWith("BORRADOR-");
   const faltaTotal = !(totalN > 0);
-  const puedeAprobar = editable && !faltaNumero && !faltaTotal && okItems && okTotal;
+  // Ly: una transferencia (pago de Mercado Pago) no tiene renglones ni IVA: el importe ES el total.
+  // El OCR la rotuló FACTURA_A; al corregir el tipo a TRANSFERENCIA se aprueba sin cuadre de ítems.
+  const esTransferencia = /transferencia/i.test(tipo);
+  const puedeAprobar = editable && !faltaTotal && (esTransferencia || (!faltaNumero && okItems && okTotal));
 
   function setFila(id: number, campo: "cantidad" | "precio" | "dto" | "iva", valor: string) {
     setFilas((xs) => xs.map((f) => {
@@ -124,15 +127,15 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   }
 
   async function aprobar() {
-    if (faltaNumero) { setMsg("Completá el número del comprobante antes de aprobar."); return; }
+    if (!esTransferencia && faltaNumero) { setMsg("Completá el número del comprobante antes de aprobar."); return; }
     if (faltaTotal) { setMsg("Completá el total del comprobante antes de aprobar."); return; }
-    if (!okItems || !okTotal) { setMsg("Revisá los cuadres antes de aprobar (los importes tienen que cerrar)."); return; }
+    if (!esTransferencia && (!okItems || !okTotal)) { setMsg("Revisá los cuadres antes de aprobar (los importes tienen que cerrar)."); return; }
     const ok = await guardar();
     if (!ok) return;
     setBusy("aprobar"); setMsg("");
     const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nota, cta_cte: ctaCte, stock }),
+      body: JSON.stringify({ nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy("");
