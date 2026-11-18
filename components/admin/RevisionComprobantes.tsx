@@ -24,6 +24,8 @@ export default function RevisionComprobantes() {
   const [selIdElegido, setSelId] = useState<number | null>(null);
   const [formPara, setFormPara] = useState<number | null | undefined>(undefined);
   const [nota, setNota] = useState('');
+  // Ly: el OCR a veces rotula una transferencia como FACTURA_A (caso 708). El tipo se puede corregir acá.
+  const [tipo, setTipo] = useState('');
   const [ctaCte, setCtaCte] = useState(true);
   const [stock, setStock] = useState(true);
   // Ly: tercer efecto. La migracion 20261117_efecto_costo agrega la columna imputa_costo y hace
@@ -64,7 +66,7 @@ export default function RevisionComprobantes() {
   // Al cambiar de comprobante, el formulario toma sus valores (ajuste de estado durante el render, sin efecto).
   if (formPara !== selId) {
     setFormPara(selId);
-    if (sel) { setNota(sel.nota_revision || ''); setCtaCte(!!sel.imputa_cta_cte); setStock(!!sel.imputa_stock); setCosto((sel as Record<string, unknown>).imputa_costo !== false); setMsg(''); }
+    if (sel) { setNota(sel.nota_revision || ''); setTipo(sel.tipo_comprobante || ''); setCtaCte(!!sel.imputa_cta_cte); setStock(!!sel.imputa_stock); setCosto((sel as Record<string, unknown>).imputa_costo !== false); setMsg(''); }
   }
 
   const sumaItems = sel ? sel.items.reduce((a, i) => a + Number(i.importe || 0), 0) : 0;
@@ -73,11 +75,32 @@ export default function RevisionComprobantes() {
   const sumaTot = sel ? Number(sel.subtotal) + Number(sel.total_iva) + Number(sel.total_percepciones) : 0;
   const okTotal = sel ? Math.abs(sumaTot - Number(sel.total_comprobante)) <= 1 : false;
 
+  const esTransferencia = /transferencia|TRANSFERENCIA/i.test(tipo || sel?.tipo_comprobante || '');
+
+  async function guardarTipo(v: string) {
+    if (!sel || !v.trim() || v.trim().toUpperCase() === sel.tipo_comprobante) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/admin/comprobantes/${sel.id_comprobante}/editar`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tipo_comprobante: v.trim().toUpperCase() }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`);
+      setTipo(v.trim().toUpperCase());
+      setMsg('Tipo corregido.');
+      await cargar();
+    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
   async function resolver(accion: 'APROBAR' | 'REVISAR') {
     if (!sel) return;
     setBusy(true); setMsg('');
     const { error } = await supabase.rpc('resolver_comprobante', {
-      p_id: sel.id_comprobante, p_accion: accion, p_nota: nota, p_cta_cte: ctaCte, p_stock: stock, p_costo: costo,
+      p_id: sel.id_comprobante, p_accion: accion, p_nota: nota, p_cta_cte: ctaCte,
+      // Una transferencia es solo movimiento de cuenta: nunca aplica stock.
+      p_stock: esTransferencia ? false : stock, p_costo: esTransferencia ? false : costo,
     });
     setBusy(false);
     if (error) { setMsg('Error: ' + error.message); return; }
@@ -159,10 +182,17 @@ export default function RevisionComprobantes() {
                   <div>Subtotal + IVA + percepciones: {money(sumaTot)} / Total: {money(sel.total_comprobante)} <span style={check(okTotal)}>{okTotal ? 'CUADRA' : 'NO CUADRA'}</span></div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14, alignItems: 'center' }}>
+                  <label style={{ ...box, cursor: 'default' }}>
+                    Tipo:
+                    <input value={tipo} onChange={(e) => setTipo(e.target.value)} onBlur={(e) => guardarTipo(e.target.value)} disabled={busy}
+                      title="Corregí el tipo si el OCR se equivocó (ej: transferencia marcada como factura)"
+                      style={{ border: 'none', outline: 'none', background: 'transparent', width: 150, fontSize: 14, fontWeight: 600 }} />
+                  </label>
                   <label style={box}><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} /> Suma a cuenta corriente</label>
-                  <label style={box}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} /> Suma a stock</label>
-                  <label style={box} title="Al aprobar, los costos de este comprobante se aplican a los productos (misma regla que Costos desde comprobantes)"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} /> Aplica costos</label>
+                  <label style={box}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={esTransferencia} /> Suma a stock</label>
+                  <label style={box} title="Al aprobar, los costos de este comprobante se aplican a los productos (misma regla que Costos desde comprobantes)"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={esTransferencia} /> Aplica costos</label>
+                  {esTransferencia && <span style={{ fontSize: 13, color: '#b45309', fontWeight: 600 }}>Transferencia: solo cuenta corriente (sin stock ni costos)</span>}
                 </div>
 
                 <textarea value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Nota (opcional): pagos a mano, faltantes, devoluciones..."
