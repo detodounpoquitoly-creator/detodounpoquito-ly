@@ -30,8 +30,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (comp.estado === "APROBADO") return NextResponse.json({ error: "El comprobante ya está aprobado" }, { status: 409 });
 
   // Un borrador recién capturado tiene número provisorio y totales en cero: no se aprueba así.
+  // Ly: las transferencias (ej: Mercado Pago) no tienen número de factura: se les asigna TRANSF-<id>
+  // y se aprueban con el total, sin exigir el número ni ítems.
+  const esTransferencia = /transferencia/i.test(String(comp.tipo_comprobante ?? ""));
   if (comp.estado === "BORRADOR") {
-    if (String(comp.numero_comprobante).startsWith("BORRADOR-")) {
+    if (esTransferencia && String(comp.numero_comprobante).startsWith("BORRADOR-")) {
+      const fijar = await sb.from("comprobantes_compra").update({ numero_comprobante: `TRANSF-${idComp}` }).eq("id_comprobante", idComp);
+      if (fijar.error) return NextResponse.json({ error: fijar.error.message }, { status: 500 });
+    } else if (!esTransferencia && String(comp.numero_comprobante).startsWith("BORRADOR-")) {
       return NextResponse.json({ error: "Completá el número del comprobante antes de aprobar" }, { status: 422 });
     }
     if (!(Number(comp.total_comprobante) > 0)) {

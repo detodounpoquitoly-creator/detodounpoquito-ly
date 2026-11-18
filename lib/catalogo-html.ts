@@ -48,7 +48,7 @@ input.f,select.f,textarea.f{width:100%;padding:12px;border:1px solid var(--line)
 <div class="dr" id="dr"><div class="pn" id="pn"></div></div>
 <script>
 var TOKEN="__TOKEN__",API="__API__";
-var D=null,cart={},cat="Todos",busq="",sec="",hecho=null,errMsg="",enviando=false;
+var D=null,cart={},cat="Todos",busq="",sec="",hecho=null,errMsg="",enviando=false,limite=60;
 function dev(){var k="dtup_dev",v=null;try{v=localStorage.getItem(k);if(!v){v=crypto.randomUUID();localStorage.setItem(k,v);}}catch(e){}
  return v||(window.__d=window.__d||String(Math.random()).slice(2)+Date.now());}
 function $(s){return document.querySelector(s)}
@@ -68,14 +68,15 @@ function dibujar(){
  var h='<div class="hero"><h1>'+esc(D.titulo||"Todo para tu mascota")+"</h1><p>"+esc(D.texto||"Elegí tus productos y mandanos el pedido.")+'</p><a class="b b1" href="#cat" onclick="document.getElementById(\\'cat\\').scrollIntoView({behavior:\\'smooth\\'});return false">Ver el catálogo</a> <a class="b b2" href="'+waLink()+'">Consultar por WhatsApp</a></div>';
  h+=navSecc();h+='<input class="q" id="q" placeholder="Buscar por nombre o marca…" value="'+esc(busq)+'" oninput="busq=this.value;lista_()"><div class="chips" id="cat">'+cats.map(function(c){return '<button class="chip'+(c===cat?" on":"")+'" onclick="cat=this.textContent;dibujar()">'+esc(c)+"</button>"}).join("")+'</div><div class="grid" id="g"></div>';
  h+='<button class="fab" onclick="abrir()">🛒 Carrito <span id="cnt">0</span></button>';
- $("#app").innerHTML=h;document.querySelectorAll(".sec").forEach(function(b){b.onclick=function(){sec=b.getAttribute("data-sec")||"";dibujar()}});lista_();cont();}
+ $("#app").innerHTML=h;document.querySelectorAll(".sec").forEach(function(b){b.onclick=function(){sec=b.getAttribute("data-sec")||"";limite=60;dibujar()}});lista_();cont();}
 function navSecc(){var S=D.secciones||[];var h='<nav class="secs"><button class="sec'+(sec===""?" on":"")+'" data-sec="">Todas <small>'+D.productos.length+'</small></button>';S.forEach(function(s){var n=D.productos.filter(function(p){return p.seccion===s.key}).length;if(!n)return;h+='<button class="sec'+(sec===s.key?" on":"")+'" data-sec="'+s.key+'">'+s.icono+" "+esc(s.nombre)+' <small>'+n+"</small></button>"});return h+"</nav>"}
 function lista_(){
  var q=busq.toLowerCase();
  var lista=D.productos.filter(function(p){return(cat==="Todos"||p.categoria===cat)&&(!sec||p.seccion===sec)&&(!q||(p.nombre+" "+(p.marca||"")).toLowerCase().indexOf(q)>=0)});
- $("#g").innerHTML=lista.map(function(p){
+ $("#g").innerHTML=lista.slice(0,limite).map(function(p){
   var im=p.img?'<img src="'+esc(p.img)+'" loading="lazy" onerror="this.src=\\'__LOGO__\\';this.className=\\'lg\\'">':'<img class="lg" src="__LOGO__">';
-  return '<div class="card"><div class="im">'+im+'</div><div class="nm">'+esc(p.nombre)+'</div><div class="mk">'+esc(p.marca||"")+(p.fraccion&&p.tipo?" · por "+esc(p.tipo):"")+'</div><div class="pr">'+money(p.precio)+(p.antes?"<s>"+money(p.antes)+"</s>":"")+'</div><button class="add" '+(p.disponible?"":"disabled ")+'onclick="agregar('+p.id+')">'+(p.disponible?"Agregar":"Sin stock")+"</button></div>"}).join("")||'<div class="cen">No hay productos con ese filtro.</div>';}
+  return '<div class="card"><div class="im">'+im+'</div><div class="nm">'+esc(p.nombre)+'</div><div class="mk">'+esc(p.marca||"")+(p.fraccion&&p.tipo?" · por "+esc(p.tipo):"")+'</div><div class="pr">'+money(p.precio)+(p.antes?"<s>"+money(p.antes)+"</s>":"")+'</div><button class="add" '+(p.disponible?"":"disabled ")+'onclick="agregar('+p.id+')">'+(p.disponible?"Agregar":"Sin stock")+"</button></div>"}).join("")||'<div class="cen">No hay productos con ese filtro.</div>';
+  if(lista.length>limite)$("#g").innerHTML+='<button class="b b2" style="grid-column:1/-1;margin:12px 0" onclick="limite+=60;lista_()">Ver más productos ('+(lista.length-limite)+')</button>';}
 function cont(){var n=Object.keys(cart).length;var e=$("#cnt");if(e)e.textContent=n}
 function agregar(id){if(!cart[id])cart[id]=1;hecho=null;errMsg="";cont();abrir()}
 function cant(id,v){v=parseFloat(String(v).replace(",","."));if(!(v>0)){delete cart[id]}else{var p=pid(id);cart[id]=p.fraccion?v:Math.round(v)||1}cont();abrir()}
