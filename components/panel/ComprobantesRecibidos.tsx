@@ -68,6 +68,27 @@ export default function ComprobantesRecibidos({
 
   const impactoDe = (c: ComprobanteMeta): Impacto => impactoEditado[c.id_comprobante] ?? { cta: c.imputa_cta_cte, stock: c.imputa_stock };
 
+  // Ly: el efecto se guarda apenas lo cambias (PUT al comprobante), no recien al procesar:
+  // antes se perdia si salias o cambiaba la pantalla antes de aprobar.
+  async function cambiarImpacto(c: ComprobanteMeta, campo: "cta" | "stock", valor: boolean) {
+    if (!puedeProcesar) return setMsg("No tenés permiso para cambiar los efectos.");
+    setImpactoEditado((prev) => ({ ...prev, [c.id_comprobante]: { ...impactoDe(c), [campo]: valor } }));
+    const imp = { ...impactoDe(c), [campo]: valor };
+    try {
+      const r = await fetch(`/api/admin/comprobantes/${c.id_comprobante}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imputa_cta_cte: imp.cta, imputa_stock: imp.stock }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`);
+      setMsg(`Efecto de ${c.numero_comprobante} guardado.`);
+      await cargarComprobantes();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   const puedeProcesar = ["compras.crear", "compras.editar"].some((p) => permisos.includes(p)) || rol === "administrador";
 
   useEffect(() => {
@@ -341,7 +362,7 @@ export default function ComprobantesRecibidos({
                                 type="checkbox"
                                 className="accent-accent size-4"
                                 checked={impactoDe(c).cta}
-                                onChange={(e) => setImpactoEditado({ ...impactoEditado, [c.id_comprobante]: { ...impactoDe(c), cta: e.target.checked } })}
+                                onChange={(e) => cambiarImpacto(c, "cta", e.target.checked)}
                               />
                               Cuenta corriente
                             </label>
@@ -350,7 +371,7 @@ export default function ComprobantesRecibidos({
                                 type="checkbox"
                                 className="accent-accent size-4"
                                 checked={impactoDe(c).stock}
-                                onChange={(e) => setImpactoEditado({ ...impactoEditado, [c.id_comprobante]: { ...impactoDe(c), stock: e.target.checked } })}
+                                onChange={(e) => cambiarImpacto(c, "stock", e.target.checked)}
                               />
                               Stock
                             </label>
