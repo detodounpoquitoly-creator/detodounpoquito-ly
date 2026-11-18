@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, FlaskConical, Camera, FileText, type LucideIcon } from "lucide-react";
+import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, FlaskConical, Camera, FileText, Gift, type LucideIcon } from "lucide-react";
 import { usuarioActual } from "@/lib/supabase/server";
 import { SECCIONES } from "@/lib/secciones";
 import { puede } from "@/lib/permisos";
@@ -28,12 +28,14 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     ...(rol === "administrador" ? [{ href: "/panel/ingreso/comprobantes", label: "Comprobantes", icon: FileText }] : []),
     ...((rol === "administrador" || permisos.includes("productos.stock")) ? [{ href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/laboratorio", label: "Laboratorio", icon: FlaskConical }] : []),
+    // Ly: Recomendaciones vuelve al menu (queda en la lista final del panel).
+    ...(rol === "administrador" ? [{ href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog }] : []),
     ...(rol === "administrador" ? [{ href: "/panel/apariencia", label: "Apariencia", icon: Palette }] : []),
   ];
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="flex w-full shrink-0 flex-col border-b border-line bg-panel p-3 md:w-60 md:border-b-0 md:border-r">
+      <aside className="flex w-full shrink-0 flex-col overflow-y-auto border-b border-line bg-panel p-3 md:h-screen md:w-60 md:border-b-0 md:border-r">
         <div className="px-3 py-3"><p className="font-bold">De Todo Un <span className="text-accent">Poquito</span></p><p className="text-xs text-muted">{nombre} · {rol}</p></div>
         <nav className="mt-2 grid grid-cols-2 gap-1 md:flex-1 md:block md:space-y-1">
           {items.map(({ href, label, icon: Icon }) => (

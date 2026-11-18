@@ -80,6 +80,22 @@ const FILTROS: { k: Filtro; t: string; f: (i: Form) => boolean }[] = [
 
 // Categorías exactas tal como están cargadas en productos.categoria.
 const CATEGORIAS = ["ALIMENTOS", "ARTÍCULOS", "QUÍMICOS"] as const;
+// Ly: secciones de la tienda, en su orden (con Limpieza y entorno desplegado).
+const SECCIONES = [
+  "Fraccionados",
+  "Alimentos balanceados",
+  "Cachorros",
+  "Perros",
+  "Gatos",
+  "Gatitos",
+  "Otros animales",
+  "Accesorios para mascotas",
+  "Artículos de limpieza",
+  "Artículos para el jardín",
+  "Artículos para pileta",
+  "Saphirus",
+  "Walker",
+] as const;
 // Rótulo de una presentación: químicos muestran volumen (250 cm³, 500 cm³, 1 L, 5 L); el resto, xN.
 const ROTULO_QUIMICO: Record<number, string> = { 250: "250 cm³", 500: "500 cm³", 1: "1 L", 5: "5 L" };
 const etiquetaPresentacion = (categoria: string | null | undefined, n: number) =>
@@ -779,14 +795,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
           </button>
         )}
         {can("productos.datos") && <button className={btn} onClick={() => setNuevo(true)}>+ Nuevo producto</button>}
-        <button className="rounded-md border border-red-600 bg-red-500 px-3 py-2 text-sm font-semibold text-black hover:bg-red-400" onClick={() => router.push("/panel/etiquetas")}>🏷 Etiquetas</button>
-        <button className="rounded-md border border-black bg-black px-3 py-2 text-sm font-semibold text-white hover:bg-neutral-800" onClick={() => router.push("/panel/catalogo")}>📤 Catálogo</button>
-        {can("ofertas") && (
-          <button onClick={() => router.push("/panel/ofertas")}
-            className="rounded-md border border-accent bg-accent px-3 py-2 text-sm font-bold text-accent-fg shadow-md shadow-accent/30 transition hover:-translate-y-0.5 hover:shadow-lg active:scale-95">
-            🏷 Oferta
-          </button>
-        )}
+        {/* Ly: Etiquetas, Catálogo y Ofertas van en Ventas, no acá. */}
         {msg && <span className="text-sm text-muted">{msg}</span>}
       </div>
 
@@ -951,18 +960,13 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   </td>
                   <td className="p-2">
                     {(() => {
-                      // Ly: sección se elige de las existentes. Si todavía no hay ninguna cargada,
-                      // se permite escribir la primera; a partir de ahí se elige de la lista.
-                      const secciones = [...new Set(items.map((i) => i.seccion ?? "").filter(Boolean))].sort();
-                      if (secciones.length === 0) {
-                        return (
-                          <input key={`sec-${p.id_producto}-${p.seccion ?? ""}`} defaultValue={p.seccion ?? ""} disabled={!can("productos.datos")} onBlur={(e) => actualizarCostoRapido(p, "seccion", e.target.value)} placeholder="Sin secciones: escribí la primera" aria-label={`Sección de ${p.nombre}`} className="w-32 rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60" />
-                        );
-                      }
+                      // Ly: sección fija (la lista de la tienda); se elige de esas opciones.
+                      const opcs = p.seccion && !(SECCIONES as readonly string[]).includes(p.seccion)
+                        ? [p.seccion, ...SECCIONES] : [...SECCIONES];
                       return (
                         <select key={`sec-${p.id_producto}-${p.seccion ?? ""}`} value={p.seccion ?? ""} disabled={!can("productos.datos")} onChange={(e) => actualizarCostoRapido(p, "seccion", e.target.value)} aria-label={`Sección de ${p.nombre}`} className="w-32 rounded border border-line bg-panel px-1 py-0.5 text-sm disabled:opacity-60">
                           {!p.seccion && <option value="">—</option>}
-                          {secciones.map((s) => <option key={s} value={s}>{s}</option>)}
+                          {opcs.map((s) => <option key={s} value={s}>{s}</option>)}
                         </select>
                       );
                     })()}
