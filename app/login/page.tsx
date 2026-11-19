@@ -1,5 +1,6 @@
 "use client";
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import ThemeToggle from "@/components/theme-toggle";
@@ -42,6 +43,7 @@ function LoginForm() {
         <button disabled={cargando} className="w-full rounded-lg bg-accent py-2.5 text-sm font-semibold text-accent-fg disabled:opacity-60">
           {cargando ? "..." : modo === "entrar" ? "Entrar" : "Registrarme"}
         </button>
+        {modo === "entrar" && <Link href="/login/olvide" className="block w-full text-center text-sm text-muted hover:text-fg">Olvidé mi contraseña</Link>}
         <button type="button" onClick={() => setModo(modo === "entrar" ? "registro" : "entrar")} className="w-full text-sm text-muted hover:text-fg">
           {modo === "entrar" ? "¿No tenés cuenta? Registrate" : "Ya tengo cuenta"}
         </button>
