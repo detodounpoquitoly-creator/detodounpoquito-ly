@@ -46,6 +46,7 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
 export default function Tienda({ productos, medios, logueado }: { productos:Prod[]; medios:Medio[]; logueado:boolean }) {
   const [cat, setCat] = useState("Todas");
   const [seccion, setSeccion] = useState(""); // "" = todas las secciones (lib/secciones-tienda.ts)
+  const [soloFraccionados, setSoloFraccionados] = useState(false); // Ly: Fraccionados es FILTRO, no sección
   const [mascota, setMascota] = useState<Mascota | null>(null);
   const [q, setQ] = useState("");
     const [precioMin, setPrecioMin] = useState<number | null>(null);
@@ -143,6 +144,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
           (!vistaPrincipal || tieneImagen(p)) &&
           (cat === "Todas" || p.categoria === cat) &&
           enSeccion(p) &&
+          (soloFraccionados ? (hijosDe.has(p.id_producto) || p.id_producto_padre != null) : true) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
@@ -151,7 +153,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   // Carga progresiva: 20 productos por vez; al llegar al final se suman 20 más. Se reinicia a 20 al cambiar filtros o búsqueda.
   const LOTE = 20;
   const [cuenta, setCuenta] = useState({ clave: "", n: LOTE });
-  const claveFiltro = `${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}|${termino}`;
+  const claveFiltro = `${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}|${termino}|${soloFraccionados}`;
   const cantidad = cuenta.clave === claveFiltro ? cuenta.n : LOTE;
   const mostrados = visibles.slice(0, cantidad);
   const hayMas = cantidad < visibles.length;
@@ -178,10 +180,11 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   const chips: { k:string; t:string; quitar:() => void }[] = [];
   if (cat !== "Todas") chips.push({ k:"cat", t:cat, quitar:() => setCat("Todas") });
   if (seccion && etiquetaSeccion) chips.push({ k:"sec", t:etiquetaSeccion, quitar:() => setSeccion("") });
+  if (soloFraccionados) chips.push({ k:"frac", t:"Solo fraccionados", quitar:() => setSoloFraccionados(false) });
   if (mascota) chips.push({ k:"masc", t: mascota === "perro" ? "Perros" : "Gatos", quitar:() => setMascota(null) });
   if (precioMin !== null || precioMax !== null) chips.push({ k:"precio", t:`Precio ${precioMin !== null ? "desde " + money(precioMin) : ""}${precioMin !== null && precioMax !== null ? " " : ""}${precioMax !== null ? "hasta " + money(precioMax) : ""}`, quitar:() => { setPrecioMin(null); setPrecioMax(null); } });
   const hayFiltros = chips.length > 0;
-  const limpiarTodo = () => { setCat("Todas"); setSeccion(""); setMascota(null); setPrecioMin(null); setPrecioMax(null); };
+  const limpiarTodo = () => { setCat("Todas"); setSeccion(""); setMascota(null); setPrecioMin(null); setPrecioMax(null); setSoloFraccionados(false); };
 
   const agregar = (p:Prod) => { setCart((c) => (c[p.id_producto] !== undefined ? c : { ...c, [p.id_producto]: "1" })); setAbierto(true); setMsg(null); setPedidoHecho(false); setRecien(p.id_producto); };
   // Varios productos de una vez (repetir pedido, reposición). Los que ya no se venden en la web quedan afuera.
@@ -319,6 +322,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
 
       <div className="lg:flex lg:items-start lg:gap-6">
         <PanelLateral seccion={seccion} onSeccion={setSeccion} conteos={conteosSeccion}
+          soloFraccionados={soloFraccionados} onSoloFraccionados={setSoloFraccionados}
           abiertoMovil={menuMovil} onCerrarMovil={() => setMenuMovil(false)} onAsistente={abrirAsistente} />
         <div id="catalogo" className="min-w-0 flex-1 scroll-mt-6">
       {hayFiltros && (

@@ -17,13 +17,15 @@ function Item({ activo, onClick, icono, nombre, n, sub = false }: { activo: bool
   );
 }
 
-export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil, onCerrarMovil, onAsistente }: {
+export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil, onCerrarMovil, onAsistente, soloFraccionados, onSoloFraccionados }: {
   seccion: string;
   onSeccion: (key: string) => void;
   conteos: Conteos;
   abiertoMovil: boolean;
   onCerrarMovil: () => void;
   onAsistente: () => void;
+  soloFraccionados: boolean;
+  onSoloFraccionados: (v: boolean) => void;
 }) {
   // En el celular: Esc cierra el cajón y el fondo no se mueve mientras está abierto.
   useEffect(() => {
@@ -43,8 +45,13 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
       </button>
       <div className="flex flex-col gap-1">
         <Item activo={seccion === ""} onClick={() => elegir("")} icono="✨" nombre="Todas" n={conteos[""] ?? 0} />
+        {/* Ly: Fraccionados es un FILTRO (⚖️), no una sección del menú. */}
+        <button type="button" aria-pressed={soloFraccionados} onClick={() => { onSoloFraccionados(!soloFraccionados); onCerrarMovil(); }}
+          className={`flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-all active:scale-95 ${soloFraccionados ? "bg-accent font-semibold text-accent-fg" : "hover:bg-hover"}`}>
+          <span aria-hidden>⚖️</span><span className="flex-1">Solo fraccionados</span>
+          <span className="text-xs text-muted">{conteos[SECCION_FRACCIONADOS] ?? 0}</span>
+        </button>
         <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Control comercial</p>
-        <Item activo={seccion === SECCION_FRACCIONADOS} onClick={() => elegir(SECCION_FRACCIONADOS)} icono="⚖️" nombre="Fraccionados" n={conteos[SECCION_FRACCIONADOS] ?? 0} />
         {SECCIONES_PANEL.map((s) => (
           <div key={s.key} className="flex flex-col gap-1">
             {s.key === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
