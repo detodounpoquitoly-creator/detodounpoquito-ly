@@ -3,6 +3,7 @@ import { supabaseServer, usuarioActual } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { puede } from "@/lib/permisos";
 import ActualizarDrive from "./actualizar-drive";
+import ListasCarga from "./listas-carga";
 import GrillaComprobantes, { type CompGrilla, type MovGrilla } from "@/components/panel/GrillaComprobantes";
 
 export const metadata = {
@@ -261,6 +262,8 @@ export default async function DrivePage({
       {tab === "listas" && (
         <section className={card}>
           <p className={titulo}>Proveedores y última lista cargada ({provs.length})</p>
+          {/* Ly: acá se carga la lista del proveedor (pegar CSV o archivo, simular y aplicar). */}
+          <ListasCarga proveedores={provsTodos.map((p) => ({ id_proveedor: p.id_proveedor, razon_social: p.razon_social }))} />
           <div className="mt-2 overflow-x-auto">
             <table className="w-full">
               <thead>

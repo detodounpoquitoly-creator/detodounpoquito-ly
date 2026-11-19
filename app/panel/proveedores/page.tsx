@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { btn, btnPrimary, fechaCorta, inputCls } from "./ui";
 import NuevoComprobante from "./nuevo-comprobante";
+import ListasCarga from "../drive/listas-carga";
 import EditarComprobante from "./editar-comprobante";
 import BorrarComprobante from "./borrar-comprobante";
 
@@ -276,6 +277,7 @@ export default function ProveedoresPage() {
       )}
 
       {/* Lista */}
+      <ListasCarga proveedores={proveedores.map((p) => ({ id_proveedor: p.id_proveedor, razon_social: p.razon_social }))} />
       {(() => {
         const proveedoresFiltrados = proveedores;
         return proveedoresFiltrados.length > 0 ? (
