@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
 import Imprimir from "./imprimir";
+import { NEGOCIO, direccionCompleta } from "@/lib/negocio";
 import CompartirReferido from "@/components/crecimiento/CompartirReferido";
 
 const money = (n: number) => Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
@@ -130,6 +131,15 @@ export default async function Ticket({ params, searchParams }: { params: Promise
         <Sep />
         <p className="text-center text-[10px]">Comprobante no fiscal<br />No válido como factura</p>
         <p className="mt-1 text-center">¡Gracias por tu compra!</p>
+        <Sep />
+        <div className="text-center text-[10px]">
+          <p className="font-bold">{NEGOCIO.nombreComercial}</p>
+          <p>{direccionCompleta}</p>
+          <p>{NEGOCIO.razonSocial}</p>
+          <p>CUIT {NEGOCIO.cuit}</p>
+          <p>Tel. {NEGOCIO.telefono} · WhatsApp {NEGOCIO.whatsappVisible}</p>
+          <p>{NEGOCIO.horarioTexto}</p>
+        </div>
       </article>
       {venta.canal === "WEB" && rol === "cliente" && <div className="mx-auto mt-4 max-w-md"><CompartirReferido origen="compartir_compra" /></div>}
     </div>
