@@ -289,8 +289,9 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <button onClick={guardar} disabled={!editable || busy !== ""} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-40">
           {busy === "guardar" ? "Guardando…" : "Guardar cambios"}
         </button>
-        <button onClick={aprobar} disabled={!puedeAprobar || busy !== ""} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
-          {busy === "aprobar" ? "Aprobando…" : "Aprobar"}
+        <button onClick={aprobar} disabled={!puedeAprobar || busy !== ""} title="Finaliza la aprobación y aplica los efectos (cuenta, stock y costos)"
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+          {busy === "aprobar" ? "Completando…" : "Completar"}
         </button>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={!editable} /> Cuenta corriente</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={!editable} /> Stock</label>
