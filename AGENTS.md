@@ -62,7 +62,10 @@ La UI se arma desde el **Armador de vistas** (`/panel/laboratorio/vistas`), con 
 - Vistas nuevas (config-driven): `/panel/vistas/producto`, `/ingresos`, `/lista`, `/proveedor`.
   También están como entradas del menú. Reglas: calculadas (`Imp*`, `Act*`, `...Act`, márgenes, total, compra)
   y auditoría (fechas, usuario) **nunca se editan**. Vencimiento usa `components/panel/FechaCompacta.tsx`
-  (calendario nativo compacto: ver/cargar/editar).
+  (click abre el calendario nativo: con fecha muestra solo la fecha, sin fecha muestra el ícono 📅).
+  La celda Imagen es compacta: al hacer clic abre "cargar URL o subir imagen" (API
+  `/api/admin/productos/imagen`, bucket público `portada`); sin imagen muestra `/logo.png`.
+  La columna Fracciones muestra casillas x1/x3/x5 y crea la presentación con `/api/stock/nuevo`.
 - **Flujo de carga**: `/panel/cargadedocumentos` elige Tipo (Comprobante → Ingresos / Lista de precios → Listas),
   proveedor y archivo. Comprobante crea borrador y continúa en `/panel/ingreso/revision/[id]` (botón **Completar**
   = aprobación final; **Guardar cambios** es parcial). **Borrar** elimina borrador + renglones + imagen del bucket
