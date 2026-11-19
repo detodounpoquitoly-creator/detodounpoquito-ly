@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { X, Sparkles } from "lucide-react";
 import { SECCIONES_PANEL, SECCION_FRACCIONADOS } from "@/lib/secciones-tienda";
+import { useColumnas } from "@/lib/use-columnas";
 
 // Conteos por sección: "" = todos los productos; cada key de sección; SECCION_FRACCIONADOS.
 export type Conteos = Record<string, number>;
@@ -37,6 +38,12 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
   }, [abiertoMovil, onCerrarMovil]);
 
   const elegir = (key: string) => { onSeccion(key); onCerrarMovil(); };
+  // Ly: el panel de secciones se arma en el Laboratorio (mismo mecanismo que las grillas).
+  const { columnas } = useColumnas("tienda");
+  const activas = columnas.length
+    ? columnas.map((c) => c.key)
+    : ["todas", SECCION_FRACCIONADOS, ...SECCIONES_PANEL.flatMap((s) => [s.key, ...(s.subs ?? []).map((x) => x.key)])];
+  const defs = new Map(SECCIONES_PANEL.flatMap((s) => [[s.key, s] as const, ...(s.subs ?? []).map((x) => [x.key, x] as const)]));
   const contenido = (
     <>
       <button type="button" onClick={onAsistente}
@@ -44,23 +51,27 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
         <Sparkles size={16} aria-hidden />Ayudame a elegir
       </button>
       <div className="flex flex-col gap-1">
-        <Item activo={seccion === ""} onClick={() => elegir("")} icono="✨" nombre="Todas" n={conteos[""] ?? 0} />
+        {activas.includes("todas") && <Item activo={seccion === ""} onClick={() => elegir("")} icono="✨" nombre="Todas" n={conteos[""] ?? 0} />}
         {/* Ly: Fraccionados es un FILTRO (⚖️), no una sección del menú. */}
-        <button type="button" aria-pressed={soloFraccionados} onClick={() => { onSoloFraccionados(!soloFraccionados); onCerrarMovil(); }}
-          className={`flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-all active:scale-95 ${soloFraccionados ? "bg-accent font-semibold text-accent-fg" : "hover:bg-hover"}`}>
-          <span aria-hidden>⚖️</span><span className="flex-1">Solo fraccionados</span>
-          <span className="text-xs text-muted">{conteos[SECCION_FRACCIONADOS] ?? 0}</span>
-        </button>
-        <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Control comercial</p>
-        {SECCIONES_PANEL.map((s) => (
-          <div key={s.key} className="flex flex-col gap-1">
-            {s.key === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
-            <Item activo={seccion === s.key} onClick={() => elegir(s.key)} icono={s.icono} nombre={s.nombre} n={conteos[s.key] ?? 0} />
-            {s.subs?.map((sub) => (
-              <Item key={sub.key} sub activo={seccion === sub.key} onClick={() => elegir(sub.key)} icono={sub.icono} nombre={sub.nombre} n={conteos[sub.key] ?? 0} />
-            ))}
-          </div>
-        ))}
+        {activas.includes(SECCION_FRACCIONADOS) && (
+          <button type="button" aria-pressed={soloFraccionados} onClick={() => { onSoloFraccionados(!soloFraccionados); onCerrarMovil(); }}
+            className={`flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-all active:scale-95 ${soloFraccionados ? "bg-accent font-semibold text-accent-fg" : "hover:bg-hover"}`}>
+            <span aria-hidden>⚖️</span><span className="flex-1">Solo fraccionados</span>
+            <span className="text-xs text-muted">{conteos[SECCION_FRACCIONADOS] ?? 0}</span>
+          </button>
+        )}
+        {activas.filter((k) => k !== "todas" && k !== SECCION_FRACCIONADOS).map((k) => {
+          const d = defs.get(k);
+          if (!d) return null;
+          const sub = !!d.icono && (SECCIONES_PANEL.some((s) => s.subs?.some((x) => x.key === k)));
+          return (
+            <div key={k} className="flex flex-col gap-1">
+              {k === "alimentos" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Control comercial</p>}
+              {k === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
+              <Item activo={seccion === k} onClick={() => elegir(k)} icono={d.icono} nombre={d.nombre} n={conteos[k] ?? 0} sub={sub} />
+            </div>
+          );
+        })}
       </div>
     </>
   );

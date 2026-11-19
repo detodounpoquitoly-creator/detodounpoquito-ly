@@ -2,7 +2,7 @@
 // Las claves son estables: se guardan en `configuracion` (vistas_columnas_<tabla>).
 export type ColumnaDef = { key: string; label: string; grupo?: "calculada" | "actual" | "accion" };
 
-export const TABLAS = ["producto", "ingresos", "lista", "proveedor"] as const;
+export const TABLAS = ["producto", "ingresos", "lista", "proveedor", "tienda"] as const;
 export type Tabla = (typeof TABLAS)[number];
 
 export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
@@ -125,6 +125,22 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
     { key: "fecha", label: "Fecha (del saldo)" },
     { key: "modificacion", label: "Modificacion" },
     { key: "usuario", label: "Usuario" },
+  ],
+  tienda: [
+    { key: "todas", label: "Todas" },
+    { key: "fraccionados", label: "Solo fraccionados (filtro)", grupo: "accion" },
+    { key: "alimentos", label: "Alimentos balanceados" },
+    { key: "cachorros", label: "Cachorros" },
+    { key: "perros", label: "Perros" },
+    { key: "gatos", label: "Gatos" },
+    { key: "gatitos", label: "Gatitos" },
+    { key: "otros", label: "Otros animales" },
+    { key: "accesorios", label: "Accesorios para mascotas" },
+    { key: "hogar", label: "Artículos de limpieza" },
+    { key: "jardin", label: "Artículos para el jardín" },
+    { key: "pileta", label: "Artículos para pileta" },
+    { key: "saphirus", label: "Saphirus" },
+    { key: "walker", label: "Walker" },
   ],
 };
 

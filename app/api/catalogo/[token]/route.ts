@@ -45,6 +45,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
       ...(s.subs ?? []).map((sub) => ({ key: sub.key, nombre: sub.nombre, icono: sub.icono })),
     ]),
   ];
+  // Ly: el catálogo comparte las secciones que habilitó en el armador de la tienda.
+  const { data: cfgSecciones } = await sb.from("configuracion").select("valor").eq("clave", "vistas_columnas_tienda").maybeSingle();
+  let keysActivas: string[] | null = null;
+  try { const j = JSON.parse(cfgSecciones?.valor ?? "null"); if (Array.isArray(j) && j.length) keysActivas = j.map((x: unknown) => typeof x === "string" ? x : (x as { key?: string })?.key).filter(Boolean); } catch { keysActivas = null; }
+  const secciones = keysActivas
+    ? seccionesCatalogo.filter((s) => keysActivas!.includes(s.key))
+    : seccionesCatalogo;
   const normSec = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
   const aliasSec: Record<string, string> = { perro: "perros", gato: "gatos", cachorro: "cachorros", gatito: "gatitos", otros: "otros" };
   const keySeccion = (s: string) => {
@@ -66,5 +73,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
     return [{ id: p.id_producto, nombre: p.nombre, marca: p.marca, categoria: p.categoria, seccion, img: p.imagen_url, fraccion: !!p.es_fraccion, tipo: p.tipo_fraccion, disponible: p.disponible !== false, precio: oferta ?? base, antes: oferta ? base : null }];
   });
   const { data: medios } = await sb.from("medios_pago").select("id_medio,nombre").eq("activo", true).order("id_medio");
-  return json({ secciones: seccionesCatalogo, titulo: c.titulo, texto: c.texto, lista: c.lista, vence_en: c.vence_en, wa: WA_NUMERO, medios: medios ?? [], productos });
+  return json({ secciones, titulo: c.titulo, texto: c.texto, lista: c.lista, vence_en: c.vence_en, wa: WA_NUMERO, medios: medios ?? [], productos });
 }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CATALOGOS, TABLAS, type ColumnaConfig, type Tabla, type Visibilidad } from "@/lib/vistas-columnas";
 
-const NOMBRES: Record<Tabla, string> = { producto: "Producto", ingresos: "Ingresos", lista: "Lista", proveedor: "Proveedor" };
+const NOMBRES: Record<Tabla, string> = { producto: "Producto", ingresos: "Ingresos", lista: "Lista", proveedor: "Proveedor", tienda: "Tienda · Secciones" };
 
 export default function ArmadorVistas() {
   const [tabla, setTabla] = useState<Tabla>("producto");
@@ -83,6 +83,7 @@ export default function ArmadorVistas() {
           {tabla === "ingresos" && <Link href="/panel/vistas/ingresos" className="text-sm font-semibold underline">Ver vista Ingresos →</Link>}
           {tabla === "lista" && <Link href="/panel/vistas/lista" className="text-sm font-semibold underline">Ver vista Lista →</Link>}
           {tabla === "proveedor" && <Link href="/panel/vistas/proveedor" className="text-sm font-semibold underline">Ver vista Proveedor →</Link>}
+          {tabla === "tienda" && <Link href="/" className="text-sm font-semibold underline">Ver tienda →</Link>}
         </span>
       </div>
 
