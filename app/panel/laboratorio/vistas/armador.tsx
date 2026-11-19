@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CATALOGOS, TABLAS, type ColumnaConfig, type Tabla, type Visibilidad } from "@/lib/vistas-columnas";
 
 const NOMBRES: Record<Tabla, string> = { producto: "Producto", ingresos: "Ingresos", lista: "Lista", proveedor: "Proveedor", tienda: "Tienda · Secciones", panel: "Panel · Menú" };
 
 export default function ArmadorVistas() {
+  const router = useRouter();
   const [tabla, setTabla] = useState<Tabla>("producto");
   const [activas, setActivas] = useState<ColumnaConfig[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -57,6 +59,8 @@ export default function ArmadorVistas() {
     setMsg(r.ok
       ? `Guardado: ${activas.length} columnas (${activas.filter((c) => c.editable).length} editables) en ${NOMBRES[tabla]}.`
       : (j.error ?? "No se pudo guardar"));
+    // El menú/layout se cachea al navegar: refrescar el server para que se vea al instante.
+    if (r.ok && tabla === "panel") router.refresh();
   }
 
   async function apagarTodo() {
@@ -66,6 +70,7 @@ export default function ArmadorVistas() {
       body: JSON.stringify({ tabla, columnas: [] }),
     });
     setMsg(r.ok ? "Todo apagado y guardado." : "No se pudo guardar");
+    if (r.ok && tabla === "panel") router.refresh();
   }
 
   return (
