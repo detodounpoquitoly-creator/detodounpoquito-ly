@@ -1,5 +1,7 @@
-// WhatsApp del negocio (formato internacional Argentina móvil: 54 9 + área + número)
-export const WA_NUMERO = "5493415040620";
+import { NEGOCIO } from "@/lib/negocio";
+
+// El número vive en lib/negocio.ts (única fuente). Se re-exporta para no romper los imports existentes.
+export const WA_NUMERO: string = NEGOCIO.whatsapp;
 export const SITIO = process.env.NEXT_PUBLIC_SITIO || "https://detodounpoquito.vercel.app";
 
 export const waContacto = (texto = "Hola! Quería hacer una consulta en De Todo Un Poquito.") =>

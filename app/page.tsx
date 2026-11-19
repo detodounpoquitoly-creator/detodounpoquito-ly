@@ -7,6 +7,7 @@ import { traerTodo } from "@/lib/supabase/todo";
 import AvisosOfertas from "@/components/avisos-ofertas";
 import CarritoCabecera from "@/components/carrito-cabecera";
 import Tienda, { type Prod, type Medio } from "@/components/tienda";
+import PieTienda from "@/components/legal/pie-tienda";
 import BannerOferta from "@/components/banner-oferta";
 import { MAX_BANNERS } from "@/lib/ofertas";
 import type { Metadata } from "next";
@@ -109,11 +110,7 @@ export default async function Home() {
         className="fixed bottom-5 right-5 z-40 rounded-full bg-[#25D366] px-5 py-3 text-sm font-semibold text-white shadow-lg hover:brightness-95">
         WhatsApp
       </a>
-      <footer className="mt-12 flex flex-wrap justify-center gap-4 border-t border-line pt-6 text-sm text-muted">
-        <span>De Todo Un Poquito · Villa Gobernador Gálvez</span>
-        {conf.instagram && <a href={conf.instagram} target="_blank" rel="noopener noreferrer" className="hover:text-accent">Instagram</a>}
-        {conf.facebook && <a href={conf.facebook} target="_blank" rel="noopener noreferrer" className="hover:text-accent">Facebook</a>}
-      </footer>
+      <PieTienda />
     </div>
   );
 }

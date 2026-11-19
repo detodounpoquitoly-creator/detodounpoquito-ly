@@ -4,6 +4,7 @@ import { usuarioActual } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
 import BotonPagar from "@/components/boton-pagar";
 import BotonRepetir from "@/components/crecimiento/BotonRepetir";
+import PieTienda from "@/components/legal/pie-tienda";
 import CompartirReferido from "@/components/crecimiento/CompartirReferido";
 const money = (n:number) => Number(n).toLocaleString("es-AR", { style:"currency", currency:"ARS", maximumFractionDigits:2 });
 const ESTADOS: Record<string,string> = { PENDIENTE:"Pendiente", PAGADA:"Pagado", ENTREGADA:"Entregado", ANULADA:"Anulado" };
@@ -62,6 +63,7 @@ export default async function MisPedidos({ searchParams }: { searchParams: Promi
           </article>
         ))}
       </div>
+      <PieTienda />
     </div>
   );
 }
