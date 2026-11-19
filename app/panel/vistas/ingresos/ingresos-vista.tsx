@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import FechaCompacta from "@/components/panel/FechaCompacta";
+import { calcular, IVA_DEFAULT } from "@/lib/calculos-costos";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS } from "@/lib/vistas-columnas";
@@ -59,7 +60,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
           _iva: n(i.iva_pct ?? 21),
           _piibb: n(i.perc_iibb),
           _piva: n(i.perc_iva),
-          _unit_total: unit,
+          _unit_total: calcular({ X: n(i.precio_unitario), descPct: n(i.descuento_pct), ivaPct: n(i.iva_pct ?? IVA_DEFAULT), piibbPct: n(i.perc_iibb), pivaPct: n(i.perc_iva) }).total,
           _vencimiento: p.vencimiento,
           _proveedor: provN.get(n(c.id_proveedor)) ?? "—",
           _comprobante: c.numero_comprobante,
@@ -72,7 +73,11 @@ export default function IngresosVista({ rol }: { rol: string }) {
           _act_iva: p.tiene_iva ? 21 : 0,
           _act_piibb: n(p.percepcion_pct),
           _act_piva: n(p.retencion_pct),
-          _act_unit_total: (prec.get(idp) ?? 0) * (1 + n(p.percepcion_pct) / 100 + n(p.retencion_pct) / 100),
+          _act_unit_total: calcular({
+            X: n(p.costo_base ?? prec.get(idp)), descPct: n(p.descuento_pct),
+            ivaPct: p.iva_pct == null || p.iva_pct === "" ? (p.tiene_iva ? IVA_DEFAULT : 0) : n(p.iva_pct),
+            piibbPct: n(p.percepcion_pct), pivaPct: n(p.retencion_pct),
+          }).total,
           _act_id_proveedor: provAlias.get(idp) ?? n(c.id_proveedor),
           _act_insumo: !!p.es_insumo,
           _estado: i.estado_coincidencia,
