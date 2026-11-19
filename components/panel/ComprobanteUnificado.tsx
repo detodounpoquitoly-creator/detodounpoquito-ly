@@ -38,6 +38,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [nota, setNota] = useState(comp.nota_revision ?? "");
   const [ctaCte, setCtaCte] = useState(!!comp.imputa_cta_cte);
   const [stock, setStock] = useState(!!comp.imputa_stock);
+  const [percFila, setPercFila] = useState<Record<number, { iibb: number; iva: number }>>({});
   const [filas, setFilas] = useState<Fila[]>(items.map((i) => ({
     id_item: i.id_item, descripcion: i.descripcion_original, id_producto: i.id_producto,
     cantidad: Number(i.cantidad), precio: Number(i.precio_unitario), dto: Number(i.descuento_pct),
@@ -77,7 +78,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   }
 
   // Percepciones por renglón: prorrateo por importe, el último absorbe el redondeo.
-  function percPorFila(): { iibb: number; iva: number }[] {
+  // Si Ly editó P.IIBB o P.IVA en una fila, se respeta ese valor (los totales se recalculan al editar).
+  function percPorFila(): { id_item: number; iibb: number; iva: number }[] {
     const base = sumaItems || 1;
     let acumIibb = 0, acumIva = 0;
     return filas.map((f, idx) => {
@@ -85,10 +87,26 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
       const iibb = ultimo ? r2(percIibbN - acumIibb) : r2(percIibbN * (f.importe / base));
       const piv = ultimo ? r2(percIvaN - acumIva) : r2(percIvaN * (f.importe / base));
       acumIibb = r2(acumIibb + iibb); acumIva = r2(acumIva + piv);
-      return { iibb, iva: piv };
+      return {
+        id_item: f.id_item,
+        iibb: percFila[f.id_item]?.iibb ?? iibb,
+        iva: percFila[f.id_item]?.iva ?? piv,
+      };
     });
   }
   const perc = percPorFila();
+
+  // Ly: P.IIBB y P.IVA se editan por renglón igual que Dto % e IVA %; el total de la cabecera sigue
+  // la suma de los renglones para que el cuadre no se rompa.
+  function setPerc(id_item: number, campo: "iibb" | "iva", valor: string) {
+    const v = Math.max(0, num(valor));
+    const actual = perc.find((p) => p.id_item === id_item) ?? { id_item, iibb: 0, iva: 0 };
+    const next = { ...percFila, [id_item]: { iibb: actual.iibb, iva: actual.iva, [campo]: v } };
+    setPercFila(next);
+    const total = (c: "iibb" | "iva") => r2(filas.reduce((a, f) => a + (next[f.id_item]?.[c] ?? perc.find((p) => p.id_item === f.id_item)?.[c] ?? 0), 0));
+    setPercIibb(String(total("iibb")));
+    setPercIva(String(total("iva")));
+  }
 
   // Aplica el costo del renglón (el que muestra la columna "Costo comp.") al producto, con su historial.
   async function aplicarCosto(idItem: number, costo: number) {
@@ -219,17 +237,23 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                     <p className="font-medium">{f.id_producto ? nombreProd.get(f.id_producto) ?? f.descripcion : f.descripcion}</p>
                     <p className="text-xs text-muted">{f.descripcion}{f.id_producto ? "" : " · sin vincular"}</p>
                   </td>
-                  <td className="p-2"><input className={`${numInput} w-20`} value={f.cantidad} onChange={(e) => setFila(f.id_item, "cantidad", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-[60px]`} value={f.cantidad} onChange={(e) => setFila(f.id_item, "cantidad", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
                   <td className="p-2"><input className={`${numInput} w-28`} value={f.precio} onChange={(e) => setFila(f.id_item, "precio", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
-                  <td className="p-2"><input className={`${numInput} w-20`} value={f.dto} onChange={(e) => setFila(f.id_item, "dto", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
-                  <td className="p-2"><input className={`${numInput} w-20`} value={f.iva} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-[60px]`} value={f.dto} onChange={(e) => setFila(f.id_item, "dto", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><input className={`${numInput} w-[60px]`} value={f.iva} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
                   <td className="p-2 text-right font-semibold">{money(f.importe)}</td>
                   <td className="p-2 text-right">{money(r2(f.importe * f.iva / 100))}</td>
-                  <td className="p-2 text-right">{money(perc[idx]?.iibb ?? 0)}</td>
-                  <td className="p-2 text-right">{money(perc[idx]?.iva ?? 0)}</td>
+                  <td className="p-2"><input className={`${numInput} w-20`} value={perc[idx]?.iibb ?? 0} onChange={(e) => setPerc(f.id_item, "iibb", e.target.value)} disabled={!editable} inputMode="decimal" title="Percepción IIBB de este renglón" /></td>
+                  <td className="p-2"><input className={`${numInput} w-20`} value={perc[idx]?.iva ?? 0} onChange={(e) => setPerc(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" title="Percepción IVA de este renglón" /></td>
                   <td className="p-2 text-right">{actual != null ? money(actual) : "—"}</td>
                   <td className="p-2 text-right font-semibold">{money(unitario)}</td>
-                  <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-green-600"}`}>{dif == null ? "—" : `${dif > 0 ? "+" : ""}${dif.toFixed(1)}%`}</td>
+                  <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-green-600"}`}
+                    title={(() => {
+                      const bruto = f.dto > 0 && f.cantidad > 0 ? (f.importe / (1 - f.dto / 100)) / f.cantidad : unitario;
+                      return `Costo comp. con el importe del papel: ${money(unitario)}\nSi se quitara el dto del precio: ${money(bruto)}\nCosto actual: ${actual != null ? money(actual) : "—"}\nRegla DTup: el costo NO resta el descuento (muchos proveedores ya lo traen aplicado).`;
+                    })()}>
+                    {dif == null ? "—" : `${dif > 0 ? "+" : ""}${dif.toFixed(1)}%`}
+                  </td>
                   <td className="p-2 text-right">
                     {actual != null && f.id_producto && Math.abs(actual - unitario) > 0.01 ? (
                       <button
