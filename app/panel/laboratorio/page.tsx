@@ -62,6 +62,10 @@ export default async function Page() {
         <Link href="/panel/laboratorio/vistas" className="mt-2 inline-block text-sm font-semibold underline">
           Armador de vistas (columnas de Producto / Ingresos / Lista) →
         </Link>
+        <br />
+        <Link href="/panel/vistas/producto" className="mt-2 inline-block text-sm underline">
+          Producto · vista nueva →
+        </Link>
       </div>
 
       <section>

@@ -74,6 +74,7 @@ export default function ArmadorVistas() {
           </p>
         </div>
         <Link href="/panel/laboratorio" className="text-sm underline">← Laboratorio</Link>
+        {tabla === "producto" && <Link href="/panel/vistas/producto" className="text-sm font-semibold underline">Ver vista Producto →</Link>}
       </div>
 
       <nav className="flex flex-wrap gap-2">
