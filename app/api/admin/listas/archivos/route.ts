@@ -47,6 +47,6 @@ export async function GET(req: NextRequest) {
     }));
     return NextResponse.json({ archivos, carpeta: listas.name });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+    return NextResponse.json({ error: "La web no puede leer Drive directamente. Elegí el CSV escaneado desde tu carpeta local con el botón del modal." }, { status: 502 });
   }
 }

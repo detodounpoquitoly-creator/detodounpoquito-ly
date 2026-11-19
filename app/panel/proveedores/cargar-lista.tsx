@@ -184,7 +184,15 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
               </select>
               <span className="text-xs text-muted">Al elegirlo se carga abajo y se simula igual que si lo pegaras.</span>
             </div>
-          ) : !avisoDrive ? <p className="text-sm text-muted">No hay CSV escaneados en la carpeta Listas de este proveedor.</p> : null}
+          ) : null}
+          <p className="mt-2 text-xs text-muted">
+            Si la web no puede leer Drive, elegí acá el CSV que dejó el OCR en tu carpeta local:
+            <code className="mx-1">Comprobantes Recibidos / Proveedores / {proveedor.razon_social} / Listas / *.pdfOcr.csv</code>
+          </p>
+          <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-md border border-accent bg-accent px-4 py-2 text-sm font-semibold text-accent-fg hover:opacity-90">
+            📄 Elegir el CSV escaneado
+            <input type="file" accept=".csv,.txt,text/csv,text/plain" className="hidden" onChange={(e) => leerArchivo(e.target.files?.[0])} />
+          </label>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="sm:col-span-2"><span className={etiqueta}>Nombre de la lista</span><input className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
@@ -193,7 +201,6 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
         <textarea rows={8} className={inputCls + " font-mono text-xs"} value={texto} onChange={(e) => { setTexto(e.target.value); setRes(null); setVinculos({}); }}
           placeholder={"Cat Chow Adulto Carne 15kg;45000\nDog Chow Cachorro 21kg;52300,50"} />
         <div className="flex flex-wrap items-end gap-3">
-          <label className="text-sm"><span className={etiqueta}>Archivo</span><input type="file" accept=".txt,.csv,text/plain,text/csv" onChange={(e) => leerArchivo(e.target.files?.[0])} className="text-sm" /></label>
           <label><span className={etiqueta}>Separador</span>
             <select className={inputCls} value={sep} onChange={(e) => { setSep(e.target.value); setRes(null); }}>{SEPARADORES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
           </label>
