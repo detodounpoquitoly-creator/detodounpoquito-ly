@@ -26,6 +26,10 @@ export default function CostosComprobantes() {
   const pct = (f: Fila) => (f.costo_actual > 0 ? (f.costo_comprobante / f.costo_actual - 1) * 100 : null);
   const sospechosa = (f: Fila) => { const p = pct(f); return p !== null && Math.abs(p) > 50; };
   const cambia = (f: Fila) => { const p = pct(f); return p === null || Math.abs(p) > 0.5; };
+  // Ly: la función aplicar_costos_comprobantes SOLO aplica costos que suben (o si el actual es 0).
+  // Las bajas requieren decisión (regla del sistema): no van en el tilde automático ni se aplican acá.
+  const esSubida = (f: Fila) => f.costo_comprobante > f.costo_actual + 0.005 || !(f.costo_actual > 0);
+  const esBaja = (f: Fila) => f.costo_actual > 0 && f.costo_comprobante < f.costo_actual - 0.005;
 
   // Consulta sin tocar estado; el resultado se aplica después (en el montaje, dentro de una promesa).
   function pedirCostos() {
@@ -68,14 +72,17 @@ export default function CostosComprobantes() {
   }
 
   async function aplicar() {
+    // Ly: se pueden tildar TODOS los renglones con diferencia (bajas incluidas): ella ya sabe
+    // de dónde vienen. La base aplica lo que puede (subidas y costos en 0) y avisa el resto.
     const ids = selVisibles.map((f) => f.id_producto);
-    if (ids.length === 0) { setMsg('No hay productos seleccionados en el filtro actual.'); return; }
+    const bajasTildadas = selVisibles.filter((f) => esBaja(f)).length;
+    if (ids.length === 0) { setMsg('No hay productos tildados en el filtro actual.'); return; }
     if (!window.confirm(`Se va a cargar el costo del comprobante en ${ids.length} productos. ¿Seguir?`)) return;
     setBusy(true); setMsg('');
     const { data, error } = await supabase.rpc('aplicar_costos_comprobantes', { p_productos: ids });
     setBusy(false);
     if (error) { setMsg('Error: ' + error.message); return; }
-    setMsg(`Costos actualizados: ${data}`);
+    setMsg(`Costos actualizados: ${data} de ${ids.length} seleccionados.` + (bajasTildadas ? ` Se omitieron ${bajasTildadas} bajas (requieren decisión).` : '') + (data === 0 ? ' Si ya estaban actualizados, no hay cambios que aplicar.' : ''));
     cargar();
   }
 
@@ -108,6 +115,9 @@ export default function CostosComprobantes() {
         </p>
       )}
       {msg && <p style={{ color: msg.startsWith('Error') ? '#b91c1c' : '#047857', fontWeight: 600 }}>{msg}</p>}
+      <p style={{ color: '#6b7280', fontSize: 13, margin: '0 0 8px' }}>
+        Se tildan <b>todos</b> los renglones con diferencia (incluidos los que no tienen costo). La base aplica las subidas y los costos vacíos; las <b>bajas</b> requieren decisión y quedan marcadas como tal.
+      </p>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
           <tr style={{ textAlign: 'left', borderBottom: '2px solid #d1d5db' }}>
@@ -125,7 +135,10 @@ export default function CostosComprobantes() {
                 <td style={{ padding: 6, color: '#6b7280' }}>{f.proveedor} · {f.numero_comprobante} · {f.fecha_comprobante}</td>
                 <td style={{ padding: 6, textAlign: 'right' }}>{f.costo_actual > 0 ? money(f.costo_actual) : 'sin costo'}</td>
                 <td style={{ padding: 6, textAlign: 'right', fontWeight: 600 }}>{money(f.costo_comprobante)}</td>
-                <td style={{ padding: 6, textAlign: 'right', color: p === null ? '#6b7280' : p > 0 ? '#b91c1c' : '#047857' }}>{p === null ? 'nuevo' : `${p > 0 ? '+' : ''}${p.toFixed(1)}%`}</td>
+                <td style={{ padding: 6, textAlign: 'right', color: p === null ? '#6b7280' : p > 0 ? '#b91c1c' : '#047857' }}>
+                  {p === null ? 'nuevo' : `${p > 0 ? '+' : ''}${p.toFixed(1)}%`}
+                  {esBaja(f) ? <span style={{ display: 'block', fontSize: 11, color: '#92400e' }}>baja · requiere decisión</span> : null}
+                </td>
               </tr>
             );
           })}

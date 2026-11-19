@@ -35,7 +35,7 @@ export type MovGrilla = {
 
 type Sentido = "Suma" | "Resta" | null;
 type Campo = "estado" | "imputa_stock" | "imputa_cta_cte";
-type Cambios = Partial<Pick<CompGrilla, Campo>>;
+type Cambios = Partial<Pick<CompGrilla, Campo>> & { accion?: "suma" | "resta" | "off" };
 
 // Tipos que pueden aparecer en la grilla, con su nombre en pantalla. Clave: valor guardado en la base.
 const TIPOS_GRILLA: Record<string, string> = {
@@ -146,7 +146,30 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
       return;
     }
     setComps((cs) => cs.map((x) => (x.id_comprobante === c.id_comprobante ? { ...x, ...cambios } : x)));
-    setMsg("✓ Cambio guardado.");
+    // Ly: si el cambio es un efecto (cuenta o stock), también queda como regla del proveedor para
+    // ese tipo de comprobante: se configura una vez y aplica a todos los siguientes.
+    if (cambios.imputa_stock !== undefined || cambios.imputa_cta_cte !== undefined) {
+      void guardarRegla(c, cambios);
+      setMsg("✓ Cambio guardado. El efecto también quedó como regla del proveedor para este tipo.");
+    } else {
+      setMsg("✓ Cambio guardado.");
+    }
+  }
+
+  // Guarda la regla proveedor + tipo con el sentido elegido en la fila.
+  async function guardarRegla(c: CompGrilla, cambios: Cambios) {
+    const accionCta = cambios.imputa_cta_cte !== undefined
+      ? (cambios.imputa_cta_cte ? (cambios.accion ?? c.accion_cta_cte ?? "suma") : "sin_accion")
+      : (c.accion_cta_cte ?? "sin_accion");
+    const accionStk = cambios.imputa_stock !== undefined
+      ? (cambios.imputa_stock ? (cambios.accion ?? c.accion_stock ?? "suma") : "sin_accion")
+      : (c.accion_stock ?? "sin_accion");
+    try {
+      await fetch("/api/revision/accion", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id_proveedor: c.id_proveedor, tipo_comprobante: c.tipo_comprobante, accion_cta_cte: accionCta, accion_stock: accionStk, motivo: "Efecto fijado desde Drive (grilla de comprobantes)" }),
+      });
+    } catch { /* la regla es un extra: si falla no bloquea el cambio de la fila */ }
   }
 
   function renderEstado(c: CompGrilla) {
@@ -159,19 +182,19 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
     );
   }
 
-  // Stock y Cuenta: Suma y Resta solo se pueden elegir si coinciden con el sentido del tipo.
+  // Stock y Cuenta: el sentido elegido en la fila queda guardado como regla del proveedor (para todos sus comprobantes del tipo).
   function renderAccion(c: CompGrilla, campo: "imputa_stock" | "imputa_cta_cte", imputa: boolean, etiqueta: string) {
     const sentido = sentidoAccion(campo === "imputa_stock" ? c.accion_stock : c.accion_cta_cte);
-    const aviso = sentido ? `Regla del proveedor: ${sentido}` : "Sin regla del proveedor para este tipo: va a Revisión";
+    const aviso = sentido ? `Regla del proveedor: ${sentido}. Cambiándola acá se guarda para todos sus comprobantes de este tipo.` : "Sin regla del proveedor para este tipo: elegí Suma o Resta y queda guardada.";
     return (
       <select className={`${SELECT} w-32`} value={valorAccion(imputa, sentido)} aria-label={etiqueta} title={aviso}
         onChange={(e) => {
           const on = e.target.value !== "off";
           const nombre = on ? (e.target.value === "resta" ? "Resta" : "Suma") : "Sin acción";
-          cambiar(c, { [campo]: on }, `${etiqueta}: ${nombre}`);
+          cambiar(c, { [campo]: on, accion: e.target.value as "suma" | "resta" | "off" }, `${etiqueta}: ${nombre}`);
         }}>
-        <option value="suma" disabled={sentido !== "Suma"}>Suma</option>
-        <option value="resta" disabled={sentido !== "Resta"}>Resta</option>
+        <option value="suma">Suma</option>
+        <option value="resta">Resta</option>
         <option value="off">Sin acción</option>
       </select>
     );

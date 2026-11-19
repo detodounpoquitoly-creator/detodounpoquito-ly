@@ -13,6 +13,8 @@ const EN_PRUEBA = [
   { href: "/panel/comprobantes-recibidos", titulo: "Comprobantes recibidos", detalle: "Borrador de la grilla con efectos y aprobación." },
   { href: "/panel/proveedores-vista", titulo: "Vista de proveedores", detalle: "Consulta de proveedores y saldos (sólo lectura)." },
   { href: "/panel/gestor-precios", titulo: "Gestor de precios", detalle: "Aumentos masivos por proveedor o categoría." },
+  { href: "/panel/imagenes", titulo: "Confirmar imágenes", detalle: "Elegir entre las fotos candidatas de cada producto (y ver los que no tienen imagen). No es el control de fotos del OCR. Fuera del menú." },
+  { href: "/panel/crecimiento", titulo: "Recomendaciones", detalle: "Sugerencias para clientes. Fuera del menú (limpieza de pantallas)." },
 ];
 
 // Operativas: no tienen entrada en el menú, se abren desde Drive, botones o pestañas.
@@ -35,7 +37,7 @@ const REDIRIGE = [
   { href: "/panel/costos", titulo: "Análisis de costos (retirada)", detalle: "Redirige a Costos desde comprobantes." },
   { href: "/panel/validacion-costos", titulo: "Validación de costos (retirada)", detalle: "Redirige a Costos desde comprobantes." },
   { href: "/panel/ingreso/confirmar-stock", titulo: "Confirmar stock real (unificada)", detalle: "Redirige a Stock rápido." },
-  { href: "/panel/stock", titulo: "Stock (unificada)", detalle: "Redirige a Productos y stock." },
+  { href: "/panel/stock", titulo: "Stock (unificada)", detalle: "Redirige a Producto venta." },
 ];
 
 function Card({ href, titulo, detalle }: { href: string; titulo: string; detalle: string }) {
@@ -57,6 +59,22 @@ export default async function Page() {
         <p className="mt-1 max-w-3xl text-sm text-muted">
           Mapa del sistema: todo lo que existe, en un solo lugar. Nada del panel queda fuera de esta vista.
         </p>
+        <Link href="/panel/laboratorio/vistas" className="mt-2 inline-block text-sm font-semibold underline">
+          Armador de vistas (columnas de Producto / Ingresos / Lista) →
+        </Link>
+        <br />
+        <Link href="/panel/vistas/producto" className="mt-2 inline-block text-sm underline">
+          Producto · vista nueva →
+        </Link>
+        <Link href="/panel/vistas/proveedor" className="ml-4 mt-2 inline-block text-sm underline">
+          Proveedor · vista nueva →
+        </Link>
+        <Link href="/panel/vistas/ingresos" className="ml-4 mt-2 inline-block text-sm underline">
+          Ingresos · vista nueva →
+        </Link>
+        <Link href="/panel/vistas/lista" className="ml-4 mt-2 inline-block text-sm underline">
+          Lista · vista nueva →
+        </Link>
       </div>
 
       <section>

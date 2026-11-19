@@ -3,6 +3,7 @@ import { supabaseServer, usuarioActual } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { puede } from "@/lib/permisos";
 import ActualizarDrive from "./actualizar-drive";
+import ListasCarga from "./listas-carga";
 import GrillaComprobantes, { type CompGrilla, type MovGrilla } from "@/components/panel/GrillaComprobantes";
 
 export const metadata = {
@@ -14,6 +15,7 @@ type Comp = CompGrilla;
 
 type Item = {
   id_item: number;
+  id_comprobante: number;
   cantidad: number | string;
   precio_unitario: number | string;
   estado_coincidencia: string;
@@ -38,7 +40,7 @@ type Lista = {
 const MAPEADOS = ["COINCIDE", "MANUAL"];
 const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
 const TABS = [
-  { id: "comprobantes", label: "Comprobantes" },
+  // Ly: la pestaña Comprobantes se sacó (la lista buena es /panel/ingreso/comprobantes).
   { id: "ingresos", label: "Ingresos" },
   { id: "listas", label: "Listas" },
   { id: "proveedores", label: "Proveedores" },
@@ -67,7 +69,7 @@ export default async function DrivePage({
   searchParams: Promise<{ tab?: string; tipo?: string; prov?: string; mes?: string; producto?: string; estado?: string }>;
 }) {
   const sp = await searchParams;
-  const tab = (TABS.find((t) => t.id === sp.tab)?.id ?? "comprobantes") as (typeof TABS)[number]["id"];
+  const tab = (TABS.find((t) => t.id === sp.tab)?.id ?? "ingresos") as (typeof TABS)[number]["id"];
 
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
@@ -85,7 +87,7 @@ export default async function DrivePage({
       .select("id_movimiento_cc,tipo,concepto,importe,fecha_operacion,id_proveedor,proveedores(razon_social)")
       .order("fecha_operacion", { ascending: false }).limit(5000),
     sb.from("items_compra")
-      .select("id_item,cantidad,precio_unitario,estado_coincidencia,id_producto,comprobantes_compra!inner(fecha_comprobante,id_proveedor,proveedores(razon_social))")
+      .select("id_item,id_comprobante,cantidad,precio_unitario,estado_coincidencia,id_producto,comprobantes_compra!inner(fecha_comprobante,id_proveedor,proveedores(razon_social))")
       .order("id_item", { ascending: false }).limit(5000),
     sb.from("proveedores").select("id_proveedor,razon_social").ilike("estado", "activo").order("razon_social"),
   ]);
@@ -185,15 +187,6 @@ export default async function DrivePage({
         ))}
       </nav>
 
-      {tab === "comprobantes" && (
-        <section className={card}>
-          <div className="mb-3 flex justify-end">
-            {puedeCompras && <Link href="/panel/compras" className={btnCls}>Ir a Compras (carga y edición)</Link>}
-          </div>
-          <GrillaComprobantes comps={compsAll} movs={movsAll} />
-        </section>
-      )}
-
       {tab === "ingresos" && (
         <>
           <div className="flex justify-end">
@@ -244,7 +237,7 @@ export default async function DrivePage({
                 <thead>
                   <tr>
                     <th className={th}>Fecha</th><th className={th}>Proveedor</th><th className={th}>Producto</th>
-                    <th className={th}>Estado</th><th className={`${th} text-right`}>Cantidad</th><th className={`${th} text-right`}>Precio unitario</th>
+                    <th className={th}>Estado</th><th className={`${th} text-right`}>Cantidad</th><th className={`${th} text-right`}>Precio unitario</th><th className={th}>Acción</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -256,6 +249,7 @@ export default async function DrivePage({
                       <td className={td}>{ESTADOS_INGRESO.find((e) => e.id === ingresoEstado(i))?.label ?? i.estado_coincidencia}</td>
                       <td className={`${td} text-right font-mono`}>{Number(i.cantidad).toLocaleString("es-AR")}</td>
                       <td className={`${td} text-right font-mono`}>{money(i.precio_unitario)}</td>
+                      <td className={`${td} whitespace-nowrap`}><Link className="underline" href={`/panel/ingreso/revision/${i.id_comprobante}`}>Editar</Link></td>
                     </tr>
                   ))}
                 </tbody>
@@ -268,6 +262,8 @@ export default async function DrivePage({
       {tab === "listas" && (
         <section className={card}>
           <p className={titulo}>Proveedores y última lista cargada ({provs.length})</p>
+          {/* Ly: acá se carga la lista del proveedor (pegar CSV o archivo, simular y aplicar). */}
+          <ListasCarga proveedores={provsTodos.map((p) => ({ id_proveedor: p.id_proveedor, razon_social: p.razon_social }))} />
           <div className="mt-2 overflow-x-auto">
             <table className="w-full">
               <thead>
@@ -281,7 +277,9 @@ export default async function DrivePage({
                   const r = listaResumen.get(p.id_proveedor);
                   return (
                     <tr key={p.id_proveedor} className={`border-t border-line ${zebra(idx)}`}>
-                      <td className={td}>{p.razon_social}</td>
+                      <td className={td}>
+                        <Link href={`/panel/proveedores-vista?id=${p.id_proveedor}`} className="underline" title="Ver comprobantes y archivos del proveedor">{p.razon_social}</Link>
+                      </td>
                       <td className={td}>{r ? r.docs.size : 0}</td>
                       <td className={td}>{r?.ultimoDoc || "—"}</td>
                       <td className={td}>{r?.ultima ? fecha(r.ultima) : "Sin lista cargada"}</td>

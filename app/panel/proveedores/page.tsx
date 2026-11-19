@@ -1,9 +1,11 @@
 ﻿"use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { btn, btnPrimary, fechaCorta, inputCls } from "./ui";
 import NuevoComprobante from "./nuevo-comprobante";
+import ListasCarga from "../drive/listas-carga";
 import EditarComprobante from "./editar-comprobante";
 import BorrarComprobante from "./borrar-comprobante";
 
@@ -275,6 +277,7 @@ export default function ProveedoresPage() {
       )}
 
       {/* Lista */}
+      <ListasCarga proveedores={proveedores.map((p) => ({ id_proveedor: p.id_proveedor, razon_social: p.razon_social }))} />
       {(() => {
         const proveedoresFiltrados = proveedores;
         return proveedoresFiltrados.length > 0 ? (
@@ -296,9 +299,9 @@ export default function ProveedoresPage() {
                 <tr key={p.id_proveedor} className="hover:bg-hover">
                   <td className="px-4 py-2.5 text-muted hidden sm:table-cell whitespace-nowrap">{p.cuit ?? "—"}</td>
                   <td className="px-4 py-2.5">
-                    <span className={esActivo(p.estado) ? "font-medium" : "text-muted italic"}>
+                    <Link href={`/panel/ingreso/comprobantes?prov=${p.id_proveedor}`} title="Ver comprobantes del proveedor" className={esActivo(p.estado) ? "font-medium hover:text-accent" : "text-muted italic hover:text-accent"}>
                       {p.razon_social}
-                    </span>
+                    </Link>
                   </td>
                   <td className="px-4 py-2.5 hidden md:table-cell whitespace-nowrap">
                     {saldo === undefined

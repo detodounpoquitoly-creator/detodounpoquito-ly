@@ -2,7 +2,7 @@
 // Carga de una lista de precios en texto (pegada o desde archivo .txt/.csv). Primero simula con las reglas de
 // precios; recién con "Aplicar" escribe. Las filas se vinculan por alias, por código o por elección manual.
 // Si no hay vínculo exacto, se sugieren productos parecidos y la persona confirma o elige otro en la fila.
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import type { FilaLista, ResultadoLista } from "@/lib/scripts/importar-lista";
 import { Aviso, Modal, btn, btnPrimary, etiqueta, hoy, inputCls, money } from "./ui";
 
@@ -103,6 +103,18 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
   const [busy, setBusy] = useState(false);
   const [vinculos, setVinculos] = useState<Record<number, number>>({}); // nº de fila → id_producto elegido a mano
   const [vista, setVista] = useState<Vista>("todas");
+  // Ly: los OCR de las listas ya están en Drive (Proveedores/<prov>/Listas/*.pdfOcr.csv).
+  const [archivosDrive, setArchivosDrive] = useState<{ id: string; nombre: string; modificado: string | null; contenido: string | null }[]>([]);
+  const [avisoDrive, setAvisoDrive] = useState("");
+
+  useEffect(() => {
+    let vivo = true;
+    fetch(`/api/admin/listas/archivos?proveedor=${proveedor.id_proveedor}`)
+      .then((r) => r.json())
+      .then((j) => { if (vivo) { setArchivosDrive(j.archivos ?? []); setAvisoDrive(j.aviso ?? j.error ?? ""); } })
+      .catch(() => { if (vivo) setAvisoDrive("No se pudo leer Drive."); });
+    return () => { vivo = false; };
+  }, [proveedor.id_proveedor]);
 
   async function leerArchivo(f: File | undefined) {
     if (!f) return;
@@ -149,6 +161,39 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
   return (
     <Modal titulo={`Cargar lista · ${proveedor.razon_social}`} subtitulo="Pegá la lista en texto o elegí un .txt / .csv. Primero se simula; nada se escribe hasta Aplicar." onCerrar={onCerrar} ancho="max-w-7xl">
       <div className="space-y-3">
+        {/* Archivos ya escaneados en Drive: se cargan sin subir nada */}
+        <div className="rounded-lg border border-line p-3">
+          <p className={etiqueta}>Archivos en Drive · Listas de {proveedor.razon_social}</p>
+          {avisoDrive && <p className="text-sm text-muted">{avisoDrive}</p>}
+          {archivosDrive.length > 0 ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <select className={inputCls + " max-w-xl"} defaultValue=""
+                aria-label="Elegir archivo de lista desde Drive"
+                onChange={(e) => {
+                  const a = archivosDrive.find((x) => x.id === e.target.value);
+                  if (!a?.contenido) return;
+                  setTexto(a.contenido); setRes(null); setVinculos({});
+                  setNombre(a.nombre.replace(/\.(pdf)?Ocr\.csv$/i, "").replace(/\.csv$/i, ""));
+                }}>
+                <option value="">Elegí un archivo escaneado…</option>
+                {archivosDrive.map((a) => (
+                  <option key={a.id} value={a.id} disabled={!a.contenido}>
+                    {a.nombre}{a.modificado ? ` · ${new Date(a.modificado).toLocaleDateString("es-AR")}` : ""}{a.contenido ? "" : " (sin leer)"}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs text-muted">Al elegirlo se carga abajo y se simula igual que si lo pegaras.</span>
+            </div>
+          ) : null}
+          <p className="mt-2 text-xs text-muted">
+            Si la web no puede leer Drive, elegí acá el CSV que dejó el OCR en tu carpeta local:
+            <code className="mx-1">Comprobantes Recibidos / Proveedores / {proveedor.razon_social} / Listas / *.pdfOcr.csv</code>
+          </p>
+          <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-md border border-accent bg-accent px-4 py-2 text-sm font-semibold text-accent-fg hover:opacity-90">
+            📄 Elegir el CSV escaneado
+            <input type="file" accept=".csv,.txt,text/csv,text/plain" className="hidden" onChange={(e) => leerArchivo(e.target.files?.[0])} />
+          </label>
+        </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="sm:col-span-2"><span className={etiqueta}>Nombre de la lista</span><input className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
           <label><span className={etiqueta}>Fecha de la lista</span><input type="date" className={inputCls} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
@@ -156,7 +201,6 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
         <textarea rows={8} className={inputCls + " font-mono text-xs"} value={texto} onChange={(e) => { setTexto(e.target.value); setRes(null); setVinculos({}); }}
           placeholder={"Cat Chow Adulto Carne 15kg;45000\nDog Chow Cachorro 21kg;52300,50"} />
         <div className="flex flex-wrap items-end gap-3">
-          <label className="text-sm"><span className={etiqueta}>Archivo</span><input type="file" accept=".txt,.csv,text/plain,text/csv" onChange={(e) => leerArchivo(e.target.files?.[0])} className="text-sm" /></label>
           <label><span className={etiqueta}>Separador</span>
             <select className={inputCls} value={sep} onChange={(e) => { setSep(e.target.value); setRes(null); }}>{SEPARADORES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
           </label>

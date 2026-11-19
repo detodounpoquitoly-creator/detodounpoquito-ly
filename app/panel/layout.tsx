@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, AlertCircle, Gift, Image, FlaskConical, Camera, FileText, type LucideIcon } from "lucide-react";
+import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, FlaskConical, Camera, FileText, Gift, type LucideIcon } from "lucide-react";
 import { usuarioActual } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { SECCIONES } from "@/lib/secciones";
 import { puede } from "@/lib/permisos";
 import { waInvitar } from "@/lib/whatsapp";
@@ -17,24 +18,35 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   const { user, rol, nombre, permisos } = await usuarioActual();
   if (!user) redirect("/login");
   if (rol === "cliente") redirect("/");
-  const items = [
-    // "Productos y stock" se muestra con el permiso productos o stock; las secciones con menu: false no tienen entrada propia.
-    ...SECCIONES.filter((s) => !("menu" in s) && (puede(rol, permisos, s.k) || (s.k === "productos" && puede(rol, permisos, "stock"))))
-      .map((s) => ({ href: s.href, label: s.label, icon: ICONOS[s.k] })),
-    { href: "/panel/asistente", label: "Asistente", icon: Sparkles },
-    ...(rol === "administrador" ? [{ href: "/panel/ingreso/costos", label: "Costos de comprobantes", icon: Receipt }] : []),
-    ...(rol === "administrador" ? [{ href: "/panel/cargadedocumentos", label: "Cargar documentos", icon: Camera }] : []),
-    ...(rol === "administrador" ? [{ href: "/panel/ingreso/comprobantes", label: "Comprobantes", icon: FileText }] : []),
-    ...(rol === "administrador" ? [{ href: "/panel/laboratorio", label: "Laboratorio", icon: FlaskConical }] : []),
-    ...(rol === "administrador" || permisos.includes("productos.imagen") ? [{ href: "/panel/imagenes", label: "Confirmar imágenes", icon: Image }] : []),
-    ...((rol === "administrador" || permisos.includes("productos.stock")) ? [{ href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck }] : []),
-    ...(rol === "administrador" ? [{ href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift }] : []),
-    ...(rol === "administrador" ? [{ href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog }] : []),
-    ...(rol === "administrador" ? [{ href: "/panel/apariencia", label: "Apariencia", icon: Palette }] : []),
+  const admin = rol === "administrador";
+  const todos = [
+    { key: "asistente", href: "/panel/asistente", label: "Asistente", icon: Sparkles, show: true },
+    { key: "producto", href: "/panel/productos", label: "Producto venta", icon: Package, show: puede(rol, permisos, "productos") || puede(rol, permisos, "stock") },
+    { key: "ventas", href: "/panel/ventas", label: "Ventas", icon: ShoppingCart, show: puede(rol, permisos, "ventas") },
+    { key: "drive", href: "/panel/drive", label: "Drive", icon: HardDrive, show: puede(rol, permisos, "drive") },
+    { key: "propuestas", href: "/panel/propuestas", label: "Propuestas de compra $", icon: ClipboardList, show: puede(rol, permisos, "propuestas") },
+    { key: "costos", href: "/panel/ingreso/costos", label: "Costos de comprobantes", icon: Receipt, show: admin },
+    { key: "cargar_documentos", href: "/panel/cargadedocumentos", label: "Cargar documentos", icon: Camera, show: admin },
+    { key: "comprobantes", href: "/panel/ingreso/comprobantes", label: "Comprobantes", icon: FileText, show: admin },
+    { key: "stock_rapido", href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck, show: admin || permisos.includes("productos.stock") },
+    { key: "laboratorio", href: "/panel/laboratorio", label: "Laboratorio", icon: FlaskConical, show: admin },
+    { key: "recomendaciones", href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift, show: admin },
+    { key: "usuarios", href: "/panel/usuarios", label: "Usuarios y permisos", icon: UserCog, show: admin },
+    { key: "apariencia", href: "/panel/apariencia", label: "Apariencia", icon: Palette, show: admin },
   ];
+  // Ly: el menú se arma en el Laboratorio (mismo mecanismo que las grillas).
+  const { data: cfgMenu } = await supabaseAdmin().from("configuracion").select("valor").eq("clave", "vistas_columnas_panel").maybeSingle();
+  let activeKeys: string[] | null = null;
+  try {
+    const j = JSON.parse(cfgMenu?.valor ?? "null");
+    if (Array.isArray(j) && j.length) activeKeys = j.map((x: unknown) => typeof x === "string" ? x : (x as { key?: string })?.key).filter((k): k is string => typeof k === "string" && k.length > 0);
+  } catch { activeKeys = null; }
+  const items = activeKeys
+    ? activeKeys.map((k) => todos.find((x) => x.key === k)).filter((x): x is (typeof todos)[number] => !!x && x.show)
+    : todos.filter((x) => x.show);
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="flex w-full shrink-0 flex-col border-b border-line bg-panel p-3 md:w-60 md:border-b-0 md:border-r">
+      <aside className="flex w-full shrink-0 flex-col overflow-y-auto border-b border-line bg-panel p-3 md:h-screen md:w-60 md:border-b-0 md:border-r">
         <div className="px-3 py-3"><p className="font-bold">De Todo Un <span className="text-accent">Poquito</span></p><p className="text-xs text-muted">{nombre} · {rol}</p></div>
         <nav className="mt-2 grid grid-cols-2 gap-1 md:flex-1 md:block md:space-y-1">
           {items.map(({ href, label, icon: Icon }) => (

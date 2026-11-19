@@ -41,13 +41,23 @@ export default function CatalogoPage() {
     const j = await r.json().catch(() => ({}));
     setOcupado(false);
     if (!r.ok) return setMsg(j.error ?? "No se pudo crear");
+    // Ly: además del HTML descargable, queda el link para compartir al cliente
+    // (abre la pagina /catalogo/[token] con los precios de su lista y hace el pedido).
+    const url = `${location.origin}/catalogo/${j.id}`;
+    try { await navigator.clipboard.writeText(url); setMsg(`Catálogo ${lista} creado. Link copiado: ${url} · Vence el ${fh(j.vence_en)}.`); }
+    catch { setMsg(`Catálogo ${lista} creado. Link: ${url} · Vence el ${fh(j.vence_en)}.`); }
     const html = htmlCatalogo({ token: j.id, api: location.origin, logo: location.origin + "/logo.png" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     a.download = `catalogo-${lista}${etiqueta ? "-" + etiqueta.replace(/[^\w-]+/g, "_") : ""}.html`;
     a.click();
-    setMsg(`Catálogo ${lista} creado. Vence el ${fh(j.vence_en)}.`);
     cargar();
+  }
+
+  async function copiar(c: Cat) {
+    const url = `${location.origin}/catalogo/${c.id}`;
+    try { await navigator.clipboard.writeText(url); setMsg(`Link copiado: ${url}`); }
+    catch { setMsg(`Link: ${url}`); }
   }
 
   const ahora = new Date();
@@ -118,6 +128,10 @@ export default function CatalogoPage() {
                       <td className={td}>{c.abierto_en ? "Abierto" : "Sin abrir"}</td>
                       <td className={`${td} text-right font-mono`}>{c.pedidos}</td>
                       <td className={td}>{c.creado_por ?? "—"}</td>
+                      <td className={`${td} whitespace-nowrap`}>
+                        <button type="button" onClick={() => copiar(c)} className={btn + " mr-1"}>Copiar link</button>
+                        <a href={`/catalogo/${c.id}`} target="_blank" rel="noopener noreferrer" className="text-sm underline">Abrir</a>
+                      </td>
                     </tr>
                   );
                 })}

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { usuarioActual } from "@/lib/supabase/server";
 import CargaDocumentos from "./carga-documentos";
+import BorrarBorrador from "./borrar-borrador";
 
 export const metadata = { title: "Cargar documentos | De Todo Un Poquito" };
 
@@ -37,6 +38,7 @@ export default async function Page() {
               <li key={b.id_comprobante} className="flex items-center justify-between gap-3 p-3 text-sm">
                 <span>{nombreProv.get(b.id_proveedor) ?? "—"} · {b.fecha_comprobante} · {b.numero_comprobante}</span>
                 <Link className="underline" href={`/panel/ingreso/revision/${b.id_comprobante}`}>Completar</Link>
+                <BorrarBorrador id={b.id_comprobante} numero={b.numero_comprobante} />
               </li>
             ))}
           </ul>

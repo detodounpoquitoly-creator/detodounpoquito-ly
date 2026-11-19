@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
       tipo_comprobante?: string;
       accion_cta_cte?: unknown;
       accion_stock?: unknown;
+      accion_costo?: unknown;
       motivo?: unknown;
     };
     const motivo = typeof b.motivo === "string" ? b.motivo.trim() : "";
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
     const idProv = Number(b.id_proveedor);
     if (!Number.isInteger(idProv) || idProv <= 0) return NextResponse.json({ error: "Proveedor inválido" }, { status: 400 });
     if (!b.tipo_comprobante) return NextResponse.json({ error: "Falta el tipo de comprobante" }, { status: 400 });
-    if (!esAccion(b.accion_cta_cte) || !esAccion(b.accion_stock)) {
+    if (!esAccion(b.accion_cta_cte) || !esAccion(b.accion_stock) || (b.accion_costo != null && !esAccion(b.accion_costo))) {
       return NextResponse.json({ error: "Acción inválida (suma, resta o sin_accion)" }, { status: 400 });
     }
     // Sin esta comprobación, la FK de regla_impacto_proveedor devuelve el texto crudo de Postgres.
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
       p_tipo: b.tipo_comprobante,
       p_accion_cta: b.accion_cta_cte,
       p_accion_stock: b.accion_stock,
+      p_accion_costo: b.accion_costo ?? "sin_accion",
       p_usuario: user.email ?? user.id,
       p_motivo: motivo || null,
     });
