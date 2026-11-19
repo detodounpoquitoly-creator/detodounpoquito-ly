@@ -37,7 +37,6 @@ export default function MapeoItems() {
         }
 
         const data = await response.json();
-        console.log('Items fetched:', data.length);
         setItems(Array.isArray(data) ? data : []);
       } catch (err) {
         console.error('Error fetching items:', err);
