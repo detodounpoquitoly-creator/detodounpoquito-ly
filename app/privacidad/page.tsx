@@ -11,7 +11,7 @@ export default function Privacidad() {
 
       <h2>1. Responsable</h2>
       <ul>
-        <li>{NEGOCIO.nombreComercial} · CUIT {NEGOCIO.cuit}</li>
+        <li>{NEGOCIO.razonSocial} (nombre comercial: {NEGOCIO.nombreComercial}) · CUIT {NEGOCIO.cuit}</li>
         <li>{direccionCompleta}</li>
         <li>Teléfono {NEGOCIO.telefono} · WhatsApp {NEGOCIO.whatsappVisible}</li>
       </ul>

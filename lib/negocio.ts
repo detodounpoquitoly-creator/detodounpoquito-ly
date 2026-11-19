@@ -7,6 +7,7 @@ export const NEGOCIO = {
   rubro: "Forrajería y tienda de mascotas",
   ciudad: "Villa Gobernador Gálvez",
   direccion: "Av. San Martín 2566",
+  razonSocial: "PINO LEE ANN",
   cuit: "23-93712391-4",
   // Teléfono fijo (para mostrar) y WhatsApp (internacional Argentina móvil: 54 9 + área + número).
   telefono: "0341-3171330",
@@ -39,11 +40,8 @@ export const PAGINAS_LEGALES = [
 // Datos que el negocio todavía no pasó. Las páginas legales los resuelven con texto genérico
 // ("consultá por WhatsApp"). Completarlos acá y en el texto de cada página.
 export const PENDIENTES_LEGALES = [
-  "Razón social / titular registrado (hoy figura solo el nombre comercial y el CUIT)",
   "Correo electrónico de contacto y para el botón de arrepentimiento",
-  "Zonas de envío y costo del envío",
-  "Plazos de entrega y de preparación del pedido",
-  "Política de cambios (plazos y condiciones propias, más allá de la ley)",
+  "Plazos de entrega y de preparación del pedido (hoy: se consultan por WhatsApp)",
   "Datos de inscripción de la base de datos ante la AAIP (Ley 25.326), si corresponde",
   "Revisión final de todos los textos legales por un profesional",
 ] as const;

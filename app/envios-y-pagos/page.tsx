@@ -13,7 +13,7 @@ export default function EnviosYPagos() {
       </ul>
 
       <h2>Envíos a domicilio</h2>
-      <p>Zonas de envío, costo y plazos de entrega: consultalos por <a href={waLink("Hola! Quería consultar por el envío a domicilio (zona, costo y plazo).")} target="_blank" rel="noopener noreferrer">WhatsApp</a> o al {NEGOCIO.telefono} y te confirmamos según tu dirección. Si el pedido tiene costo de envío, lo ves en el total antes de pagar.</p>
+      <p>Los envíos a domicilio se <strong>consultan previamente</strong> por <a href={waLink("Hola! Quería consultar por el envío a domicilio antes de comprar.")} target="_blank" rel="noopener noreferrer">WhatsApp</a> o al {NEGOCIO.telefono}. No tenemos zonas ni costos fijos: te confirmamos según tu dirección y tu pedido.</p>
 
       <h2>Retiro en tienda</h2>
       <p>Podés retirar tu pedido en {direccionCompleta}, en el horario de atención: {NEGOCIO.horarioTexto.toLowerCase()}.</p>

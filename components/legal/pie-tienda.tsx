@@ -11,7 +11,7 @@ export default function PieTienda() {
           <p className="font-semibold text-fg">{NEGOCIO.nombreComercial}</p>
           <p>{NEGOCIO.rubro}</p>
           <p className="mt-2">{direccionCompleta}</p>
-          <p className="mt-2">CUIT {NEGOCIO.cuit}</p>
+          <p className="mt-2">Razón social: {NEGOCIO.razonSocial}<br />CUIT {NEGOCIO.cuit}</p>
         </section>
         <section aria-label="Horario">
           <p className="font-semibold text-fg">Horario de atención</p>

@@ -135,6 +135,7 @@ export default async function Ticket({ params, searchParams }: { params: Promise
         <div className="text-center text-[10px]">
           <p className="font-bold">{NEGOCIO.nombreComercial}</p>
           <p>{direccionCompleta}</p>
+          <p>{NEGOCIO.razonSocial}</p>
           <p>CUIT {NEGOCIO.cuit}</p>
           <p>Tel. {NEGOCIO.telefono} · WhatsApp {NEGOCIO.whatsappVisible}</p>
           <p>{NEGOCIO.horarioTexto}</p>

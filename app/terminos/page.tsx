@@ -12,6 +12,7 @@ export default function Terminos() {
       <h2>1. Quiénes somos</h2>
       <ul>
         <li>Nombre comercial: {NEGOCIO.nombreComercial}</li>
+        <li>Razón social: {NEGOCIO.razonSocial}</li>
         <li>CUIT: {NEGOCIO.cuit}</li>
         <li>Domicilio del local: {direccionCompleta}</li>
         <li>Teléfono: {NEGOCIO.telefono} · WhatsApp: {NEGOCIO.whatsappVisible}</li>
