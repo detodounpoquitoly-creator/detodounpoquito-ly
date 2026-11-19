@@ -30,9 +30,19 @@ export async function POST(req: Request) {
   let aviso = "";
   const guardarBase = await sb.from("productos").update({ costo_base: Number(b.X) || 0, iva_pct: ivaPct }).eq("id_producto", id);
   if (guardarBase.error?.code === "42703" || guardarBase.error?.code === "PGRST204") {
-    aviso = " (falta correr la migración costo_base/iva_pct: no se pudo guardar la base X; no recalcular dos veces)";
+    aviso = " (falta la migración costo_base/iva_pct)";
   }
-  const up = await sb.from("precios").update({ costo_unitario: res.total, fecha_actualizacion: new Date().toISOString() }).eq("id_producto", id);
+  // Traer márgenes del producto para calcular los precios con el redondeo a centena (regla única).
+  const [{ data: pr }, { data: mg }] = await Promise.all([
+    sb.from("precios").select("margen_publico,margen_reventa").eq("id_producto", id).maybeSingle(),
+    sb.from("margenes_categoria").select("categoria,presentacion,margen"),
+  ]);
+  const publico = precioConMargen(res.total, pr?.margen_publico ?? 0);
+  const reventa = precioConMargen(res.total, pr?.margen_reventa ?? 0);
+  const up = await sb.from("precios").update({
+    costo_unitario: res.total, precio_publico: publico, precio_reventa: reventa,
+    fecha_actualizacion: new Date().toISOString(),
+  }).eq("id_producto", id);
   if (up.error) return Response.json({ error: up.error.message }, { status: 500 });
 
   await sb.from("auditoria").insert({
@@ -40,5 +50,5 @@ export async function POST(req: Request) {
     descripcion: `Producto ${id}: X=${b.X} D=${b.descPct}% I=${ivaPct}% IB=${b.piibbPct}% PI=${b.pivaPct}% → Total=${res.total}`,
     usuario_responsable: (user.email ?? user.id).slice(0, 150),
   });
-  return Response.json({ ok: true, aviso, ...res, publico: precioConMargen(res.total, 0), reventa: precioConMargen(res.total, 0) });
+  return Response.json({ ok: true, aviso, ...res, publico, reventa });
 }
