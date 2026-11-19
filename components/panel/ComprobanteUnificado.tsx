@@ -168,6 +168,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/panel/ingreso/revision" className="text-sm underline">← Revisión</Link>
+        <Link href="/panel/vistas/ingresos" className="text-sm underline">Ver renglones en Ingresos →</Link>
         <h1 className="text-xl font-bold">{tipo} {numero}</h1>
         <span className="rounded bg-hover px-2 py-0.5 text-xs font-semibold">{comp.estado}</span>
         {comp.cta_cte_aplicada_at && <span className="rounded bg-hover px-2 py-0.5 text-xs">cuenta corriente aplicada</span>}

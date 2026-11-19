@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import Link from "next/link";
+import CargarLista from "../proveedores/cargar-lista";
 
 type Prov = { id_proveedor: number; razon_social: string };
 
@@ -13,6 +15,9 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
   const [preview, setPreview] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  // Ly: la carga se conecta con las 3 vistas: comprobante -> Ingresos, lista -> Listas, proveedor -> Proveedores.
+  const [tipo, setTipo] = useState<"comprobante" | "lista">("comprobante");
+  const [modalLista, setModalLista] = useState(false);
 
   function elegir(f: File | null) {
     setMsg("");
@@ -51,6 +56,20 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
 
   return (
     <div className="space-y-4 rounded-xl border border-line bg-panel p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-sm">Tipo de documento
+          <select value={tipo} onChange={(e) => { setTipo(e.target.value as "comprobante" | "lista"); setMsg(""); }}
+            className="ml-2 rounded-lg border border-line bg-panel px-3 py-2">
+            <option value="comprobante">Comprobante → Ingresos</option>
+            <option value="lista">Lista de precios → Listas</option>
+          </select>
+        </label>
+        <span className="ml-auto flex flex-wrap gap-3 text-sm underline">
+          <Link href="/panel/vistas/ingresos">Ir a Ingresos</Link>
+          <Link href="/panel/vistas/lista">Ir a Listas</Link>
+          <Link href="/panel/vistas/proveedor">Ir a Proveedores</Link>
+        </span>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">
           Proveedor
@@ -59,14 +78,23 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
             {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
           </select>
         </label>
-        <div className="flex items-end gap-2">
-          <input ref={inputRef} type="file" accept="image/*,application/pdf" capture="environment" className="hidden"
-            onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
-          <button type="button" onClick={() => inputRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">
-            Abrir cámara / elegir archivo
-          </button>
-          {file && <button type="button" onClick={descartar} className="rounded-lg border border-line px-4 py-2 text-sm">Descartar</button>}
-        </div>
+        {tipo === "comprobante" ? (
+          <div className="flex items-end gap-2">
+            <input ref={inputRef} type="file" accept="image/*,application/pdf" capture="environment" className="hidden"
+              onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
+            <button type="button" onClick={() => inputRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">
+              Abrir cámara / elegir archivo
+            </button>
+            {file && <button type="button" onClick={descartar} className="rounded-lg border border-line px-4 py-2 text-sm">Descartar</button>}
+          </div>
+        ) : (
+          <div className="flex items-end">
+            <button type="button" disabled={!prov} onClick={() => setModalLista(true)}
+              className="rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent disabled:opacity-40">
+              Cargar lista del proveedor
+            </button>
+          </div>
+        )}
       </div>
 
       {preview && (
@@ -77,13 +105,23 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
       )}
       {file && !preview && <p className="text-sm text-muted">Archivo: {file.name} ({(file.size / 1024 / 1024).toFixed(1)} MB)</p>}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button onClick={crearBorrador} disabled={busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
-          {busy ? "Subiendo…" : "Crear borrador y completar"}
-        </button>
-        <span className="text-xs text-muted">Después completás tipo, número, fecha, totales e ítems, y aprobás.</span>
-      </div>
+      {tipo === "comprobante" ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <button onClick={crearBorrador} disabled={busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+            {busy ? "Subiendo…" : "Crear borrador y completar"}
+          </button>
+          <span className="text-xs text-muted">Después completás tipo, número, fecha, totales e ítems, y aprobás. Los renglones se ven en Ingresos.</span>
+        </div>
+      ) : (
+        <p className="text-sm text-muted">La lista se carga con el buscador de coincidencias y sus renglones aparecen en <Link className="underline" href="/panel/vistas/lista">Listas</Link>. Si el proveedor es nuevo, crealo desde <Link className="underline" href="/panel/vistas/proveedor">Proveedores</Link>.</p>
+      )}
       {msg && <p className="text-sm font-semibold text-accent">{msg}</p>}
+      {modalLista && prov && (() => {
+        const p = proveedores.find((x) => String(x.id_proveedor) === prov);
+        if (!p) return null;
+        return <CargarLista proveedor={p} onCerrar={() => setModalLista(false)}
+          onListo={() => { setModalLista(false); setMsg("Lista cargada. Los renglones ya están en Listas."); }} />;
+      })()}
     </div>
   );
 }
