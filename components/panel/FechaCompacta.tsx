@@ -25,9 +25,10 @@ export default function FechaCompacta({ valor, onGuardar, disabled = false }: {
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
       <button type="button" onClick={abrir} disabled={disabled}
-        title={disabled ? String(valor ?? "Sin vencimiento") : "Cargar o cambiar el vencimiento"}
+        title={disabled ? String(valor ?? "Sin vencimiento") : (valor ? "Ver/cambiar el vencimiento" : "Cargar vencimiento")}
+        aria-label={valor ? "Ver calendario del vencimiento" : "Cargar vencimiento"}
         className={`rounded border border-line px-1.5 py-0.5 text-xs tabular-nums hover:bg-hover disabled:opacity-60 ${valor ? "" : "text-muted"}`}>
-        <span aria-hidden>📅</span> {corta}
+        {valor ? corta : <span aria-hidden>📅</span>}
       </button>
       <input ref={ref} type="date" className="sr-only" tabIndex={-1}
         value={valor ? String(valor).slice(0, 10) : ""}
