@@ -34,7 +34,9 @@ montos con `Intl`). Deploy: merge a `main` → Vercel.
 - Costo del producto: `precios.costo_unitario`. `v_costos_comprobante` usa `importe_total / cantidad / factor_unidad`.
   **No restar el descuento otra vez**: en varios proveedores el precio ya viene con descuento y el papel cobra bruto.
   `aplicar_costos_comprobantes` **solo aplica costos que suben** (o si el actual es 0): las bajas requieren decisión.
-- `resolver_comprobante` tiene un solo firma con `p_costo` (efecto Costo). Al aprobar con el efecto activo
+- `resolver_comprobante` tiene **una sola firma** con `p_costo` (6 parámetros). Si aparece la vieja de 5,
+  PostgREST da *"Could not choose the best candidate function"* → correr
+  `supabase/migrations/20261119_drop_resolver_overload.sql`. Al aprobar con el efecto activo
   aplica cuenta corriente, stock (si `p_stock`) y **costos del comprobante** (si `p_costo`), y estampa `confirmacion_costos`.
 - Efectos por proveedor × tipo: `regla_impacto_proveedor` (acciones `suma|resta|sin_accion` para
   `accion_cta_cte`, `accion_stock`, `accion_costo`). Se fijan con `fijar_accion_proveedor_tipo`
@@ -42,6 +44,9 @@ montos con `Intl`). Deploy: merge a `main` → Vercel.
 - `cuentas_proveedor.saldo_deuda` es la deuda (positivo). `movimientos_cuenta_proveedor.saldo_resultante` mezcla
   signos históricos: **no lo uses para calcular saldos**. `cuentas_proveedor.fecha_actualizacion` es la "Fecha del saldo".
 - Stock: las compras quedan en `ingresos_sin_confirmar` hasta confirmar; las ventas sí restan.
+  **Toda modificación de stock desde la web es una confirmación**: usar el RPC
+  `confirmar_stock_real(p_id_producto, p_cantidad, p_nota)` (marca `stock_confirmado_at` y deja auditoría),
+  nunca un update directo a `productos.stock_actual`.Los productos sin modificar se van confirmando a medida que se cargan.
   `configuracion.allow_overselling` (default true) permite vender en negativo.
 - Los productos **fraccionados hijos** no tienen stock propio: se muestra el del padre. "Solo fraccionados"
   es un **filtro**, no una sección, y muestra padres e hijos.
