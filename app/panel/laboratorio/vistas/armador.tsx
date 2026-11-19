@@ -125,6 +125,18 @@ export default function ArmadorVistas() {
           <p className="mt-1 break-words font-mono text-xs">
             {activas.length ? activas.map((k) => porKey.get(k)?.label ?? k).join(" · ") : "— ninguna columna activa —"}
           </p>
+          {activas.length > 0 && (
+            <div className="mt-3 overflow-x-auto rounded border border-line bg-panel">
+              <table className="w-full text-[11px]">
+                <thead className="bg-hover/60">
+                  <tr>{activas.map((k) => <th key={k} className="whitespace-nowrap p-1.5 text-left font-semibold text-muted">{porKey.get(k)?.label ?? k}</th>)}</tr>
+                </thead>
+                <tbody>
+                  <tr className="border-t border-line">{activas.map((k) => <td key={k} className="whitespace-nowrap p-1.5 font-mono text-muted">valor</td>)}</tr>
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     </div>
