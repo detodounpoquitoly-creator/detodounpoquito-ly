@@ -49,6 +49,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error.message || "No pudimos crear el pedido" }, { status: 500 });
   }
 
-  console.log("Venta creada exitosamente:", ventaId);
   return NextResponse.json({ id_venta: ventaId });
 }
