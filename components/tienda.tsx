@@ -130,16 +130,20 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
     }
   }
   // "Todas" no muestra fraccionados (viven bajo su padre); "Fraccionados" muestra solo los padres.
-  const enSeccion = (p: Prod) => seccion === ""
-    ? !p.es_fraccion
-    : seccion === SECCION_FRACCIONADOS ? hijosDe.has(p.id_producto) : seccionesDe(p).includes(seccion);
+  const enSeccion = (p: Prod) => {
+    // Ly: con "Solo fraccionados" se ven TAMBIÉN los hijos (aunque sean es_fraccion).
+    if (soloFraccionados && seccion === "") return true;
+    return seccion === ""
+      ? !p.es_fraccion
+      : seccion === SECCION_FRACCIONADOS ? hijosDe.has(p.id_producto) : seccionesDe(p).includes(seccion);
+  };
   const productosOrdenados = useMemo(() => {
     if (!orden) return productos;
     const pos = new Map(orden.map((id, i) => [id, i]));
     return [...productos].sort((a, b) => (pos.get(a.id_producto) ?? 0) - (pos.get(b.id_producto) ?? 0));
   }, [productos, orden]);
   // Vista principal ("Todos", sin búsqueda): se omiten los productos sin imagen. En búsquedas y otras secciones se ven todos.
-  const vistaPrincipal = seccion === "" && termino === "";
+  const vistaPrincipal = seccion === "" && termino === "" && !soloFraccionados;
   const visibles = productosOrdenados.filter((p) =>
           (!vistaPrincipal || tieneImagen(p)) &&
           (cat === "Todas" || p.categoria === cat) &&

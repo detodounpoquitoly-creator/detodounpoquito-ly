@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import FechaCompacta from "@/components/panel/FechaCompacta";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS, type ColumnaConfig } from "@/lib/vistas-columnas";
+import { seccionesDe, nombreSeccion } from "@/lib/secciones-tienda";
 import { useColumnas } from "@/lib/use-columnas";
 
 type Prod = Record<string, unknown>;
@@ -41,11 +43,14 @@ export default function ProductoVista({ rol }: { rol: string }) {
       const comprar = new Map((sug.data ?? []).map((x) => [n(x.id_producto), n(x.sugerido)]));
       const prov = new Map<number, number>();
       for (const a of (al.data ?? [])) if (a.id_producto && a.id_proveedor && !prov.has(n(a.id_producto))) prov.set(n(a.id_producto), n(a.id_proveedor));
+      const porId = new Map((p.data ?? []).map((x) => [n(x.id_producto), x]));
       setFilas((p.data ?? []).map((x) => {
         const id = n(x.id_producto);
         const pre = precios.get(id) ?? {};
         const costo = n(pre.costo_unitario);
         const dto = n(x.descuento_pct);
+        const padre = x.id_producto_padre != null ? porId.get(n(x.id_producto_padre)) : null;
+        const seccion = String(x.seccion ?? "").trim() || (nombreSeccion(seccionesDe(x as { nombre: string; marca?: string | null; categoria?: string | null })[0] ?? "") ?? "");
         return {
           ...x,
           _precio_publico: n(pre.precio_publico),
@@ -60,6 +65,11 @@ export default function ProductoVista({ rol }: { rol: string }) {
           _imp_iva: !!x.tiene_iva ? (costo - (dto > 0 ? costo * dto / 100 : 0)) * 0.21 : 0,
           _imp_piibb: n(x.percepcion_pct) > 0 ? costo * n(x.percepcion_pct) / 100 : 0,
           _imp_piva: n(x.retencion_pct) > 0 ? costo * n(x.retencion_pct) / 100 : 0,
+          // Ly: imagen efectiva (propia, opción o del padre), sección derivada del nombre y stock del padre en hijos.
+          _imagen: x.imagen_url || (x as Record<string, unknown>).imagen_url_opcion || (padre ? (padre as Record<string, unknown>).imagen_url ?? (padre as Record<string, unknown>).imagen_url_opcion ?? null : null) || null,
+          _seccion: seccion,
+          _stock: padre != null ? n(padre.stock_actual) : n(x.stock_actual),
+          _es_hijo: padre != null,
         };
       }));
       setCargando(false);
@@ -87,6 +97,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
     cantidad: { tabla: "productos", campo: "cantidad_fraccion", tipo: "number" },
     unid_factor: { tabla: "productos", campo: "cantidad_fraccion", tipo: "number" },
     web: { tabla: "productos", campo: "visible_web", tipo: "bool" },
+    imagen: { tabla: "productos", campo: "imagen_url" },
     id_seccion: { tabla: "productos", campo: "seccion" },
     precio_publico: { tabla: "precios", campo: "precio_publico", tipo: "number" },
     precio_reventa: { tabla: "precios", campo: "precio_reventa", tipo: "number" },
@@ -107,13 +118,35 @@ export default function ProductoVista({ rol }: { rol: string }) {
     if (!ed) return <span className="text-xs text-muted" title="No se puede editar (calculada o de auditoría)">—</span>;
     const valor = x[cfg.key === "costo" ? "_costo" : cfg.key === "precio_publico" ? "_precio_publico" : cfg.key === "precio_reventa" ? "_precio_reventa" : ({
       sku: "codigo_interno", producto: "nombre", descripcion: "descripcion", ean: "codigo_ean", descuento: "descuento_pct",
-      iva: "tiene_iva", piibb: "percepcion_pct", piva: "retencion_pct", stmin: "stock_minimo", stock: "stock_actual",
+      iva: "tiene_iva", piibb: "percepcion_pct", piva: "retencion_pct", stmin: "stock_minimo", stock: "_stock",
       vencimiento: "vencimiento", cantidad: "cantidad_fraccion", unid_factor: "cantidad_fraccion", web: "visible_web",
-      id_seccion: "seccion", estado: "estado", insumo: "es_insumo",
+      id_seccion: "_seccion", estado: "estado", insumo: "es_insumo", imagen: "imagen_url",
     } as Record<string, string>)[cfg.key] ?? cfg.key];
     const inputCls = "w-full min-w-24 rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs";
+    if (cfg.key === "imagen") return (
+      <span className="flex items-center gap-1">
+        {x._imagen ? <img src={String(x._imagen)} alt="" className="size-8 rounded object-contain" /> : "—"}
+        <input key={`img-${n(x.id_producto)}`} defaultValue={x.imagen_url ? String(x.imagen_url) : ""} placeholder="URL"
+          onBlur={(e) => guardarCelda(x, cfg, e.target.value)} className="w-24 rounded border border-line bg-panel px-1 py-0.5 text-[10px]" />
+      </span>
+    );
+    if (cfg.key === "id_seccion") {
+      const actual = String(x._seccion ?? "");
+      const seccionesOpc = CATALOGOS.producto.filter((s) => ["alimentos","cachorros","perros","gatos","gatitos","otros","accesorios","hogar","jardin","pileta","saphirus","walker"].includes(s.key)).map((s) => s.label);
+      const opcs = actual && !seccionesOpc.includes(actual) ? [actual, ...seccionesOpc] : seccionesOpc;
+      return (
+        <select key={`sec-${n(x.id_producto)}`} value={actual} onChange={(e) => guardarCelda(x, cfg, e.target.value)} className={inputCls}>
+          <option value="">—</option>
+          {opcs.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+      );
+    }
+    if (cfg.key === "stock" && x._es_hijo) return <span title="Stock del producto padre">{n(valor)}</span>;
     if (ed.tipo === "bool") return (
       <input type="checkbox" checked={!!valor} onChange={(e) => guardarCelda(x, cfg, e.target.checked)} />
+    );
+    if (cfg.key === "vencimiento") return (
+      <FechaCompacta valor={valor ? String(valor).slice(0, 10) : null} onGuardar={(iso) => guardarCelda(x, cfg, iso)} />
     );
     if (ed.campo === "estado") return (
       <select defaultValue={String(valor ?? "")} onChange={(e) => guardarCelda(x, cfg, e.target.value)} className={inputCls}>
@@ -154,9 +187,9 @@ export default function ProductoVista({ rol }: { rol: string }) {
       case "total": return money(n(v("_costo")) + n(v("_imp_iva")) + n(v("_imp_piibb")) + n(v("_imp_piva")));
       case "stmin": return n(v("stock_minimo"));
       case "ingresos": return money(n(v("ingresos_base")));
-      case "stock": return n(v("stock_actual"));
+      case "stock": return <span title={v("_es_hijo") ? "Stock del producto padre" : undefined}>{n(v("_stock"))}</span>;
       case "stock_confirmado": return fh(v("stock_confirmado_at"));
-      case "vencimiento": return v("vencimiento") ? f(v("vencimiento")) : "—";
+      case "vencimiento": return <FechaCompacta valor={v("vencimiento") ? String(v("vencimiento")).slice(0, 10) : null} />;
       case "compra": return n(v("_comprar")) || "—";
       case "id_proveedor": return n(v("_id_proveedor")) || "—";
       case "id_marca": return v("marca") || "—";
@@ -169,8 +202,8 @@ export default function ProductoVista({ rol }: { rol: string }) {
       case "id_fracciones": return v("es_fraccion") ? "sí" : "—";
       case "unid_factor": return n(v("cantidad_fraccion")) || "—";
       case "web": return v("visible_web") ? "sí" : "no";
-      case "imagen": return v("imagen_url") ? <img src={String(v("imagen_url"))} alt="" className="size-8 rounded object-contain" /> : "—";
-      case "id_seccion": return v("seccion") || "—";
+      case "imagen": return v("_imagen") ? <img src={String(v("_imagen"))} alt="" className="size-10 rounded object-contain" /> : "—";
+      case "id_seccion": return v("_seccion") || "—";
       case "descripcion": return <span className="max-w-48 truncate block" title={String(v("descripcion") ?? "")}>{String(v("descripcion") ?? "") || "—"}</span>;
       case "precio_publico": return money(n(v("_precio_publico")));
       case "precio_reventa": return money(n(v("_precio_reventa")));
