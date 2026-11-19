@@ -115,6 +115,15 @@ export default function ProductoVista({ rol }: { rol: string }) {
     const ed = EDITABLE[cfg.key];
     if (!ed) return;
     const v = ed.tipo === "number" ? Number(valor) : valor;
+    // Ly: toda modificación de stock desde la web es una CONFIRMACIÓN (marca stock_confirmado_at
+    // y registra el movimiento), no un update directo. Así se van confirmando los productos a medida que se cargan.
+    if (cfg.key === "stock") {
+      const { error } = await supabaseBrowser().rpc("confirmar_stock_real", {
+        p_id_producto: n(x.id_producto), p_cantidad: Number(v), p_nota: "Conteo desde vista Producto",
+      });
+      setMsg(error ? error.message : `${String(x.nombre)} · stock confirmado`);
+      return;
+    }
     const { error } = await supabaseBrowser().from(ed.tabla).update({ [ed.campo]: v }).eq("id_producto", n(x.id_producto));
     setMsg(error ? error.message : `${String(x.nombre)} · guardado`);
   }
