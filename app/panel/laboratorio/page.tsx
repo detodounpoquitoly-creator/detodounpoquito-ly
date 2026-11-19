@@ -66,6 +66,9 @@ export default async function Page() {
         <Link href="/panel/vistas/producto" className="mt-2 inline-block text-sm underline">
           Producto · vista nueva →
         </Link>
+        <Link href="/panel/vistas/proveedor" className="ml-4 mt-2 inline-block text-sm underline">
+          Proveedor · vista nueva →
+        </Link>
       </div>
 
       <section>

@@ -2,7 +2,7 @@
 // Las claves son estables: se guardan en `configuracion` (vistas_columnas_<tabla>).
 export type ColumnaDef = { key: string; label: string; grupo?: "calculada" | "actual" | "accion" };
 
-export const TABLAS = ["producto", "ingresos", "lista"] as const;
+export const TABLAS = ["producto", "ingresos", "lista", "proveedor"] as const;
 export type Tabla = (typeof TABLAS)[number];
 
 export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
@@ -109,6 +109,22 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
     { key: "id_proveedor", label: "IdProveedor", grupo: "actual" },
     { key: "insumo", label: "Insumo", grupo: "actual" },
     { key: "estado", label: "Estado" },
+  ],
+  proveedor: [
+    { key: "id_proveedor", label: "IdProveedor" },
+    { key: "proveedor", label: "Proveedor" },
+    { key: "cuit", label: "Cuit" },
+    { key: "telefono", label: "Telefono" },
+    { key: "celular", label: "Celular" },
+    { key: "mail", label: "Mail" },
+    { key: "contacto", label: "Contacto" },
+    { key: "nota", label: "Nota" },
+    { key: "alta", label: "Alta" },
+    { key: "estado", label: "Estado" },
+    { key: "saldo", label: "Saldo" },
+    { key: "fecha", label: "Fecha (del saldo)" },
+    { key: "modificacion", label: "Modificacion" },
+    { key: "usuario", label: "Usuario" },
   ],
 };
 
