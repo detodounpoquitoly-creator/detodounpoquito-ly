@@ -6,6 +6,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS } from "@/lib/vistas-columnas";
 import { useColumnas } from "@/lib/use-columnas";
+import { calcular, IVA_DEFAULT } from "@/lib/calculos-costos";
 
 type Fila = Record<string, unknown>;
 const n = (v: unknown) => Number(v ?? 0);
@@ -48,7 +49,11 @@ export default function ListaVista({ rol }: { rol: string }) {
         const actual = prec.get(idp) ?? 0;
         const precio = n(x.precio_unitario);
         const dto = n(p.descuento_pct);
-        return {
+        const ivaP = p.iva_pct == null || p.iva_pct === "" ? (p.tiene_iva ? IVA_DEFAULT : 0) : n(p.iva_pct);
+const calcLista = calcular({ X: precio, descPct: n(x.descuento_pct), ivaPct: ivaP, piibbPct: n(p.percepcion_pct), pivaPct: n(p.retencion_pct) });
+const Xactual = n(p.costo_base ?? actual);
+const calcActual = calcular({ X: Xactual, descPct: dto, ivaPct: ivaP, piibbPct: n(p.percepcion_pct), pivaPct: n(p.retencion_pct) });
+return {
           ...x,
           _producto: p.nombre ?? `Producto ${idp}`,
           _unit_costo: precio,
@@ -56,7 +61,7 @@ export default function ListaVista({ rol }: { rol: string }) {
           _iva: p.tiene_iva ? 21 : 0,
           _piibb: n(p.percepcion_pct),
           _piva: n(p.retencion_pct),
-          _unit_total: precio * (1 + n(p.percepcion_pct) / 100 + n(p.retencion_pct) / 100),
+          _unit_total: calcLista.total,
           _proveedor: provN.get(n(x.id_proveedor)) ?? "—",
           _lista: x.numero_documento,
           _fecha: x.fecha_documento,
@@ -67,9 +72,9 @@ export default function ListaVista({ rol }: { rol: string }) {
           _iva_act: p.tiene_iva ? 21 : 0,
           _piibb_act: n(p.percepcion_pct),
           _piva_act: n(p.retencion_pct),
-          _unit_total_act: actual * (1 + n(p.percepcion_pct) / 100 + n(p.retencion_pct) / 100),
+          _unit_total_act: calcActual.total,
           _insumo: !!p.es_insumo,
-          _estado: !prod.size || !p.nombre ? "sin producto" : Math.abs(precio - actual) <= 0.01 ? "coincide" : "difiere",
+          _estado: !prod.size || !p.nombre ? "sin producto" : Math.abs(calcLista.total - calcActual.total) <= 0.01 ? "coincide" : "difiere",
         };
       });
       setFilas(lista);

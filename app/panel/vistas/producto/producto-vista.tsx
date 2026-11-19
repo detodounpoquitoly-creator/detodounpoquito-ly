@@ -9,6 +9,7 @@ import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS, type ColumnaConfig } from "@/lib/vistas-columnas";
 import { seccionesDe, nombreSeccion } from "@/lib/secciones-tienda";
 import { useColumnas } from "@/lib/use-columnas";
+import { calcular, IVA_DEFAULT, precioConMargen } from "@/lib/calculos-costos";
 import { opcionesPresentacion, presentacionFraccion } from "@/lib/reglas-precios";
 
 type Prod = Record<string, unknown>;
@@ -57,6 +58,9 @@ export default function ProductoVista({ rol }: { rol: string }) {
         const dto = n(x.descuento_pct);
         const padre = x.id_producto_padre != null ? porId.get(n(x.id_producto_padre)) : null;
         const seccion = String(x.seccion ?? "").trim() || (nombreSeccion(seccionesDe(x as { nombre: string; marca?: string | null; categoria?: string | null })[0] ?? "") ?? "");
+        const base = n(x.costo_base ?? pre.costo_unitario); // X = sin dto/IVA/percepciones
+        const iva = x.iva_pct == null || x.iva_pct === "" ? (x.tiene_iva ? IVA_DEFAULT : 0) : n(x.iva_pct);
+        const calc = calcular({ X: base, descPct: dto, ivaPct: iva, piibbPct: n(x.percepcion_pct), pivaPct: n(x.retencion_pct) });
         return {
           ...x,
           _precio_publico: n(pre.precio_publico),
@@ -66,11 +70,15 @@ export default function ProductoVista({ rol }: { rol: string }) {
           _precio_oferta: ofertas.get(id) ?? 0,
           _comprar: comprar.get(id) ?? 0,
           _id_proveedor: prov.get(id) ?? 0,
-          _costo: costo,
-          _imp_desc: dto > 0 ? costo * dto / 100 : 0,
-          _imp_iva: !!x.tiene_iva ? (costo - (dto > 0 ? costo * dto / 100 : 0)) * 0.21 : 0,
-          _imp_piibb: n(x.percepcion_pct) > 0 ? costo * n(x.percepcion_pct) / 100 : 0,
-          _imp_piva: n(x.retencion_pct) > 0 ? costo * n(x.retencion_pct) / 100 : 0,
+          _costo: base,
+          _iva_pct: iva,
+          _imp_desc: calc.impDesc,
+          _imp_iva: calc.impIva,
+          _imp_piibb: calc.impIIBB,
+          _imp_piva: calc.impPiva,
+          _total: calc.total,
+          _publico_calc: precioConMargen(calc.total, n(pre.margen_publico)),
+          _reventa_calc: precioConMargen(calc.total, n(pre.margen_reventa)),
           // Ly: imagen efectiva (propia, opción o del padre), sección derivada del nombre y stock del padre en hijos.
           _imagen: x.imagen_url || (x as Record<string, unknown>).imagen_url_opcion || (padre ? (padre as Record<string, unknown>).imagen_url ?? (padre as Record<string, unknown>).imagen_url_opcion ?? null : null) || null,
           _seccion: seccion,
@@ -111,9 +119,31 @@ export default function ProductoVista({ rol }: { rol: string }) {
     insumo: { tabla: "productos", campo: "es_insumo", tipo: "bool" },
   };
 
+  // Ly: al editar X o cualquier porcentaje se recalcula TODO con la fórmula única y se escribe el Total en costo_unitario.
+  const COMPONENTES = ["costo", "descuento", "iva", "piibb", "piva", "precio_publico", "precio_reventa"] as const;
   async function guardarCelda(x: Prod, cfg: ColumnaConfig, valor: string | boolean) {
     const ed = EDITABLE[cfg.key];
     if (!ed) return;
+    if ((COMPONENTES as readonly string[]).includes(cfg.key)) {
+      const v = (k: string) => n(x[k] as number);
+      const payload = {
+        id_producto: n(x.id_producto),
+        X: cfg.key === "costo" ? Number(valor) : v("_costo"),
+        descPct: cfg.key === "descuento" ? Number(valor) : v("descuento_pct"),
+        ivaPct: cfg.key === "iva" ? Number(valor) : v("_iva_pct"),
+        piibbPct: cfg.key === "piibb" ? Number(valor) : v("percepcion_pct"),
+        pivaPct: cfg.key === "piva" ? Number(valor) : v("retencion_pct"),
+      };
+      const r = await fetch("/api/admin/productos/recalcular", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      const j = await r.json().catch(() => ({}));
+      setMsg(r.ok
+        ? `${String(x.nombre)} · Total ${money(j.total)} → costo actualizado · P. público ${money(j.publico ?? 0)}`
+        : (j.error ?? "No se pudo recalcular"));
+      if (r.ok) router.refresh();
+      return;
+    }
     const v = ed.tipo === "number" ? Number(valor) : valor;
     // Ly: toda modificación de stock desde la web es una CONFIRMACIÓN (marca stock_confirmado_at
     // y registra el movimiento), no un update directo. Así se van confirmando los productos a medida que se cargan.
@@ -249,13 +279,13 @@ export default function ProductoVista({ rol }: { rol: string }) {
       case "costo": return money(n(v("_costo")));
       case "descuento": return `${n(v("descuento_pct"))}%`;
       case "imp_desc": return money(n(v("_imp_desc")));
-      case "iva": return v("tiene_iva") ? "21%" : "—";
+      case "iva": return `${n(v("_iva_pct"))}%`;
       case "imp_iva": return money(n(v("_imp_iva")));
       case "piibb": return `${n(v("percepcion_pct"))}%`;
       case "imp_piibb": return money(n(v("_imp_piibb")));
       case "piva": return `${n(v("retencion_pct"))}%`;
       case "imp_piva": return money(n(v("_imp_piva")));
-      case "total": return money(n(v("_costo")) + n(v("_imp_iva")) + n(v("_imp_piibb")) + n(v("_imp_piva")));
+      case "total": return money(n(v("_total")));
       case "stmin": return n(v("stock_minimo"));
       case "ingresos": return money(n(v("ingresos_base")));
       case "stock": return <span title={v("_es_hijo") ? "Stock del producto padre" : undefined}>{n(v("_stock"))}</span>;
@@ -290,8 +320,8 @@ export default function ProductoVista({ rol }: { rol: string }) {
       case "imagen": return <img src={v("_imagen") ? String(v("_imagen")) : "/logo.png"} alt="" className="size-10 rounded object-contain" />;
       case "id_seccion": return v("_seccion") || "—";
       case "descripcion": return <span className="max-w-48 truncate block" title={String(v("descripcion") ?? "")}>{String(v("descripcion") ?? "") || "—"}</span>;
-      case "precio_publico": return money(n(v("_precio_publico")));
-      case "precio_reventa": return money(n(v("_precio_reventa")));
+      case "precio_publico": return <span title={`Calculado: ${money(n(v("_publico_calc")))}`}>{money(n(v("_precio_publico")))}</span>;
+      case "precio_reventa": return <span title={`Calculado: ${money(n(v("_reventa_calc")))}`}>{money(n(v("_precio_reventa")))}</span>;
       case "precio_oferta": return n(v("_precio_oferta")) ? money(n(v("_precio_oferta"))) : "—";
       case "ean": return v("codigo_ean") || "—";
       case "ultima_modificacion": return fh(v("fecha_actualizacion"));
