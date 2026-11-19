@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import FechaCompacta from "@/components/panel/FechaCompacta";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS } from "@/lib/vistas-columnas";
@@ -22,6 +23,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
   const [q, setQ] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("");
   const [filtroTipo, setFiltroTipo] = useState("");
+  const [msg, setMsg] = useState("");
 
   useEffect(() => {
     let vivo = true;
@@ -85,6 +87,11 @@ export default function IngresosVista({ rol }: { rol: string }) {
     return () => { vivo = false; };
   }, []);
 
+  async function guardarVencimiento(x: Fila, iso: string) {
+    const { error } = await supabaseBrowser().from("productos").update({ vencimiento: iso }).eq("id_producto", n(x.id_producto));
+    setMsg(error ? error.message : "Vencimiento guardado");
+  }
+
   function celda(key: string, x: Fila): React.ReactNode {
     const v = (k: string) => x[k];
     switch (key) {
@@ -98,7 +105,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
       case "piibb": return money(n(v("_piibb")));
       case "piva": return money(n(v("_piva")));
       case "unit_total": return money(n(v("_unit_total")));
-      case "vencimiento": return f(v("_vencimiento"));
+      case "vencimiento": return <FechaCompacta valor={v("_vencimiento") ? String(v("_vencimiento")).slice(0, 10) : null} />;
       case "proveedor": return String(v("_proveedor") ?? "—");
       case "comprobante": return String(v("_comprobante") ?? "—");
       case "fecha": return f(v("_fecha"));
@@ -151,6 +158,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
           {["FACTURA_A", "FACTURA_B", "FACTURA_C", "NOTA_CREDITO_A", "NOTA_CREDITO_B", "TRANSFERENCIAS", "REMITO"].map((e) => <option key={e} value={e}>{e}</option>)}
         </select>
       </div>
+      {msg && <p className="rounded border border-line bg-panel p-2 text-sm">{msg}</p>}
       {cargandoCols || cargando ? <p className="text-sm text-muted">Cargando…</p>
       : cols.length === 0 ? (
         <div className="rounded-xl border border-line bg-panel p-6 text-sm text-muted">
@@ -166,9 +174,10 @@ export default function IngresosVista({ rol }: { rol: string }) {
               {visibles.slice(0, 400).map((x, i) => (
                 <tr key={i} className="border-t border-line hover:bg-hover/30">
                   {cols.map((c) => <td key={c.key} className="whitespace-nowrap p-2 font-mono">
-                    {c.editable && !["imp", "total", "act_", "fecha", "usuario", "ultima"].some((p) => c.key.includes(p)) ? (
-                      <span className="text-muted" title="La edición se hace en la pantalla del comprobante">{celda(c.key, x)}</span>
-                    ) : celda(c.key, x)}
+                    {c.key === "vencimiento"
+                      ? <FechaCompacta valor={x._vencimiento ? String(x._vencimiento).slice(0, 10) : null}
+                          onGuardar={c.editable ? (iso) => guardarVencimiento(x, iso) : undefined} />
+                      : celda(c.key, x)}
                   </td>)}
                 </tr>
               ))}
