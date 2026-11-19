@@ -112,4 +112,23 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
   ],
 };
 
+export type Visibilidad = "publica" | "privada" | "ambas";
+export type ColumnaConfig = { key: string; editable: boolean; visibilidad: Visibilidad };
+
+export function normalizarConfig(raw: unknown, tabla: Tabla): ColumnaConfig[] {
+  const validas = new Set(CATALOGOS[tabla].map((c) => c.key));
+  const arr = Array.isArray(raw) ? raw : [];
+  return arr
+    .map((x) => typeof x === "string"
+      ? { key: x, editable: false, visibilidad: "ambas" as Visibilidad }
+      : x as Partial<ColumnaConfig>)
+    .filter((x) => !!x && typeof x.key === "string" && validas.has(x.key))
+    .map((x) => ({
+      key: x.key!,
+      editable: x.editable === true,
+      visibilidad: (["publica", "privada", "ambas"] as string[]).includes(String(x.visibilidad))
+        ? x.visibilidad as Visibilidad : "ambas",
+    }));
+}
+
 export const claveConfig = (tabla: Tabla) => `vistas_columnas_${tabla}`;

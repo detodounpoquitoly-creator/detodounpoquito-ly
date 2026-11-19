@@ -2,17 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CATALOGOS, TABLAS, type Tabla } from "@/lib/vistas-columnas";
+import { CATALOGOS, TABLAS, type ColumnaConfig, type Tabla, type Visibilidad } from "@/lib/vistas-columnas";
 
-const NOMBRES: Record<Tabla, string> = {
-  producto: "Producto",
-  ingresos: "Ingresos",
-  lista: "Lista",
-};
+const NOMBRES: Record<Tabla, string> = { producto: "Producto", ingresos: "Ingresos", lista: "Lista" };
 
 export default function ArmadorVistas() {
   const [tabla, setTabla] = useState<Tabla>("producto");
-  const [activas, setActivas] = useState<string[]>([]);
+  const [activas, setActivas] = useState<ColumnaConfig[]>([]);
   const [cargando, setCargando] = useState(true);
   const [msg, setMsg] = useState("");
 
@@ -31,12 +27,18 @@ export default function ArmadorVistas() {
 
   function toggle(key: string) {
     setMsg("");
-    setActivas((xs) => xs.includes(key) ? xs.filter((k) => k !== key) : [...xs, key]);
+    setActivas((xs) => xs.some((c) => c.key === key)
+      ? xs.filter((c) => c.key !== key)
+      : [...xs, { key, editable: false, visibilidad: "ambas" }]);
+  }
+  function cambiar(key: string, campo: "editable" | "visibilidad", valor: boolean | Visibilidad) {
+    setMsg("");
+    setActivas((xs) => xs.map((c) => c.key === key ? { ...c, [campo]: valor } : c));
   }
   function mover(key: string, delta: number) {
     setMsg("");
     setActivas((xs) => {
-      const i = xs.indexOf(key);
+      const i = xs.findIndex((c) => c.key === key);
       const j = i + delta;
       if (i < 0 || j < 0 || j >= xs.length) return xs;
       const n = [...xs];
@@ -52,7 +54,9 @@ export default function ArmadorVistas() {
       body: JSON.stringify({ tabla, columnas: activas }),
     });
     const j = await r.json().catch(() => ({}));
-    setMsg(r.ok ? `Guardado: ${activas.length} columnas activas en ${NOMBRES[tabla]}.` : (j.error ?? "No se pudo guardar"));
+    setMsg(r.ok
+      ? `Guardado: ${activas.length} columnas (${activas.filter((c) => c.editable).length} editables) en ${NOMBRES[tabla]}.`
+      : (j.error ?? "No se pudo guardar"));
   }
 
   async function apagarTodo() {
@@ -70,18 +74,20 @@ export default function ArmadorVistas() {
         <div>
           <h1 className="text-xl font-bold">Armador de vistas</h1>
           <p className="mt-1 text-sm text-muted">
-            Elegí qué columnas se ven en cada tabla y en qué orden. Todo arranca apagado: habilitá solo lo que uses.
+            Elegí qué columnas se ven, si se pueden editar y quién las ve. Todo arranca apagado.
           </p>
         </div>
-        <Link href="/panel/laboratorio" className="text-sm underline">← Laboratorio</Link>
-        {tabla === "producto" && <Link href="/panel/vistas/producto" className="text-sm font-semibold underline">Ver vista Producto →</Link>}
+        <span className="flex gap-4">
+          <Link href="/panel/laboratorio" className="text-sm underline">← Laboratorio</Link>
+          {tabla === "producto" && <Link href="/panel/vistas/producto" className="text-sm font-semibold underline">Ver vista Producto →</Link>}
+        </span>
       </div>
 
       <nav className="flex flex-wrap gap-2">
         {TABLAS.map((t) => (
           <button key={t} onClick={() => setTabla(t)}
             className={`rounded-md px-3 py-1.5 text-sm ${tabla === t ? "bg-accent font-semibold text-accent-fg" : "border border-line bg-panel hover:bg-hover"}`}>
-            {NOMBRES[t]} <span className="opacity-60">({defsCount(t)})</span>
+            {NOMBRES[t]} <span className="opacity-60">({CATALOGOS[t].length})</span>
           </button>
         ))}
       </nav>
@@ -100,21 +106,28 @@ export default function ArmadorVistas() {
         {cargando ? <p className="text-sm text-muted">Cargando…</p> : (
           <div className="grid gap-1 md:grid-cols-2 xl:grid-cols-3">
             {defs.map((d) => {
-              const on = activas.includes(d.key);
-              const pos = activas.indexOf(d.key);
+              const cfg = activas.find((c) => c.key === d.key);
+              const on = !!cfg;
+              const pos = activas.findIndex((c) => c.key === d.key);
               return (
-                <div key={d.key} className={`flex items-center gap-2 rounded-lg border p-2 text-sm ${on ? "border-accent bg-hover/40" : "border-line"}`}>
+                <div key={d.key} className={`flex flex-wrap items-center gap-2 rounded-lg border p-2 text-sm ${on ? "border-accent bg-hover/40" : "border-line"}`}>
                   <input type="checkbox" checked={on} onChange={() => toggle(d.key)} aria-label={d.label} />
                   <span className="min-w-0 flex-1 truncate" title={d.key}>{d.label}</span>
-                  {d.grupo === "calculada" && <span className="text-[10px] text-muted">calc</span>}
-                  {d.grupo === "actual" && <span className="text-[10px] text-muted">actual</span>}
-                  {on && (
+                  {on && <>
+                    <label className="flex items-center gap-1 text-xs" title="Editable en la vista">
+                      <input type="checkbox" checked={cfg!.editable} onChange={(e) => cambiar(d.key, "editable", e.target.checked)} /> Editable
+                    </label>
+                    <select value={cfg!.visibilidad} onChange={(e) => cambiar(d.key, "visibilidad", e.target.value as Visibilidad)}
+                      className="rounded border border-line bg-panel px-1 py-0.5 text-xs" aria-label={`Visibilidad de ${d.label}`}>
+                      <option value="ambas">Pública</option>
+                      <option value="privada">Solo admin</option>
+                    </select>
                     <span className="flex items-center gap-0.5">
-                      <button onClick={() => mover(d.key, -1)} disabled={pos === 0} className="px-1.5 hover:text-accent disabled:opacity-30" aria-label="Subir">↑</button>
+                      <button onClick={() => mover(d.key, -1)} disabled={pos === 0} className="px-1 hover:text-accent disabled:opacity-30" aria-label="Subir">↑</button>
                       <span className="w-5 text-center text-xs text-muted">{pos + 1}</span>
-                      <button onClick={() => mover(d.key, 1)} disabled={pos === activas.length - 1} className="px-1.5 hover:text-accent disabled:opacity-30" aria-label="Bajar">↓</button>
+                      <button onClick={() => mover(d.key, 1)} disabled={pos === activas.length - 1} className="px-1 hover:text-accent disabled:opacity-30" aria-label="Bajar">↓</button>
                     </span>
-                  )}
+                  </>}
                 </div>
               );
             })}
@@ -124,17 +137,19 @@ export default function ArmadorVistas() {
         <div className="mt-4 rounded-lg bg-hover/40 p-3">
           <p className="text-xs font-semibold text-muted">Vista previa del orden</p>
           <p className="mt-1 break-words font-mono text-xs">
-            {activas.length ? activas.map((k) => porKey.get(k)?.label ?? k).join(" · ") : "— ninguna columna activa —"}
+            {activas.length
+              ? activas.map((c) => `${porKey.get(c.key)?.label ?? c.key}${c.editable ? " ✎" : ""}${c.visibilidad === "privada" ? " 🔒" : ""}`).join(" · ")
+              : "— ninguna columna activa —"}
           </p>
           {activas.length > 0 && (
             <div className="mt-3 overflow-x-auto rounded border border-line bg-panel">
               <table className="w-full text-[11px]">
-                <thead className="bg-hover/60">
-                  <tr>{activas.map((k) => <th key={k} className="whitespace-nowrap p-1.5 text-left font-semibold text-muted">{porKey.get(k)?.label ?? k}</th>)}</tr>
-                </thead>
-                <tbody>
-                  <tr className="border-t border-line">{activas.map((k) => <td key={k} className="whitespace-nowrap p-1.5 font-mono text-muted">valor</td>)}</tr>
-                </tbody>
+                <thead className="bg-hover/60"><tr>
+                  {activas.map((c) => <th key={c.key} className="whitespace-nowrap p-1.5 text-left font-semibold text-muted">{porKey.get(c.key)?.label ?? c.key}</th>)}
+                </tr></thead>
+                <tbody><tr className="border-t border-line">
+                  {activas.map((c) => <td key={c.key} className="whitespace-nowrap p-1.5 font-mono text-muted">{c.editable ? "[editar]" : "valor"}</td>)}
+                </tr></tbody>
               </table>
             </div>
           )}
@@ -142,8 +157,4 @@ export default function ArmadorVistas() {
       </div>
     </div>
   );
-}
-
-function defsCount(t: Tabla) {
-  return CATALOGOS[t].length;
 }

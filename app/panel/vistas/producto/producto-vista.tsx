@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
-import { CATALOGOS } from "@/lib/vistas-columnas";
+import { CATALOGOS, type ColumnaConfig } from "@/lib/vistas-columnas";
 import { useColumnas } from "@/lib/use-columnas";
 
 type Prod = Record<string, unknown>;
@@ -14,9 +14,11 @@ const f = (v: unknown) => new Date(String(v)).toLocaleDateString("es-AR");
 const fh = (v: unknown) => v ? new Date(String(v)).toLocaleString("es-AR") : "—";
 const money = (v: number) => v.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
 
-export default function ProductoVista() {
+export default function ProductoVista({ rol }: { rol: string }) {
   const router = useRouter();
   const { columnas, cargando: cargandoCols } = useColumnas("producto");
+  // "Pública" la ven todos; "Solo admin" queda oculta para vendedores.
+  const cols = columnas.filter((c) => c.visibilidad !== "privada" || rol === "administrador");
   const [filas, setFilas] = useState<Prod[]>([]);
   const [cargando, setCargando] = useState(true);
   const [msg, setMsg] = useState("");
@@ -67,6 +69,61 @@ export default function ProductoVista() {
 
   const defs = useMemo(() => new Map(CATALOGOS.producto.map((d) => [d.key, d])), []);
   const visibles = filas.filter((x) => !q || String(x.nombre ?? "").toLowerCase().includes(q.toLowerCase()) || String(x.codigo_interno ?? "").toLowerCase().includes(q.toLowerCase()));
+
+  // Columnas editables: tabla/campo donde se guarda. Calculadas y auditoría nunca se editan.
+  const EDITABLE: Record<string, { tabla: "productos" | "precios"; campo: string; tipo?: "number" | "date" | "bool" }> = {
+    sku: { tabla: "productos", campo: "codigo_interno" },
+    producto: { tabla: "productos", campo: "nombre" },
+    descripcion: { tabla: "productos", campo: "descripcion" },
+    ean: { tabla: "productos", campo: "codigo_ean" },
+    costo: { tabla: "precios", campo: "costo_unitario", tipo: "number" },
+    descuento: { tabla: "productos", campo: "descuento_pct", tipo: "number" },
+    iva: { tabla: "productos", campo: "tiene_iva", tipo: "bool" },
+    piibb: { tabla: "productos", campo: "percepcion_pct", tipo: "number" },
+    piva: { tabla: "productos", campo: "retencion_pct", tipo: "number" },
+    stmin: { tabla: "productos", campo: "stock_minimo", tipo: "number" },
+    stock: { tabla: "productos", campo: "stock_actual", tipo: "number" },
+    vencimiento: { tabla: "productos", campo: "vencimiento", tipo: "date" },
+    cantidad: { tabla: "productos", campo: "cantidad_fraccion", tipo: "number" },
+    unid_factor: { tabla: "productos", campo: "cantidad_fraccion", tipo: "number" },
+    web: { tabla: "productos", campo: "visible_web", tipo: "bool" },
+    id_seccion: { tabla: "productos", campo: "seccion" },
+    precio_publico: { tabla: "precios", campo: "precio_publico", tipo: "number" },
+    precio_reventa: { tabla: "precios", campo: "precio_reventa", tipo: "number" },
+    estado: { tabla: "productos", campo: "estado" },
+    insumo: { tabla: "productos", campo: "es_insumo", tipo: "bool" },
+  };
+
+  async function guardarCelda(x: Prod, cfg: ColumnaConfig, valor: string | boolean) {
+    const ed = EDITABLE[cfg.key];
+    if (!ed) return;
+    const v = ed.tipo === "number" ? Number(valor) : valor;
+    const { error } = await supabaseBrowser().from(ed.tabla).update({ [ed.campo]: v }).eq("id_producto", n(x.id_producto));
+    setMsg(error ? error.message : `${String(x.nombre)} · guardado`);
+  }
+
+  function celdaEditable(x: Prod, cfg: ColumnaConfig): React.ReactNode {
+    const ed = EDITABLE[cfg.key];
+    if (!ed) return <span className="text-xs text-muted" title="No se puede editar (calculada o de auditoría)">—</span>;
+    const valor = x[cfg.key === "costo" ? "_costo" : cfg.key === "precio_publico" ? "_precio_publico" : cfg.key === "precio_reventa" ? "_precio_reventa" : ({
+      sku: "codigo_interno", producto: "nombre", descripcion: "descripcion", ean: "codigo_ean", descuento: "descuento_pct",
+      iva: "tiene_iva", piibb: "percepcion_pct", piva: "retencion_pct", stmin: "stock_minimo", stock: "stock_actual",
+      vencimiento: "vencimiento", cantidad: "cantidad_fraccion", unid_factor: "cantidad_fraccion", web: "visible_web",
+      id_seccion: "seccion", estado: "estado", insumo: "es_insumo",
+    } as Record<string, string>)[cfg.key] ?? cfg.key];
+    const inputCls = "w-full min-w-24 rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs";
+    if (ed.tipo === "bool") return (
+      <input type="checkbox" checked={!!valor} onChange={(e) => guardarCelda(x, cfg, e.target.checked)} />
+    );
+    if (ed.campo === "estado") return (
+      <select defaultValue={String(valor ?? "")} onChange={(e) => guardarCelda(x, cfg, e.target.value)} className={inputCls}>
+        <option value="ACTIVO">Activo</option><option value="INACTIVO">Inactivo</option>
+      </select>
+    );
+    return <input key={`${n(x.id_producto)}-${cfg.key}`} type={ed.tipo === "number" ? "number" : ed.tipo === "date" ? "date" : "text"}
+      defaultValue={valor == null ? "" : String(valor).slice(0, 10)} onBlur={(e) => guardarCelda(x, cfg, e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} className={inputCls} />;
+  }
 
   async function borrar(x: Prod) {
     if (!window.confirm(`¿Borrar ${String(x.nombre)}? Solo se puede si no tiene movimientos.`)) return;
@@ -147,7 +204,7 @@ export default function ProductoVista() {
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto o SKU…"
         className="w-full max-w-sm rounded-md border border-line bg-panel px-3 py-2 text-sm" />
       {cargandoCols || cargando ? <p className="text-sm text-muted">Cargando…</p>
-      : columnas.length === 0 ? (
+      : cols.length === 0 ? (
         <div className="rounded-xl border border-line bg-panel p-6 text-sm text-muted">
           No hay columnas activas. Elegí las columnas en el{" "}
           <Link href="/panel/laboratorio/vistas" className="underline">armador de vistas</Link> y Guardá.
@@ -156,12 +213,14 @@ export default function ProductoVista() {
         <div className="overflow-x-auto rounded-xl border border-line bg-panel">
           <table className="w-full text-xs">
             <thead className="bg-hover/60"><tr>
-              {columnas.map((k) => <th key={k} className="whitespace-nowrap p-2 text-left font-semibold text-muted">{defs.get(k)?.label ?? k}</th>)}
+              {cols.map((c) => <th key={c.key} className="whitespace-nowrap p-2 text-left font-semibold text-muted">{defs.get(c.key)?.label ?? c.key}</th>)}
             </tr></thead>
             <tbody>
               {visibles.slice(0, 300).map((x, i) => (
                 <tr key={i} className="border-t border-line hover:bg-hover/30">
-                  {columnas.map((k) => <td key={k} className="whitespace-nowrap p-2 font-mono">{celda(k, x)}</td>)}
+                  {cols.map((c) => <td key={c.key} className="whitespace-nowrap p-2 font-mono">
+                    {c.editable ? celdaEditable(x, c) : celda(c.key, x)}
+                  </td>)}
                 </tr>
               ))}
             </tbody>

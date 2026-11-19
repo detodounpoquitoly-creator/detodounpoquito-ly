@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Tabla } from "@/lib/vistas-columnas";
+import type { ColumnaConfig, Tabla } from "@/lib/vistas-columnas";
 
-// Columnas habilitadas por Ly en el armador. Si no hay configuración: Todo apagado.
+// Configuración de columnas guardada por Ly en el armador. Si no hay: todo apagado.
 export function useColumnas(tabla: Tabla) {
-  const [columnas, setColumnas] = useState<string[]>([]);
+  const [columnas, setColumnas] = useState<ColumnaConfig[]>([]);
   const [cargando, setCargando] = useState(true);
   useEffect(() => {
     let vivo = true;
