@@ -59,6 +59,9 @@ export default async function Page() {
         <p className="mt-1 max-w-3xl text-sm text-muted">
           Mapa del sistema: todo lo que existe, en un solo lugar. Nada del panel queda fuera de esta vista.
         </p>
+        <Link href="/panel/laboratorio/vistas" className="mt-2 inline-block text-sm font-semibold underline">
+          Armador de vistas (columnas de Producto / Ingresos / Lista) →
+        </Link>
       </div>
 
       <section>
