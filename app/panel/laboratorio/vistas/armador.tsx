@@ -80,6 +80,8 @@ export default function ArmadorVistas() {
         <span className="flex gap-4">
           <Link href="/panel/laboratorio" className="text-sm underline">← Laboratorio</Link>
           {tabla === "producto" && <Link href="/panel/vistas/producto" className="text-sm font-semibold underline">Ver vista Producto →</Link>}
+          {tabla === "ingresos" && <Link href="/panel/vistas/ingresos" className="text-sm font-semibold underline">Ver vista Ingresos →</Link>}
+          {tabla === "lista" && <Link href="/panel/vistas/lista" className="text-sm font-semibold underline">Ver vista Lista →</Link>}
           {tabla === "proveedor" && <Link href="/panel/vistas/proveedor" className="text-sm font-semibold underline">Ver vista Proveedor →</Link>}
         </span>
       </div>

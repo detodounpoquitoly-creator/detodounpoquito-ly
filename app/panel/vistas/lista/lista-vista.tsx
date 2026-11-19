@@ -1,0 +1,166 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import { traerTodo } from "@/lib/supabase/todo";
+import { CATALOGOS } from "@/lib/vistas-columnas";
+import { useColumnas } from "@/lib/use-columnas";
+
+type Fila = Record<string, unknown>;
+const n = (v: unknown) => Number(v ?? 0);
+const money = (v: number) => v.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
+const f = (v: unknown) => v ? new Date(String(v + "T12:00")).toLocaleDateString("es-AR") : "—";
+const fh = (v: unknown) => v ? new Date(String(v)).toLocaleString("es-AR") : "—";
+
+export default function ListaVista({ rol }: { rol: string }) {
+  const { columnas, cargando: cargandoCols } = useColumnas("lista");
+  const cols = columnas.filter((c) => c.visibilidad !== "privada" || rol === "administrador");
+  const defs = useMemo(() => new Map(CATALOGOS.lista.map((d) => [d.key, d])), []);
+  const [filas, setFilas] = useState<Fila[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [q, setQ] = useState("");
+  const [proveedor, setProveedor] = useState("");
+  const [marcados, setMarcados] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    let vivo = true;
+    const sb = supabaseBrowser();
+    (async () => {
+      const [h, pr, pre, prov] = await Promise.all([
+        traerTodo<Fila>((a, b) => sb.from("historial_costos_producto").select("*").eq("tipo_fuente", "lista").order("fecha_documento", { ascending: false }).range(a, b)),
+        traerTodo<Fila>((a, b) => sb.from("productos").select("id_producto,nombre,codigo_ean,descuento_pct,tiene_iva,percepcion_pct,retencion_pct,es_insumo").range(a, b)),
+        traerTodo<Fila>((a, b) => sb.from("precios").select("id_producto,costo_unitario").range(a, b)),
+        traerTodo<Fila>((a, b) => sb.from("proveedores").select("id_proveedor,razon_social").range(a, b)),
+      ]);
+      if (!vivo) return;
+      const prod = new Map((pr.data ?? []).map((p) => [n(p.id_producto), p]));
+      const prec = new Map((pre.data ?? []).map((p) => [n(p.id_producto), n(p.costo_unitario)]));
+      const provN = new Map((prov.data ?? []).map((p) => [n(p.id_proveedor), String(p.razon_social)]));
+      const vistos = new Set<number>();
+      const lista = (h.data ?? []).filter((x) => {
+        const id = n(x.id_producto);
+        if (!id || vistos.has(id)) return false;
+        vistos.add(id); return true;
+      }).map((x) => {
+        const idp = n(x.id_producto);
+        const p = prod.get(idp) ?? {};
+        const actual = prec.get(idp) ?? 0;
+        const precio = n(x.precio_unitario);
+        const dto = n(p.descuento_pct);
+        return {
+          ...x,
+          _producto: p.nombre ?? `Producto ${idp}`,
+          _unit_costo: precio,
+          _descuento: n(x.descuento_pct),
+          _iva: p.tiene_iva ? 21 : 0,
+          _piibb: n(p.percepcion_pct),
+          _piva: n(p.retencion_pct),
+          _unit_total: precio * (1 + n(p.percepcion_pct) / 100 + n(p.retencion_pct) / 100),
+          _proveedor: provN.get(n(x.id_proveedor)) ?? "—",
+          _lista: x.numero_documento,
+          _fecha: x.fecha_documento,
+          _fecha_u: x.fecha_registro,
+          _ean: p.codigo_ean,
+          _unit_costo_act: actual,
+          _descuento_act: dto,
+          _iva_act: p.tiene_iva ? 21 : 0,
+          _piibb_act: n(p.percepcion_pct),
+          _piva_act: n(p.retencion_pct),
+          _unit_total_act: actual * (1 + n(p.percepcion_pct) / 100 + n(p.retencion_pct) / 100),
+          _insumo: !!p.es_insumo,
+          _estado: !prod.size || !p.nombre ? "sin producto" : Math.abs(precio - actual) <= 0.01 ? "coincide" : "difiere",
+        };
+      });
+      setFilas(lista);
+      setCargando(false);
+    })();
+    return () => { vivo = false; };
+  }, []);
+
+  function celda(key: string, x: Fila): React.ReactNode {
+    const v = (k: string) => x[k];
+    switch (key) {
+      case "check": return <input type="checkbox" checked={marcados.has(n(v("id_producto")))}
+        onChange={(e) => setMarcados((s) => { const q2 = new Set(s); if (e.target.checked) q2.add(n(v("id_producto"))); else q2.delete(n(v("id_producto"))); return q2; })} aria-label={`Marcar ${String(v("_producto"))}`} />;
+      case "id_lista": return n(v("id_historial"));
+      case "id_producto": return n(v("id_producto"));
+      case "producto": return <span className="font-medium">{String(v("_producto") ?? "")}</span>;
+      case "unit_costo": return money(n(v("_unit_costo")));
+      case "descuento": return `${n(v("_descuento"))}%`;
+      case "iva": return `${n(v("_iva"))}%`;
+      case "piibb": return money(n(v("_piibb")));
+      case "piva": return money(n(v("_piva")));
+      case "unit_total": return money(n(v("_unit_total")));
+      case "proveedor": return String(v("_proveedor") ?? "—");
+      case "lista": return String(v("_lista") ?? "—");
+      case "fecha": return f(v("_fecha"));
+      case "usuario": return "—";
+      case "fecha_u": return fh(v("_fecha_u"));
+      case "ean": return String(v("_ean") ?? "—");
+      case "unit_costo_act": return money(n(v("_unit_costo_act")));
+      case "descuento_act": return `${n(v("_descuento_act"))}%`;
+      case "iva_act": return `${n(v("_iva_act"))}%`;
+      case "piibb_act": return money(n(v("_piibb_act")));
+      case "piva_act": return money(n(v("_piva_act")));
+      case "unit_total_act": return money(n(v("_unit_total_act")));
+      case "id_proveedor": return n(v("id_proveedor")) || "—";
+      case "insumo": return v("_insumo") ? "sí" : "no";
+      case "estado": return <span className={v("_estado") === "difiere" ? "text-accent" : v("_estado") === "coincide" ? "text-green-600" : "text-muted"}>{String(v("_estado"))}</span>;
+      default: return "—";
+    }
+  }
+
+  const proveedores = [...new Set(filas.map((x) => String(x._proveedor)))].sort();
+  const visibles = filas.filter((x) => {
+    if (proveedor && x._proveedor !== proveedor) return false;
+    if (!q) return true;
+    const t = q.toLowerCase();
+    return String(x._producto ?? "").toLowerCase().includes(t) || String(x._lista ?? "").toLowerCase().includes(t);
+  });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-bold">Lista · vista nueva</h1>
+          <p className="text-sm text-muted">Comparación de la lista con los valores actuales. Marcá los productos a actualizar.</p>
+        </div>
+        <Link href="/panel/laboratorio/vistas" className="text-sm underline">Armar columnas →</Link>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto o lista…"
+          className="w-full max-w-sm rounded-md border border-line bg-panel px-3 py-2 text-sm" />
+        <select value={proveedor} onChange={(e) => setProveedor(e.target.value)} className="rounded-md border border-line bg-panel px-2 py-2 text-sm">
+          <option value="">Todos los proveedores</option>
+          {proveedores.map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+        <button onClick={() => setMarcados(new Set(visibles.map((x) => n(x.id_producto))))} className="rounded-md border border-line px-3 py-2 text-sm hover:bg-hover">Marcar todos</button>
+        <button onClick={() => setMarcados(new Set())} className="rounded-md border border-line px-3 py-2 text-sm hover:bg-hover">Desmarcar todos</button>
+        <span className="text-sm text-muted">{marcados.size} marcados</span>
+      </div>
+      {cargandoCols || cargando ? <p className="text-sm text-muted">Cargando…</p>
+      : cols.length === 0 ? (
+        <div className="rounded-xl border border-line bg-panel p-6 text-sm text-muted">
+          No hay columnas activas. Elegilas en el <Link href="/panel/laboratorio/vistas" className="underline">armador de vistas</Link> y Guardá.
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-line bg-panel">
+          <table className="w-full text-xs">
+            <thead className="bg-hover/60"><tr>
+              {cols.map((c) => <th key={c.key} className="whitespace-nowrap p-2 text-left font-semibold text-muted">{defs.get(c.key)?.label ?? c.key}</th>)}
+            </tr></thead>
+            <tbody>
+              {visibles.slice(0, 500).map((x, i) => (
+                <tr key={i} className="border-t border-line hover:bg-hover/30">
+                  {cols.map((c) => <td key={c.key} className="whitespace-nowrap p-2 font-mono">{celda(c.key, x)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {visibles.length > 500 && <p className="p-2 text-xs text-muted">Mostrando 500 de {visibles.length} filas.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
