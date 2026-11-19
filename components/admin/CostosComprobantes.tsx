@@ -39,7 +39,7 @@ export default function CostosComprobantes() {
     if (error) { setMsg('Error: ' + error.message); return; }
     const lista = ((data || []) as Record<string, unknown>[]).map((x) => ({ ...x, costo_comprobante: Number(x.costo_comprobante), costo_actual: Number(x.costo_actual) })) as Fila[];
     setFilas(lista);
-    setSel(new Set(lista.filter((f) => esSubida(f) && !sospechosa(f)).map((f) => f.id_producto)));
+    setSel(new Set(lista.filter((f) => cambia(f) && !sospechosa(f)).map((f) => f.id_producto)));
   }
   async function cargar() { aplicarCostos(await pedirCostos()); }
   useEffect(() => {
@@ -62,7 +62,7 @@ export default function CostosComprobantes() {
   function tildarVisibles(tildar: boolean) {
     setSel((s) => {
       const n = new Set(s);
-      for (const f of visibles) { if (tildar) { if (esSubida(f)) n.add(f.id_producto); } else n.delete(f.id_producto); }
+      for (const f of visibles) { if (tildar) n.add(f.id_producto); else n.delete(f.id_producto); }
       return n;
     });
   }
@@ -72,15 +72,11 @@ export default function CostosComprobantes() {
   }
 
   async function aplicar() {
-    // Solo se cargan las subidas: la base no baja costos automáticamente (requieren decisión).
-    const ids = selVisibles.filter((f) => esSubida(f)).map((f) => f.id_producto);
+    // Ly: se pueden tildar TODOS los renglones con diferencia (bajas incluidas): ella ya sabe
+    // de dónde vienen. La base aplica lo que puede (subidas y costos en 0) y avisa el resto.
+    const ids = selVisibles.map((f) => f.id_producto);
     const bajasTildadas = selVisibles.filter((f) => esBaja(f)).length;
-    if (ids.length === 0) {
-      setMsg(bajasTildadas
-        ? `Los ${bajasTildadas} tildados son costos más bajos que el actual: las bajas requieren decisión y no se cargan acá.`
-        : 'No hay subidas de costo seleccionadas en el filtro actual.');
-      return;
-    }
+    if (ids.length === 0) { setMsg('No hay productos tildados en el filtro actual.'); return; }
     if (!window.confirm(`Se va a cargar el costo del comprobante en ${ids.length} productos. ¿Seguir?`)) return;
     setBusy(true); setMsg('');
     const { data, error } = await supabase.rpc('aplicar_costos_comprobantes', { p_productos: ids });
@@ -120,7 +116,7 @@ export default function CostosComprobantes() {
       )}
       {msg && <p style={{ color: msg.startsWith('Error') ? '#b91c1c' : '#047857', fontWeight: 600 }}>{msg}</p>}
       <p style={{ color: '#6b7280', fontSize: 13, margin: '0 0 8px' }}>
-        Se tildan las <b>subidas</b> de costo (son las que este botón aplica). Las <b>bajas</b> no se aplican solas: se revisan y deciden en Producto venta → vista Costos.
+        Se tildan <b>todos</b> los renglones con diferencia (incluidos los que no tienen costo). La base aplica las subidas y los costos vacíos; las <b>bajas</b> requieren decisión y quedan marcadas como tal.
       </p>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
