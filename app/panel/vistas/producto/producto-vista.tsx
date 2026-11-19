@@ -9,6 +9,7 @@ import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS, type ColumnaConfig } from "@/lib/vistas-columnas";
 import { seccionesDe, nombreSeccion } from "@/lib/secciones-tienda";
 import { useColumnas } from "@/lib/use-columnas";
+import { opcionesPresentacion, presentacionFraccion } from "@/lib/reglas-precios";
 
 type Prod = Record<string, unknown>;
 const n = (v: unknown) => Number(v ?? 0);
@@ -25,10 +26,15 @@ export default function ProductoVista({ rol }: { rol: string }) {
   const [cargando, setCargando] = useState(true);
   const [msg, setMsg] = useState("");
   const [q, setQ] = useState("");
+  // Ly: editor de imagen compacto y casillas de fracciones (x1/x3/x5) en la grilla.
+  const [imgEdit, setImgEdit] = useState<number | null>(null);
+  const [fracPreview, setFracPreview] = useState<{ x: Prod; n: number } | null>(null);
+  const [margenes, setMargenes] = useState<{ categoria: string; presentacion: string; margen: number }[]>([]);
 
   useEffect(() => {
     let vivo = true;
     const sb = supabaseBrowser();
+    sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []) as { categoria: string; presentacion: string; margen: number }[]));
     (async () => {
       const [p, pr, of, sug, al] = await Promise.all([
         traerTodo<Prod>((a, b) => sb.from("productos").select("*").order("nombre").range(a, b)),
@@ -109,8 +115,59 @@ export default function ProductoVista({ rol }: { rol: string }) {
     const ed = EDITABLE[cfg.key];
     if (!ed) return;
     const v = ed.tipo === "number" ? Number(valor) : valor;
+    // Ly: toda modificación de stock desde la web es una CONFIRMACIÓN (marca stock_confirmado_at
+    // y registra el movimiento), no un update directo. Así se van confirmando los productos a medida que se cargan.
+    if (cfg.key === "stock") {
+      const { error } = await supabaseBrowser().rpc("confirmar_stock_real", {
+        p_id_producto: n(x.id_producto), p_cantidad: Number(v), p_nota: "Conteo desde vista Producto",
+      });
+      setMsg(error ? error.message : `${String(x.nombre)} · stock confirmado`);
+      return;
+    }
     const { error } = await supabaseBrowser().from(ed.tabla).update({ [ed.campo]: v }).eq("id_producto", n(x.id_producto));
     setMsg(error ? error.message : `${String(x.nombre)} · guardado`);
+  }
+
+  async function subirImagen(x: Prod, file: File | undefined) {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("archivo", file);
+    fd.append("id_producto", String(n(x.id_producto)));
+    const r = await fetch("/api/admin/productos/imagen", { method: "POST", body: fd });
+    const j = await r.json().catch(() => ({}));
+    setMsg(r.ok ? "Imagen cargada." : (j.error ?? "No se pudo cargar"));
+    if (r.ok) { setImgEdit(null); router.refresh(); }
+  }
+
+  const hijosPorPadre = useMemo(() => {
+    const m = new Map<number, Set<number>>();
+    for (const f of filas) {
+      if (f.id_producto_padre && f.cantidad_fraccion) {
+        if (!m.has(n(f.id_producto_padre))) m.set(n(f.id_producto_padre), new Set());
+        m.get(n(f.id_producto_padre))!.add(Number(f.cantidad_fraccion));
+      }
+    }
+    return m;
+  }, [filas]);
+
+  async function crearFraccion() {
+    if (!fracPreview) return;
+    const { x, n: cant } = fracPreview;
+    setFracPreview(null);
+    const pr = presentacionFraccion(margenes, {
+      costoBolsa: n(x._costo), contenidoBolsa: n(x.cantidad_fraccion), n: cant,
+      categoria: String(x.categoria ?? ""), tipo: x.tipo_fraccion ? String(x.tipo_fraccion) : null, impuestos: { ...x, tiene_iva: !!x.tiene_iva } as never,
+    });
+    const r = await fetch("/api/stock/nuevo", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fraccion: { nombre: `${String(x.nombre).trim()} — x${cant}${x.tipo_fraccion ? " " + String(x.tipo_fraccion) : ""}`, cantidad: cant, costo: pr.costo, precioPublico: pr.precio, precioReventa: pr.reventa },
+        id_producto_padre: n(x.id_producto),
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    setMsg(r.ok ? `Presentación x${cant} creada.` : (j.error ?? "No se pudo crear"));
+    if (r.ok) router.refresh();
   }
 
   function celdaEditable(x: Prod, cfg: ColumnaConfig): React.ReactNode {
@@ -123,13 +180,27 @@ export default function ProductoVista({ rol }: { rol: string }) {
       id_seccion: "_seccion", estado: "estado", insumo: "es_insumo", imagen: "imagen_url",
     } as Record<string, string>)[cfg.key] ?? cfg.key];
     const inputCls = "w-full min-w-24 rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs";
-    if (cfg.key === "imagen") return (
-      <span className="flex items-center gap-1">
-        {x._imagen ? <img src={String(x._imagen)} alt="" className="size-8 rounded object-contain" /> : "—"}
-        <input key={`img-${n(x.id_producto)}`} defaultValue={x.imagen_url ? String(x.imagen_url) : ""} placeholder="URL"
-          onBlur={(e) => guardarCelda(x, cfg, e.target.value)} className="w-24 rounded border border-line bg-panel px-1 py-0.5 text-[10px]" />
-      </span>
-    );
+    if (cfg.key === "imagen") {
+      const id = n(x.id_producto);
+      const url = x._imagen ? String(x._imagen) : null;
+      if (imgEdit !== id) return (
+        <button type="button" onClick={() => setImgEdit(id)} title="Cargar URL o subir imagen"
+          className="rounded border border-line bg-panel p-0.5 hover:bg-hover">
+          <img src={url || "/logo.png"} alt="Imagen de producto" className="size-10 rounded object-contain" />
+        </button>
+      );
+      return (
+        <span className="flex flex-col gap-1" onClick={(e) => e.stopPropagation()}>
+          <img src={url || "/logo.png"} alt="" className="size-10 rounded object-contain" />
+          <input key={`url-${id}`} defaultValue={x.imagen_url ? String(x.imagen_url) : ""} placeholder="URL de imagen"
+            className="w-44 rounded border border-line bg-panel px-1 py-0.5 text-[10px]"
+            onBlur={(e) => guardarCelda(x, cfg, e.target.value)} />
+          <input type="file" accept="image/*" className="w-44 text-[10px]" onChange={(e) => subirImagen(x, e.target.files?.[0])} />
+          <button type="button" onClick={() => setImgEdit(null)} className="text-[10px] underline">Cerrar</button>
+        </span>
+      );
+    }
+    if (cfg.key === "id_fracciones") return celda("id_fracciones", x);
     if (cfg.key === "id_seccion") {
       const actual = String(x._seccion ?? "");
       const seccionesOpc = CATALOGOS.producto.filter((s) => ["alimentos","cachorros","perros","gatos","gatitos","otros","accesorios","hogar","jardin","pileta","saphirus","walker"].includes(s.key)).map((s) => s.label);
@@ -199,10 +270,24 @@ export default function ProductoVista({ rol }: { rol: string }) {
       case "margofe": return "—";
       case "cantidad": return n(v("cantidad_fraccion")) || "—";
       case "id_unid_med": return v("tipo_fraccion") || "—";
-      case "id_fracciones": return v("es_fraccion") ? "sí" : "—";
+      case "id_fracciones": {
+        if (x.id_producto_padre) return "hija";
+        const base = n(x.cantidad_fraccion);
+        if (!base) return <span className="text-xs text-muted">Carga la Cantidad para fraccionar</span>;
+        const existentes = hijosPorPadre.get(n(x.id_producto)) ?? new Set<number>();
+        return (
+          <span className="flex flex-wrap items-center gap-2 text-xs">
+            {opcionesPresentacion(String(x.categoria ?? ""), base).map((nn) => (
+              <label key={nn} className="flex items-center gap-0.5" title={existentes.has(nn) ? `x${nn} ya creado` : `Crear presentación x${nn}`}>
+                <input type="checkbox" checked={existentes.has(nn)} onChange={() => { if (!existentes.has(nn)) setFracPreview({ x, n: nn }); }} /> x{nn}
+              </label>
+            ))}
+          </span>
+        );
+      }
       case "unid_factor": return n(v("cantidad_fraccion")) || "—";
       case "web": return v("visible_web") ? "sí" : "no";
-      case "imagen": return v("_imagen") ? <img src={String(v("_imagen"))} alt="" className="size-10 rounded object-contain" /> : "—";
+      case "imagen": return <img src={v("_imagen") ? String(v("_imagen")) : "/logo.png"} alt="" className="size-10 rounded object-contain" />;
       case "id_seccion": return v("_seccion") || "—";
       case "descripcion": return <span className="max-w-48 truncate block" title={String(v("descripcion") ?? "")}>{String(v("descripcion") ?? "") || "—"}</span>;
       case "precio_publico": return money(n(v("_precio_publico")));
@@ -259,6 +344,16 @@ export default function ProductoVista({ rol }: { rol: string }) {
             </tbody>
           </table>
           {visibles.length > 300 && <p className="p-2 text-xs text-muted">Mostrando 300 de {visibles.length} productos.</p>}
+        </div>
+      )}
+      {fracPreview && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={() => setFracPreview(null)}>
+          <div className="w-full max-w-md space-y-3 rounded-xl border border-line bg-panel p-5" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold">Crear presentación x{fracPreview.n}</h2>
+            <p className="text-sm text-muted">{String(fracPreview.x.nombre)} · Cantidad base {n(fracPreview.x.cantidad_fraccion)}</p>
+            <button onClick={crearFraccion} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg">Crear presentación</button>
+            <button onClick={() => setFracPreview(null)} className="ml-2 text-sm underline">Cancelar</button>
+          </div>
         </div>
       )}
     </div>
