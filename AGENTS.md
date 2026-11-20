@@ -24,7 +24,8 @@ Next 16 (App Router) + React 19 + Supabase (`dtup-petshop`). UI/español es-AR, 
 
 - No hay Supabase CLI linkeado: **no ejecutar DDL**. Escribir `supabase/migrations/AAAA...sql`, commitear y pedir al usuario que lo corra en el SQL Editor. El deploy suele ir antes: tolerar `42703`/`PGRST204` si falta una columna.
 - **Aplicadas por Ly (no volver a pedir)**: `20261117_efecto_costo`, `20261119_precio_auto_en_alta`, `20261119_proveedor_columnas_y_costo`, `20261119_drop_resolver_overload`, `20261119_fix_confirmacion_costos`, `20261119_costo_base_e_iva`, `20261119_quitar_trigger_precio_auto`.
-- **Pendiente**: `20261119_v_costos_comparar_base.sql` — recrea `v_costos_comprobante` para comparar contra `productos.costo_base` (X) en vez de `costo_unitario` (Total Y). Sin ella, "Costos desde comprobantes" marca diferencias falsas.
+- **Aplicada y verificada (20/11)**: `20261119_v_costos_comparar_base.sql` — `v_costos_comprobante.costo_actual = coalesce(costo_base, costo_unitario)` (X, no el Total Y), conservando `descuento_pct` y el filtro `>= 5` de la vista real.
+- `precios.costo_unitario` guarda el **Total Y**; los hijos fraccionados llevan `productos.costo_base = Y del padre / contenido × fracción` (no se recalcula con su propio X).
 - `resolver_comprobante` tiene **una firma** (6 parámetros, `p_costo` al final). Si reaparece la de 5 → PostgREST: *"Could not choose the best candidate function"*.
 - `confirmacion_costos` es **jsonb**, no timestamp (hook del efecto Costo escribe un objeto).
 - `trg_precio_venta_auto` fue **retirado**: ningún trigger recalcula precios. La única regla es el módulo de cálculo.
