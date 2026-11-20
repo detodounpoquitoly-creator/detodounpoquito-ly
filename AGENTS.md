@@ -10,97 +10,57 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # DTup Web — guía para agentes
 
-Next 16 (App Router) + React 19 + Supabase (proyecto `dtup-petshop`). UI, textos y comentarios en español (es-AR;
-montos con `Intl`). Deploy: merge a `main` → Vercel.
+Next 16 (App Router) + React 19 + Supabase (`dtup-petshop`). UI/español es-AR, montos con `Intl`. Deploy: merge a `main` → Vercel. `CLAUDE.md` es solo `@AGENTS.md` (no duplicar).
 
 ## Comandos
 
-- `npm run dev` · `npm run build` · `npm run lint`
-- Typecheck: `npx tsc --noEmit` (no hay script)
-- Tests: `npm test` (node + stubs, sin base ni red; no cubren páginas). E2E: `npm run test:e2e`.
-- ESLint ya trae warnings/errores viejos en `e2e/`, `tests/` y `productos-cliente.tsx`: **no son de los cambios nuevos**.
+- `npm run dev` · `npm run build` · `npm run lint` · typecheck: `npx tsc --noEmit` (sin script).
+- `npm test` corre **7 de 10** archivos (`tests/prueba-*.mts`): faltan `prueba-normalizar-numero` y `prueba-revision-accion`. Para uno solo:
+  `node --no-warnings --import ./tests/resolver-next.mjs tests/<archivo>.mts` (resolver de mocks, sin base/red).
+- E2E: `npm run test:e2e` (Playwright). ESLint tiene errores/warnings viejos en `e2e/`, `tests/`, `productos-cliente.tsx`: no son regresiones.
+- Cron Vercel (`vercel.json`): reposición 13:00 diario, backup lunes 06:00.
 
-## Migraciones: no se aplican desde acá
+## Migraciones / base
 
-- No hay Supabase CLI linkeado ni credenciales de base: **no podés ejecutar DDL**.
-- Escribí `supabase/migrations/AAAA..._nombre.sql`, commiteálo y **pedile al usuario que lo corra en el SQL editor**.
-- El código debe tolerar que la columna todavía no exista (reintentar sin ella ante `42703`/`PGRST204`): el deploy suele ir antes que la migración.
-- **Ya aplicadas en producción (Ly las corrió en el SQL Editor)**: `20261117_efecto_costo.sql`,
-  `20261119_precio_auto_en_alta.sql`, `20261119_proveedor_columnas_y_costo.sql`.
-  No volver a pedir que las corran.
+- No hay Supabase CLI linkeado: **no ejecutar DDL**. Escribir `supabase/migrations/AAAA...sql`, commitear y pedir al usuario que lo corra en el SQL Editor. El deploy suele ir antes: tolerar `42703`/`PGRST204` si falta una columna.
+- **Aplicadas por Ly (no volver a pedir)**: `20261117_efecto_costo`, `20261119_precio_auto_en_alta`, `20261119_proveedor_columnas_y_costo`, `20261119_drop_resolver_overload`, `20261119_fix_confirmacion_costos`, `20261119_costo_base_e_iva`, `20261119_quitar_trigger_precio_auto`.
+- **Pendiente**: `20261119_v_costos_comparar_base.sql` — recrea `v_costos_comprobante` para comparar contra `productos.costo_base` (X) en vez de `costo_unitario` (Total Y). Sin ella, "Costos desde comprobantes" marca diferencias falsas.
+- `resolver_comprobante` tiene **una firma** (6 parámetros, `p_costo` al final). Si reaparece la de 5 → PostgREST: *"Could not choose the best candidate function"*.
+- `confirmacion_costos` es **jsonb**, no timestamp (hook del efecto Costo escribe un objeto).
+- `trg_precio_venta_auto` fue **retirado**: ningún trigger recalcula precios. La única regla es el módulo de cálculo.
 
-## Reglas de negocio (las que más se rompen)
+## Cálculo único de costos (regla de Ly, no reimplementar)
 
-- Costo del producto: `precios.costo_unitario`. `v_costos_comprobante` usa `importe_total / cantidad / factor_unidad`.
-  **No restar el descuento otra vez**: en varios proveedores el precio ya viene con descuento y el papel cobra bruto.
-  `aplicar_costos_comprobantes` **solo aplica costos que suben** (o si el actual es 0): las bajas requieren decisión.
-- `resolver_comprobante` tiene **una sola firma** con `p_costo` (6 parámetros). Si aparece la vieja de 5,
-  PostgREST da *"Could not choose the best candidate function"* → correr
-  `supabase/migrations/20261119_drop_resolver_overload.sql`. Al aprobar con el efecto activo
-  aplica cuenta corriente, stock (si `p_stock`) y **costos del comprobante** (si `p_costo`), y estampa `confirmacion_costos`.
-- Efectos por proveedor × tipo: `regla_impacto_proveedor` (acciones `suma|resta|sin_accion` para
-  `accion_cta_cte`, `accion_stock`, `accion_costo`). Se fijan con `fijar_accion_proveedor_tipo`
-  (7 parámetros; `p_accion_costo` al final) vía `/api/revision/accion`.
-- `cuentas_proveedor.saldo_deuda` es la deuda (positivo). `movimientos_cuenta_proveedor.saldo_resultante` mezcla
-  signos históricos: **no lo uses para calcular saldos**. `cuentas_proveedor.fecha_actualizacion` es la "Fecha del saldo".
-- Stock: las compras quedan en `ingresos_sin_confirmar` hasta confirmar; las ventas sí restan.
-  **Toda modificación de stock desde la web es una confirmación**: usar el RPC
-  `confirmar_stock_real(p_id_producto, p_cantidad, p_nota)` (marca `stock_confirmado_at` y deja auditoría),
-  nunca un update directo a `productos.stock_actual`.Los productos sin modificar se van confirmando a medida que se cargan.
-  `configuracion.allow_overselling` (default true) permite vender en negativo.
-- Los productos **fraccionados hijos** no tienen stock propio: se muestra el del padre. "Solo fraccionados"
-  es un **filtro**, no una sección, y muestra padres e hijos.
-- PostgREST corta en 1000 filas: paginá con `lib/supabase/todo.ts` (`traerTodo`).
-- Vistas con `security_invoker` + RLS y subconsultas pueden pasar el statement timeout (~8 s) desde el navegador.
-  Si pasa, leé en el servidor (ver `app/panel/ingreso/comprobantes/page.tsx`).
+`lib/calculos-costos.ts` — X = costo **sin descuento, sin IVA, sin P.IIBB, sin P.IVA** (guardado en `productos.costo_base`; `iva_pct` default 21 editable):
 
-## Panel configurable (19/11/2026)
+```
+ImpDesc = X·D%   ImpIva = X·I%   ImpIIBB = X·IB%   ImpPiva = X·PI%
+Total Y = X − ImpDesc + ImpIva + ImpIIBB + ImpPiva
+Precio  = ceil((Y·(1+margen%)) / 100) · 100     (830→900, 940→1000)
+```
 
-La UI se arma desde el **Armador de vistas** (`/panel/laboratorio/vistas`), con 6 pestañas:
-**Producto (43 columnas) · Ingresos (30) · Lista (25 + checkbox) · Proveedor (14) · Tienda · Secciones (14) · Panel · Menú (13)**.
+- **`precios.costo_unitario` guarda Y (con impuestos)**; la comparación de comprobantes usa `costo_base`.
+- Vistas nuevas (`/panel/vistas/producto|ingresos|lista`) y la revisión usan `calcular()`. Margen FUENTE ÚNICA: `margenes_categoria` (por `es_fraccion`/`cantidad_fraccion`/`tipo_fraccion`, **nunca por el nombre**).
+- Hijos fraccionados: precio = `Total del padre / contenido × fracción` (ej. padre 7,5kg → x1/x3/x5). No se les aplica margen aparte.
+- Escritura: `POST /api/admin/productos/recalcular` (`{id_producto, X, descPct, ivaPct, piibbPct, pivaPct}`, `simular:true` no escribe) graba Y, precios con ceil-100, base e IVA%, y auditoría.
+- `aplicar_costos_comprobantes` **solo aplica costos que suben** (o si el actual es 0): las bajas requieren decisión.
 
-- Todo arranca **apagado** (`[]`). Cada columna tiene: activa, **editable**, **Pública / Solo admin** y orden ↑↓.
-- Configuración persistida en `configuracion`, claves `vistas_columnas_<tabla>` (JSON).
-  API: `app/api/admin/vistas-columnas/route.ts` (GET/PUT). Hook cliente: `lib/use-columnas.ts`.
-  Catálogos: `lib/vistas-columnas.ts`. El menú y la tienda leen la config en servidor; al guardar el menú se
-  llama a `router.refresh()` para no depender de F5 (Next cachea el layout).
-- Vistas nuevas (config-driven): `/panel/vistas/producto`, `/ingresos`, `/lista`, `/proveedor`.
-  También están como entradas del menú. Reglas: calculadas (`Imp*`, `Act*`, `...Act`, márgenes, total, compra)
-  y auditoría (fechas, usuario) **nunca se editan**. Vencimiento usa `components/panel/FechaCompacta.tsx`
-  (click abre el calendario nativo: con fecha muestra solo la fecha, sin fecha muestra el ícono 📅).
-  La celda Imagen es compacta: al hacer clic abre "cargar URL o subir imagen" (API
-  `/api/admin/productos/imagen`, bucket público `portada`); sin imagen muestra `/logo.png`.
-  La columna Fracciones muestra casillas x1/x3/x5 y crea la presentación con `/api/stock/nuevo`.
-- **Flujo de carga**: `/panel/cargadedocumentos` elige Tipo (Comprobante → Ingresos / Lista de precios → Listas),
-  proveedor y archivo. Comprobante crea borrador y continúa en `/panel/ingreso/revision/[id]` (botón **Completar**
-  = aprobación final; **Guardar cambios** es parcial). **Borrar** elimina borrador + renglones + imagen del bucket
-  y marca `archivos_procesados` como `procesado` para evitar reimportar; **nunca toca el original en Drive**.
-  Lista usa el modal `app/panel/proveedores/cargar-lista.tsx` (simular → vincular → aplicar) y escribe
-  `historial_costos_producto` (`tipo_fuente='lista'`).
+## Reglas de negocio críticas
 
-## Git y PRs
+- Efectos por proveedor × tipo: `regla_impacto_proveedor` (`accion_cta_cte|accion_stock|accion_costo` = `suma|resta|sin_accion`), vía `fijar_accion_proveedor_tipo` (7 args) desde `/api/revision/accion`.
+- `cuentas_proveedor.saldo_deuda` es la deuda (positivo); `movimientos_cuenta_proveedor.saldo_resultante` mezcla signos → no usar para saldos. `fecha_actualizacion` es la "Fecha del saldo".
+- Stock: toda modificación desde la web es **confirmación** → RPC `confirmar_stock_real(...)` (marca `stock_confirmado_at`), nunca update directo. Hijos muestran el stock del padre. "Solo fraccionados" es filtro y muestra padres e hijos.
+- PostgREST corta en 1000 filas: `lib/supabase/todo.ts` (`traerTodo`). Vistas con `security_invoker`+RLS pueden timeout (~8 s): leer en servidor.
 
-- La carpeta principal suele tener **cambios sin commitear del usuario** y estar atrás de `origin/main`.
-- No trabajes ahí: `git fetch` y creá un worktree desde `origin/main`
-  (`git worktree add ../wt-x -b feat/x origin/main`); PR con preview; el merge deploya solo.
-- PRs recientes mergeados: #99 (vistas/armador), #103 (fix caché menú), #104 (vistas en menú + conexión de carga).
+## Panel configurable y flujo de carga
 
-## Estructura
+- **Armador** `/panel/laboratorio/vistas`: 6 pestañas (Producto 43, Ingresos 30, Lista 25+☑, Proveedor 14, Tienda·Secciones 14, Panel·Menú 13). Todo apagado por defecto; columna = activa/editable/Pública-Solo admin/orden. Config en `configuracion` (`vistas_columnas_<tabla>`); API `app/api/admin/vistas-columnas`; catálogos `lib/vistas-columnas.ts`; hook `lib/use-columnas.ts`. Menú/tienda leen config en servidor → `router.refresh()` al guardar el menú (Next cachea el layout). **Falta pestaña de Comprobantes.**
+- Vistas nuevas config-driven: `/panel/vistas/producto|ingresos|lista|proveedor` (en el menú). Calculadas y auditoría nunca editables. `FechaCompacta` = calendario al clic; imagen compacta con carga URL/archivo (`/api/admin/productos/imagen`, bucket `portada`). No tocar la vista vieja `/panel/productos` (Producto venta) salvo pedido explícito.
+- **Carga**: `/panel/cargadedocumentos` elige Comprobante (borrador → `/panel/ingreso/revision/[id]`; **Completar** aprueba, Guardar cambios no) o Lista (modal `cargar-lista.tsx`: simular→vincular→aplicar → `historial_costos_producto`). Borrar borra borrador+renglones+imagen y marca `archivos_procesados` procesado; **nunca el original de Drive**. La carga manual no corre OCR (Gemini corre solo por Drive/Apps Script).
 
-- `app/panel/*`: panel real (layout con permisos). `app/admin/*`: rutas viejas, sólo redirects.
-- `app/api/*`: route handlers; validan con `usuarioActual()` (`lib/supabase/server.ts`).
-- `lib/scripts/procesar-comprobante.ts`: cadena completa de un comprobante (duplicados, cuadre, aprobación,
-  cuenta corriente, stock, costos).
-- Pantallas en prueba: `app/panel/laboratorio`. Permisos: `lib/secciones.ts` + `perfiles.permisos`.
-- Tienda pública: `components/tienda.tsx` + `components/tienda/panel-lateral.tsx`; secciones en
-  `lib/secciones-tienda.ts`; catálogo compartido por token en `/catalogo/[token]`
-  (misma plantilla que el HTML descargable, `lib/catalogo-html.ts`).
+## Git / entorno
 
-## Entorno
-
-- `.env.local` tiene `SUPABASE_SERVICE_ROLE_KEY` y tokens: no imprimir ni commitear.
-- La base de `npm run dev` **es la de producción**: cualquier escritura es real.
-- **Drive**: la web NO puede leer/escribir Drive (Vercel no tiene credencial de Google usable). Los CSV
-  escaneados se cargan con el modal de lista desde el equipo local; los originales quedan en Drive intactos.
-- La memoria de operaciones está en `../DtupAgent` (`GLM-5.3FlashFree/costos-web.md`, `inventario-vistas.md`,
-  `registro de carpeta.md`). Registrá ahí todo cambio relevante.
+- La carpeta principal `C:\Users\Ly\DTupWeb\dtup-web` tiene WIP del usuario: **no trabajar ahí**. `git fetch` + `git worktree add ../wt-x -b feat/x origin/main`; PR con preview; merge solo con autorización.
+- `.env.local`: service role y tokens (no imprimir/committear). `npm run dev` apunta a **producción**: cualquier escritura es real.
+- **Drive**: la web no puede leer/escribir Drive (sin credencial en Vercel). CSV se cargan desde el equipo; originales quedan intactos.
+- Memoria de operaciones en `../DtupAgent` (`GLM-5.3FlashFree/costos-web.md`, `inventario-vistas.md`, `registro de carpeta.md`): registrar ahí los cambios relevantes.
