@@ -25,6 +25,7 @@ Next 16 (App Router) + React 19 + Supabase (`dtup-petshop`). UI/español es-AR, 
 - No hay Supabase CLI linkeado: **no ejecutar DDL**. Escribir `supabase/migrations/AAAA...sql`, commitear y pedir al usuario que lo corra en el SQL Editor. El deploy suele ir antes: tolerar `42703`/`PGRST204` si falta una columna.
 - **Aplicadas por Ly (no volver a pedir)**: `20261117_efecto_costo`, `20261119_precio_auto_en_alta`, `20261119_proveedor_columnas_y_costo`, `20261119_drop_resolver_overload`, `20261119_fix_confirmacion_costos`, `20261119_costo_base_e_iva`, `20261119_quitar_trigger_precio_auto`.
 - **Aplicada y verificada (20/11)**: `20261119_v_costos_comparar_base.sql` — `v_costos_comprobante.costo_actual = coalesce(costo_base, costo_unitario)` (X, no el Total Y), conservando `descuento_pct` y el filtro `>= 5` de la vista real.
+- **Pendiente (correr en SQL Editor)**: `20261120_recalcular_en_aprobacion.sql` — al Aprobar con "Aplica costos" y al vincular/confirmar, escribe `productos.costo_base` (X) y recalcula Total Y + precios (incluidos los hijos) con `recalcular_producto`. También recrea `v_costos_bajaron`/`v_costos_subieron` para comparar contra X (`costo_base`) y no contra Y (antes marcaban −17,4% falso por el IVA).
 - `precios.costo_unitario` guarda el **Total Y**; los hijos fraccionados llevan `productos.costo_base = Y del padre / contenido × fracción` (no se recalcula con su propio X).
 - `resolver_comprobante` tiene **una firma** (6 parámetros, `p_costo` al final). Si reaparece la de 5 → PostgREST: *"Could not choose the best candidate function"*.
 - `confirmacion_costos` es **jsonb**, no timestamp (hook del efecto Costo escribe un objeto).
@@ -43,8 +44,8 @@ Precio  = ceil((Y·(1+margen%)) / 100) · 100     (830→900, 940→1000)
 - **`precios.costo_unitario` guarda Y (con impuestos)**; la comparación de comprobantes usa `costo_base`.
 - Vistas nuevas (`/panel/vistas/producto|ingresos|lista`) y la revisión usan `calcular()`. Margen FUENTE ÚNICA: `margenes_categoria` (por `es_fraccion`/`cantidad_fraccion`/`tipo_fraccion`, **nunca por el nombre**).
 - Hijos fraccionados: precio = `Total del padre / contenido × fracción` (ej. padre 7,5kg → x1/x3/x5). No se les aplica margen aparte.
-- Escritura: `POST /api/admin/productos/recalcular` (`{id_producto, X, descPct, ivaPct, piibbPct, pivaPct}`, `simular:true` no escribe) graba Y, precios con ceil-100, base e IVA%, y auditoría.
-- `aplicar_costos_comprobantes` **solo aplica costos que suben** (o si el actual es 0): las bajas requieren decisión.
+- Escritura: `POST /api/admin/productos/recalcular` (`{id_producto, X, descPct, ivaPct, piibbPct, pivaPct}`, `simular:true` no escribe) graba Y, precios con ceil-100, base e IVA%, y auditoría. Al **aprobar/vincular un comprobante** la función `recalcular_producto` (SQL) hace lo mismo desde `items_compra` (X = costo del renglón, sin pisar el descuento del producto).
+- `aplicar_costos_comprobantes` **solo aplica costos que suben** (o si el actual es 0): compara contra `costo_base` y las bajas requieren decisión.
 
 ## Reglas de negocio críticas
 
