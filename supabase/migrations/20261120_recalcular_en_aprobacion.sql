@@ -198,7 +198,7 @@ select u.id_producto, u.fuente, u.documento, u.proveedor, u.fecha, round(u.costo
 from ultimo u
 join public.precios pr using (id_producto)
 join public.productos p using (id_producto)
-cross join lateral (select coalesce(p.costo_base, pr.costo_unitario, 0::numeric) as actual) x
+cross join lateral (select coalesce(p.costo_base, pr.costo_unitario, 0::numeric)::numeric(12,2) as actual) x
 where x.actual > 0::numeric and u.costo > 0::numeric and u.costo < (x.actual * 0.999)
   and not exists (select 1 from public.costos_baja_decision d
                   where d.id_producto = u.id_producto and d.fecha_fuente = u.fecha and d.costo_fuente = round(u.costo, 2));
@@ -226,7 +226,7 @@ select u.id_producto, u.fuente, u.documento, u.proveedor, u.fecha, round(u.costo
 from ultimo u
 join public.precios pr using (id_producto)
 join public.productos p using (id_producto)
-cross join lateral (select coalesce(p.costo_base, pr.costo_unitario, 0::numeric) as actual) x
+cross join lateral (select coalesce(p.costo_base, pr.costo_unitario, 0::numeric)::numeric(12,2) as actual) x
 where x.actual > 0::numeric and u.costo > (x.actual * 1.001)
   and not exists (select 1 from public.costos_baja_decision d
                   where d.id_producto = u.id_producto and d.fecha_fuente = u.fecha and d.costo_fuente = round(u.costo, 2));
