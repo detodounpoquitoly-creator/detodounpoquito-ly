@@ -1351,6 +1351,8 @@ export type Database = {
         Row: {
           codigo_ean: string | null
           cantidad_fraccion: number | null
+          costo_base: number | null
+          iva_pct: number | null
           categoria: string
           codigo_interno: string
           descripcion: string | null
@@ -1382,6 +1384,8 @@ export type Database = {
         Insert: {
           codigo_ean?: string | null
           cantidad_fraccion?: number | null
+          costo_base?: number | null
+          iva_pct?: number | null
           categoria: string
           codigo_interno: string
           descripcion?: string | null
@@ -1413,6 +1417,8 @@ export type Database = {
         Update: {
           codigo_ean?: string | null
           cantidad_fraccion?: number | null
+          costo_base?: number | null
+          iva_pct?: number | null
           categoria?: string
           codigo_interno?: string
           descripcion?: string | null

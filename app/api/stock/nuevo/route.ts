@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { usuarioActual } from "@/lib/supabase/server";
-import { costoConImpuestos, margenDe, type Impuestos } from "@/lib/reglas-precios";
+import { calcular, precioConMargen } from "@/lib/calculos-costos";
+import { costoConImpuestos, costoFraccion, margenDe, margenSugerido, precioReventaCentena, type Impuestos } from "@/lib/reglas-precios";
 
 // POST /api/stock/nuevo — alta de productos del panel (components/panel/ProductoForm.tsx, vistas stock y gestión).
 // Modo 1 — producto: { producto, precios, id_item? }
@@ -59,15 +60,30 @@ export async function POST(req: NextRequest) {
   if (body.fraccion) {
     const { fraccion, id_producto_padre } = body;
     if (!id_producto_padre || !fraccion.nombre?.trim() || !(fraccion.cantidad > 0)) return err("Datos de fracción incompletos");
-    const { data: padre } = await sb.from("productos")
-      .select("categoria, marca, tiene_iva, percepcion_pct, retencion_pct, tipo_fraccion, estado, visible_web, imagen_url")
+    const { data: padre, error: ePadre } = await sb.from("productos")
+      .select("categoria, marca, tiene_iva, percepcion_pct, retencion_pct, tipo_fraccion, estado, visible_web, imagen_url, costo_base, descuento_pct, iva_pct, cantidad_fraccion")
       .eq("id_producto", id_producto_padre).single();
-    if (!padre) return err("Producto padre no encontrado", 404);
+    if (ePadre || !padre) return err("Producto padre no encontrado", 404);
+
+    // Regla de Ly: el costo de la fracción sale del TOTAL del padre (Y/contenido×n), no del X.
+    const { data: mg } = await sb.from("margenes_categoria").select("categoria,presentacion,margen");
+    const Y = calcular({
+      X: Number(padre.costo_base) || 0,
+      descPct: Number(padre.descuento_pct) || 0,
+      ivaPct: padre.iva_pct == null ? (padre.tiene_iva ? 21 : 0) : Number(padre.iva_pct),
+      piibbPct: Number(padre.percepcion_pct) || 0,
+      pivaPct: Number(padre.retencion_pct) || 0,
+    }).total;
+    const costo = costoFraccion(Y, padre.cantidad_fraccion, fraccion.cantidad);
+    const mh = margenSugerido(mg ?? [], { categoria: padre.categoria, es_fraccion: true, tipo_fraccion: padre.tipo_fraccion, cantidad_fraccion: fraccion.cantidad });
+    const precioPublico = mh != null ? precioConMargen(costo, mh) : fraccion.precioPublico;
+    const precioReventa = mh != null ? precioReventaCentena(precioPublico, padre.categoria) : fraccion.precioReventa;
 
     const { data: frac, error: e1 } = await sb.from("productos").insert({
       codigo_interno: Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(""),
       nombre: fraccion.nombre.trim(), marca: padre.marca, categoria: padre.categoria,
       es_fraccion: true, tipo_fraccion: padre.tipo_fraccion, cantidad_fraccion: fraccion.cantidad, id_producto_padre,
+      costo_base: costo,
       stock_minimo: 0, estado: padre.estado, visible_web: padre.visible_web,
       tiene_iva: padre.tiene_iva, percepcion_pct: padre.percepcion_pct, retencion_pct: padre.retencion_pct,
       imagen_url: padre.imagen_url ?? null, // la foto de la presentación es la del padre (se copia del servidor, no la sube el usuario)
@@ -76,9 +92,9 @@ export async function POST(req: NextRequest) {
     if (e1 || !frac) return err(e1?.message ?? "Error al crear la fracción", 500);
 
     const e2 = await guardarPrecios(sb, puede, frac.id_producto,
-      { costo_unitario: fraccion.costo, precio_publico: fraccion.precioPublico, precio_reventa: fraccion.precioReventa }, padre);
+      { costo_unitario: costo, precio_publico: precioPublico, precio_reventa: precioReventa }, padre);
     if (e2) { await sb.from("productos").delete().eq("id_producto", frac.id_producto); return err(e2.message, 500); }
-    return NextResponse.json({ ok: true, id_producto: frac.id_producto });
+    return NextResponse.json({ ok: true, id_producto: frac.id_producto, costo, totalPadre: Y });
   }
 
   // ── Modo 1: producto ────────────────────────────────────────────────────────

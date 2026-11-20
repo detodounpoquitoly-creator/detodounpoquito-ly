@@ -10,7 +10,7 @@ import { CATALOGOS, type ColumnaConfig } from "@/lib/vistas-columnas";
 import { seccionesDe, nombreSeccion } from "@/lib/secciones-tienda";
 import { useColumnas } from "@/lib/use-columnas";
 import { calcular, IVA_DEFAULT, precioConMargen } from "@/lib/calculos-costos";
-import { opcionesPresentacion, presentacionFraccion } from "@/lib/reglas-precios";
+import { costoFraccion, margenSugerido, opcionesPresentacion, precioFraccion, precioReventaCentena } from "@/lib/reglas-precios";
 
 type Prod = Record<string, unknown>;
 const n = (v: unknown) => Number(v ?? 0);
@@ -35,16 +35,18 @@ export default function ProductoVista({ rol }: { rol: string }) {
   useEffect(() => {
     let vivo = true;
     const sb = supabaseBrowser();
-    sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []) as { categoria: string; presentacion: string; margen: number }[]));
     (async () => {
-      const [p, pr, of, sug, al] = await Promise.all([
+      const [p, pr, of, sug, al, mg] = await Promise.all([
         traerTodo<Prod>((a, b) => sb.from("productos").select("*").order("nombre").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("precios").select("*").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("ofertas").select("id_producto,precio_oferta,activa,desde,hasta").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("v_compra_sugerida").select("id_producto,sugerido").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("alias_producto_proveedor").select("id_producto,id_proveedor").range(a, b)),
+        sb.from("margenes_categoria").select("categoria,presentacion,margen"),
       ]);
+      const margenes = (mg.data ?? []) as { categoria: string; presentacion: string; margen: number }[];
       if (!vivo) return;
+      setMargenes(margenes);
       const precios = new Map((pr.data ?? []).map((x) => [n(x.id_producto), x]));
       const ofertas = new Map((of.data ?? []).filter((o) => !!o.activa).map((o) => [n(o.id_producto), n(o.precio_oferta)]));
       const comprar = new Map((sug.data ?? []).map((x) => [n(x.id_producto), n(x.sugerido)]));
@@ -60,25 +62,40 @@ export default function ProductoVista({ rol }: { rol: string }) {
         const seccion = String(x.seccion ?? "").trim() || (nombreSeccion(seccionesDe(x as { nombre: string; marca?: string | null; categoria?: string | null })[0] ?? "") ?? "");
         const base = n(x.costo_base ?? pre.costo_unitario); // X = sin dto/IVA/percepciones
         const iva = x.iva_pct == null || x.iva_pct === "" ? (x.tiene_iva ? IVA_DEFAULT : 0) : n(x.iva_pct);
-        const calc = calcular({ X: base, descPct: dto, ivaPct: iva, piibbPct: n(x.percepcion_pct), pivaPct: n(x.retencion_pct) });
+        const esHijo = padre != null;
+        const calc = esHijo ? null : calcular({ X: base, descPct: dto, ivaPct: iva, piibbPct: n(x.percepcion_pct), pivaPct: n(x.retencion_pct) });
+        // Hijo: su Total sale del Total del padre prorrateado (Y/contenido×fracción), no de su X propio.
+        const Ypadre = esHijo ? calcular({
+          X: n(padre.costo_base ?? 0), descPct: n(padre.descuento_pct),
+          ivaPct: padre.iva_pct == null || padre.iva_pct === "" ? (padre.tiene_iva ? IVA_DEFAULT : 0) : n(padre.iva_pct),
+          piibbPct: n(padre.percepcion_pct), pivaPct: n(padre.retencion_pct),
+        }).total : 0;
+        const total = esHijo ? costoFraccion(Ypadre, n(padre.cantidad_fraccion), n(x.cantidad_fraccion)) : calc!.total;
+        const margen = margenSugerido(margenes, {
+          categoria: String(x.categoria ?? ""), es_fraccion: esHijo ? true : !!x.es_fraccion,
+          tipo_fraccion: x.tipo_fraccion ? String(x.tipo_fraccion) : null,
+          cantidad_fraccion: x.cantidad_fraccion == null ? null : Number(x.cantidad_fraccion),
+        });
+        const publCalc = margen != null ? precioConMargen(total, margen) : 0;
+        const revCalc = margen != null ? precioReventaCentena(publCalc, String(x.categoria ?? "")) : 0;
         return {
           ...x,
           _precio_publico: n(pre.precio_publico),
           _precio_reventa: n(pre.precio_reventa),
-          _marg_pub: n(pre.margen_publico),
+          _marg_pub: margen ?? n(pre.margen_publico),
           _marg_rev: n(pre.margen_reventa),
           _precio_oferta: ofertas.get(id) ?? 0,
           _comprar: comprar.get(id) ?? 0,
           _id_proveedor: prov.get(id) ?? 0,
           _costo: base,
           _iva_pct: iva,
-          _imp_desc: calc.impDesc,
-          _imp_iva: calc.impIva,
-          _imp_piibb: calc.impIIBB,
-          _imp_piva: calc.impPiva,
-          _total: calc.total,
-          _publico_calc: precioConMargen(calc.total, n(pre.margen_publico)),
-          _reventa_calc: precioConMargen(calc.total, n(pre.margen_reventa)),
+          _imp_desc: calc?.impDesc ?? 0,
+          _imp_iva: calc?.impIva ?? 0,
+          _imp_piibb: calc?.impIIBB ?? 0,
+          _imp_piva: calc?.impPiva ?? 0,
+          _total: total,
+          _publico_calc: publCalc,
+          _reventa_calc: revCalc,
           // Ly: imagen efectiva (propia, opción o del padre), sección derivada del nombre y stock del padre en hijos.
           _imagen: x.imagen_url || (x as Record<string, unknown>).imagen_url_opcion || (padre ? (padre as Record<string, unknown>).imagen_url ?? (padre as Record<string, unknown>).imagen_url_opcion ?? null : null) || null,
           _seccion: seccion,
@@ -184,9 +201,9 @@ export default function ProductoVista({ rol }: { rol: string }) {
     if (!fracPreview) return;
     const { x, n: cant } = fracPreview;
     setFracPreview(null);
-    const pr = presentacionFraccion(margenes, {
-      costoBolsa: n(x._costo), contenidoBolsa: n(x.cantidad_fraccion), n: cant,
-      categoria: String(x.categoria ?? ""), tipo: x.tipo_fraccion ? String(x.tipo_fraccion) : null, impuestos: { ...x, tiene_iva: !!x.tiene_iva } as never,
+    const pr = precioFraccion(margenes, {
+      totalPadre: n(x._total), contenido: n(x.cantidad_fraccion), n: cant,
+      categoria: String(x.categoria ?? ""), tipo: x.tipo_fraccion ? String(x.tipo_fraccion) : null,
     });
     const r = await fetch("/api/stock/nuevo", {
       method: "POST", headers: { "Content-Type": "application/json" },

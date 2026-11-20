@@ -85,6 +85,8 @@ export const difiereDeLista = (costo: number, lista: number | null | undefined) 
 
 // Presentación x<n> de una fracción: costo = costo de la bolsa ÷ contenido × n; precio con el margen de fracción
 // de la categoría (fila x<n>, o la de su tipo). Sin contenido, costo o margen cargado, devuelve 0.
+// ATENCIÓN: `costoBolsa` es el costo NETO (X); el precio suma impuestos. La regla de Ly para los hijos usa el
+// Total del padre ya con impuestos → ver `costoFraccion` + `precioFraccion`.
 export function presentacionFraccion(margenes: MargenCategoria[], p: {
   costoBolsa: number; contenidoBolsa: number | null | undefined; n: number; categoria: string; tipo: string | null; impuestos: Impuestos;
 }) {
@@ -94,6 +96,27 @@ export function presentacionFraccion(margenes: MargenCategoria[], p: {
   const precio = m != null ? precioPublico(costoConImpuestos(costo, p.impuestos), m) : 0;
   return { n: p.n, costo, precio, reventa: precio > 0 ? precioReventa(precio, pctReventa(p.categoria)) : 0 };
 }
+
+// Regla de Ly (20/11): el costo de una fracción sale del TOTAL del padre (ya con impuestos), no del X.
+//   hijo = Total del padre / contenido del padre × fracción
+// El precio usa el margen de fracción de `margenes_categoria` (x1/x3/x5 o el tipo) y el redondeo a centena.
+export const costoFraccion = (totalPadre: number, contenido: number | null | undefined, n: number) =>
+  Number(contenido) > 0 && Number(totalPadre) > 0 && Number(n) > 0
+    ? Math.round((Number(totalPadre) / Number(contenido)) * Number(n) * 100) / 100
+    : 0;
+
+export function precioFraccion(margenes: MargenCategoria[], p: {
+  totalPadre: number; contenido: number | null | undefined; n: number; categoria: string; tipo: string | null;
+}) {
+  const costo = costoFraccion(p.totalPadre, p.contenido, p.n);
+  const m = costo > 0 ? margenSugerido(margenes, { categoria: p.categoria, es_fraccion: true, tipo_fraccion: p.tipo, cantidad_fraccion: p.n }) : null;
+  const precio = m != null ? precioPublico(costo, m) : 0;
+  return { n: p.n, costo, precio, reventa: precio > 0 ? precioReventaCentena(precio, p.categoria) : 0 };
+}
+
+// Reventa = % del público (87% artículos, 93% resto) con el mismo redondeo a centena que el público.
+export const precioReventaCentena = (publico: number, categoria: string | null | undefined) =>
+  publico > 0 ? Math.ceil((publico * pctReventa(categoria) / 100 - 0.000001) / 100) * 100 : 0;
 
 // Presentaciones (fraccionados) por categoría. Químicos: en unidades base (cc/g). Artículos y Alimentos: 1, 3 y 5.
 const OPCIONES_PRESENTACION: Record<string, number[]> = {
