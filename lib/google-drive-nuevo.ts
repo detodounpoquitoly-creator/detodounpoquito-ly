@@ -5,6 +5,7 @@
 // Si el token OAuth todavia es de solo lectura, la operacion reintenta con la cuenta de servicio:
 // asi el circuito viejo sigue andando hasta que se vuelva a autorizar.
 import { createSign } from 'crypto';
+import { accessTokenDeRefresh, refreshTokenPrioritario } from '@/lib/google-token';
 
 const SCOPE_ESCRITURA = 'https://www.googleapis.com/auth/drive';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -21,19 +22,12 @@ function leerCredencialEscritura(): ServiceAccount {
   return j;
 }
 
+// OAuth del administrador: primero el refresh token guardado en la base (el que tiene
+// el scope drive completo) y despues el de Vercel.
 async function tokenOAuth(): Promise<string | null> {
-  const id = process.env.GOOGLE_OAUTH_CLIENT_ID;
-  const secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
-  const refresh = process.env.GOOGLE_OAUTH_REFRESH_TOKEN;
-  if (!id || !secret || !refresh) return null;
-  const res = await fetch(TOKEN_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: id, client_secret: secret, refresh_token: refresh }),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.access_token) return null;
-  return data.access_token as string;
+  const refresh = await refreshTokenPrioritario();
+  if (!refresh) return null;
+  return accessTokenDeRefresh(refresh);
 }
 
 async function tokenCuentaServicio(): Promise<string | null> {
