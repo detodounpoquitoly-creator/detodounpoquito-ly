@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
+import { guardarRefreshToken } from '@/lib/google-token';
 
-// Vuelta de Google: intercambia el código por tokens y muestra el refresh token UNA vez
-// para que el administrador lo copie a Vercel. No se guarda en la base ni en logs.
+// Vuelta de Google: intercambia el código por tokens y guarda el refresh token cifrado
+// en la tabla configuracion (así la web puede escribir en Drive sin tocar Vercel).
+// Además lo muestra una vez, por si se quiere copiar a Vercel a mano.
 export async function GET(request: NextRequest) {
-  const { user, rol } = await usuarioActual();
+  const { user, rol, sb } = await usuarioActual();
   if (!user) return NextResponse.redirect(new URL('/login', request.url));
   if (rol !== 'administrador') return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
 
@@ -40,13 +42,25 @@ export async function GET(request: NextRequest) {
     return html('<h1>No se obtuvo refresh token</h1><p>Revocá el acceso de la app en tu cuenta de Google y volvé a autorizar (la pantalla de consentimiento debe pedirse de nuevo).</p>', 400);
   }
 
+  let guardadoEnBase = true;
+  try {
+    await guardarRefreshToken(sb, data.refresh_token);
+  } catch {
+    guardadoEnBase = false;
+  }
+
   const out = html(`
     <h1>Autorización lista</h1>
+    ${
+      guardadoEnBase
+        ? '<p>El acceso quedó guardado (cifrado) en la base: la web ya puede escribir en Drive sin que toques Vercel.</p>'
+        : '<p>No se pudo guardar en la base: copiá el valor de abajo a Vercel como <b>GOOGLE_OAUTH_REFRESH_TOKEN</b> (Producción) y volvé a desplegar.</p>'
+    }
     <p>Copiá este valor y guardalo en Vercel como <b>GOOGLE_OAUTH_REFRESH_TOKEN</b> (Producción). Se muestra una sola vez; recargar esta página no lo vuelve a mostrar.</p>
     <pre id="rt" style="white-space:pre-wrap;word-break:break-all;background:#111;color:#eee;padding:12px;border-radius:8px"></pre>
     <button onclick="navigator.clipboard.writeText(document.getElementById('rt').textContent)" style="padding:8px 12px">Copiar</button>
     <script>document.getElementById('rt').textContent = ${JSON.stringify(data.refresh_token)};</script>
-    <p>Después de cargarla, volvé a desplegar y probá el botón "Actualizar carpeta" en Drive.</p>`);
+    <p>Después: entrá a <b>/panel/laboratorio/listas-drive</b> y tocá "Aplicar en Drive" (crea Descartes/ y sube los _encabezados.json).</p>`);
   out.cookies.delete('drive_oauth_state');
   return out;
 }

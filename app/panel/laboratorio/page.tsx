@@ -14,6 +14,7 @@ const EN_PRUEBA = [
   { href: "/panel/proveedores-vista", titulo: "Vista de proveedores", detalle: "Consulta de proveedores y saldos (sólo lectura)." },
   { href: "/panel/gestor-precios", titulo: "Gestor de precios", detalle: "Aumentos masivos por proveedor o categoría." },
   { href: "/panel/imagenes", titulo: "Confirmar imágenes", detalle: "Elegir entre las fotos candidatas de cada producto (y ver los que no tienen imagen). No es el control de fotos del OCR. Fuera del menú." },
+  { href: "/panel/laboratorio/listas-drive", titulo: "Listas de precios en Drive", detalle: "Encabezado de cada lista (cuál columna es X) y archivo de las listas viejas en Descartes/." },
   { href: "/panel/crecimiento", titulo: "Recomendaciones", detalle: "Sugerencias para clientes. Fuera del menú (limpieza de pantallas)." },
 ];
 

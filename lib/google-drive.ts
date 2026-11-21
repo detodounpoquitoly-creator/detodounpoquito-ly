@@ -4,7 +4,9 @@
 //  2) Cuenta de servicio (fallback): GOOGLE_SERVICE_ACCOUNT_JSON o GOOGLE_SERVICE_ACCOUNT.
 import { createSign } from 'crypto';
 
-const SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+// Drive completo (no solo lectura): ademas de leer comprobantes y listas, la app
+// archiva listas viejas en Descartes/ y deja el _encabezados.json en cada carpeta.
+const SCOPE = 'https://www.googleapis.com/auth/drive';
 export const OAUTH_SCOPE = SCOPE;
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
