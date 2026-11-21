@@ -131,8 +131,15 @@ drop table if exists tmp_desc_renglon;
 --      - lista: el precio de lista es bruto => comparar contra X
 --    Además se agrega costo_base (X) para poder ver el bruto en la pantalla de Costos.
 --    Misma columnas y filtros que en producción (incluye descuento_pct y el >= 5).
+--    IMPORTANTE: se tiran y recrean (no CREATE OR REPLACE) porque PostgreSQL no deja
+--    cambiar el tipo de una columna de vista (costo_actual es numeric(12,2) en las de
+--    avisos y numeric en la de comprobantes). Primero se borran las que dependen.
 -- ─────────────────────────────────────────────────────────────────────────────
-create or replace view public.v_costos_comprobante as
+drop view if exists public.v_costos_subieron;
+drop view if exists public.v_costos_bajaron;
+drop view if exists public.v_costos_comprobante;
+
+create view public.v_costos_comprobante as
 SELECT DISTINCT ON (i.id_producto)
     i.id_producto,
     p.nombre,
@@ -161,7 +168,7 @@ WHERE c.estado::text = 'APROBADO'::text
   AND (i.importe_total / i.cantidad) >= 5::numeric
 ORDER BY i.id_producto, c.fecha_comprobante DESC, i.id_item DESC;
 
-create or replace view public.v_costos_bajaron with (security_invoker = true) as
+create view public.v_costos_bajaron with (security_invoker = true) as
 with docs as (
   select id_producto, 'comprobante'::text as fuente, numero_comprobante::text as documento, proveedor::text as proveedor,
          fecha_comprobante as fecha, costo_comprobante as costo, descuento_pct
@@ -185,7 +192,7 @@ with docs as (
   order by docs.id_producto, docs.fecha desc, docs.fuente
 )
 select u.id_producto, u.fuente, u.documento, u.proveedor, u.fecha, round(u.costo, 2) as costo,
-       x.actual as costo_actual,
+       x.actual::numeric(12,2) as costo_actual,
        round((((u.costo / x.actual) - (1)::numeric) * (100)::numeric), 1) as variacion_pct,
        u.descuento_pct
 from ultimo u
@@ -201,7 +208,7 @@ where x.actual > 0::numeric and u.costo > 0::numeric and u.costo < (x.actual * 0
   and not exists (select 1 from public.costos_baja_decision d
                   where d.id_producto = u.id_producto and d.fecha_fuente = u.fecha and d.costo_fuente = round(u.costo, 2));
 
-create or replace view public.v_costos_subieron with (security_invoker = true) as
+create view public.v_costos_subieron with (security_invoker = true) as
 with docs as (
   select id_producto, 'comprobante'::text as fuente, numero_comprobante::text as documento, proveedor::text as proveedor,
          fecha_comprobante as fecha, costo_comprobante as costo, descuento_pct
@@ -218,7 +225,7 @@ with docs as (
   order by docs.id_producto, docs.fecha desc, docs.fuente
 )
 select u.id_producto, u.fuente, u.documento, u.proveedor, u.fecha, round(u.costo, 2) as costo,
-       x.actual as costo_actual,
+       x.actual::numeric(12,2) as costo_actual,
        round((((u.costo / x.actual) - (1)::numeric) * (100)::numeric), 1) as variacion_pct,
        u.descuento_pct
 from ultimo u
@@ -233,6 +240,12 @@ cross join lateral (select case
 where x.actual > 0::numeric and u.costo > (x.actual * 1.001)
   and not exists (select 1 from public.costos_baja_decision d
                   where d.id_producto = u.id_producto and d.fecha_fuente = u.fecha and d.costo_fuente = round(u.costo, 2));
+
+-- Permisos: al tirar y recrear las vistas se pierden los grants. NO se le da acceso a
+-- anon (v_costos_comprobante corre con los permisos del dueño, vería todo).
+grant select on public.v_costos_comprobante to authenticated, service_role;
+grant select on public.v_costos_bajaron to authenticated, service_role;
+grant select on public.v_costos_subieron to authenticated, service_role;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 4. Al aprobar con "Aplica costos": el renglón ahora aporta X (bruto) y D%.
