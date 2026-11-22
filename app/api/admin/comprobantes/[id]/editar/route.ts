@@ -65,9 +65,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!Number.isInteger(idProv) || idProv <= 0) return NextResponse.json({ error: "Proveedor inválido" }, { status: 400 });
     cabeceraBase.id_proveedor = idProv;
   }
-  const cabeceraExtra = { ...cabeceraBase, perc_iibb: percIibb, perc_iva: percIva };
+  const cabeceraExtra: Record<string, unknown> = { ...cabeceraBase, perc_iibb: percIibb, perc_iva: percIva };
+  if (typeof body.imputa_costo === "boolean") cabeceraExtra.imputa_costo = body.imputa_costo;
+  // Modificación: cuándo y quién (columnas nuevas; si la base no las tiene se reintenta sin ellas).
+  const conModificacion = {
+    ...cabeceraExtra,
+    fecha_modificacion: new Date().toISOString(),
+    usuario_modificacion: (nombre || user.email || "admin").slice(0, 150),
+  };
 
-  let up = await sb.from("comprobantes_compra").update(cabeceraExtra).eq("id_comprobante", idComp);
+  let up = await sb.from("comprobantes_compra").update(conModificacion).eq("id_comprobante", idComp);
+  if (up.error && sinColumna(up.error)) up = await sb.from("comprobantes_compra").update(cabeceraExtra).eq("id_comprobante", idComp);
   if (up.error && sinColumna(up.error)) up = await sb.from("comprobantes_compra").update(cabeceraBase).eq("id_comprobante", idComp);
   if (up.error) {
     if (up.error.code === "23505") return NextResponse.json({ error: "Ya existe un comprobante con ese tipo y número para el proveedor" }, { status: 409 });

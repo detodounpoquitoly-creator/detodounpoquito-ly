@@ -7,7 +7,7 @@ const VALIDAS: string[] = [...SECCIONES.map((s) => s.k), ...CAMPOS_PRODUCTO.map(
 
 // Da de alta a un vendedor: crea la cuenta si no existe, o promueve a una cuenta ya registrada.
 // Solo lo puede hacer un administrador (se vuelve a comprobar acá, en el servidor).
-export async function altaVendedor(f: { nombre: string; email: string; password: string; permisos: string[] }): Promise<{ ok: boolean; msg: string }> {
+export async function altaVendedor(f: { nombre: string; email: string; password: string; permisos: string[]; administrador?: boolean }): Promise<{ ok: boolean; msg: string }> {
   const { rol } = await usuarioActual();
   if (rol !== "administrador") return { ok: false, msg: "No autorizado." };
 
@@ -29,7 +29,11 @@ export async function altaVendedor(f: { nombre: string; email: string; password:
     id = data.user.id;
   }
 
-  const { error } = await adm.from("perfiles").update({ rol: "vendedor", permisos, ...(ex ? {} : { nombre }) }).eq("id", id!);
+  // Administrador: solo lo concede otro administrador (ya comprobado arriba).
+  const esAdmin = f.administrador === true;
+  const { error } = await adm.from("perfiles").update({ rol: esAdmin ? "administrador" : "vendedor", permisos: esAdmin ? [] : permisos, ...(ex ? {} : { nombre }) }).eq("id", id!);
   if (error) return { ok: false, msg: error.message };
-  return { ok: true, msg: ex ? "Esa cuenta ya existía: ahora es vendedor." : "Vendedor creado. Pasale el correo y la contraseña inicial." };
+  await adm.from("auditoria").insert({ modulo: "Panel", accion: esAdmin ? "ALTA_ADMINISTRADOR" : "ALTA_VENDEDOR", descripcion: `${email} (${esAdmin ? "administrador" : "vendedor"})`, usuario_responsable: "admin" });
+  const rolTxt = esAdmin ? "Administrador" : "Vendedor";
+  return { ok: true, msg: ex ? `Esa cuenta ya existía: ahora es ${rolTxt.toLowerCase()}.` : `${rolTxt} creado. Pasale el correo y la contraseña inicial.` };
 }

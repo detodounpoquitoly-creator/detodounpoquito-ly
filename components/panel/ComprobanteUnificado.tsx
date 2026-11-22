@@ -9,6 +9,8 @@ type Comp = {
   subtotal: number; total_iva: number; total_percepciones: number; total_comprobante: number; estado: string;
   nota_revision: string | null; imputa_cta_cte: boolean; imputa_stock: boolean; cta_cte_aplicada_at: string | null;
   id_archivo_drive: string | null; perc_iibb?: number | null; perc_iva?: number | null;
+  imputa_costo?: boolean | null; fecha_registro?: string | null; fecha_modificacion?: string | null;
+  usuario_modificacion?: string | null; usuario_responsable?: string | null; aprobado_por?: string | null;
 };
 type ItemDb = {
   id_item: number; id_producto: number | null; descripcion_original: string; cantidad: number; precio_unitario: number;
@@ -38,6 +40,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [nota, setNota] = useState(comp.nota_revision ?? "");
   const [ctaCte, setCtaCte] = useState(!!comp.imputa_cta_cte);
   const [stock, setStock] = useState(!!comp.imputa_stock);
+  const [costo, setCosto] = useState(!!comp.imputa_costo);
   const [percFila, setPercFila] = useState<Record<number, { iibb: number; iva: number }>>({});
   const [filas, setFilas] = useState<Fila[]>(items.map((i) => ({
     id_item: i.id_item, descripcion: i.descripcion_original, id_producto: i.id_producto,
@@ -52,6 +55,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const nombreProd = useMemo(() => new Map(productos.map((p) => [p.id_producto, p.nombre])), [productos]);
   const costoProd = useMemo(() => new Map(costos.map((c) => [c.id_producto, Number(c.costo_unitario)])), [costos]);
 
+  const descuentoTotal = r2(filas.reduce((a, f) => a + f.cantidad * f.precio * f.dto / 100, 0));
+  const fh = (v?: string | null) => (v ? new Date(v).toLocaleString("es-AR") : "—");
   const sumaItems = r2(filas.reduce((a, f) => a + f.importe, 0));
   const subtotalN = num(subtotal), ivaN = num(iva), percIibbN = num(percIibb), percIvaN = num(percIva), totalN = num(total);
   const percTotal = r2(percIibbN + percIvaN);
@@ -129,7 +134,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
       body: JSON.stringify({
         tipo_comprobante: tipo, numero_comprobante: numero,
         fecha_comprobante: fecha, subtotal: subtotalN, total_iva: ivaN, perc_iibb: percIibbN, perc_iva: percIvaN,
-        total_comprobante: totalN, nota_revision: nota,
+        total_comprobante: totalN, nota_revision: nota, imputa_costo: costo,
         items: filas.map((f, idx) => ({
           id_item: f.id_item, cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto,
           importe_total: f.importe, iva_pct: f.iva, perc_iibb: perc[idx].iibb, perc_iva: perc[idx].iva,
@@ -176,16 +181,23 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
       </div>
 
       <div className="grid gap-3 rounded-xl border border-line bg-panel p-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="text-xs text-muted">Proveedor<input className={input} value={`${proveedor}${cuit ? ` (${cuit})` : ""}`} readOnly /></label>
-        <label className="text-xs text-muted">Tipo<input className={input} value={tipo} onChange={(e) => setTipo(e.target.value.toUpperCase())} disabled={!editable} /></label>
-        <label className="text-xs text-muted">Número<input className={input} value={numero} onChange={(e) => setNumero(e.target.value)} disabled={!editable} /></label>
-        <label className="text-xs text-muted">Fecha comprobante<input className={input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!editable} /></label>
+        <label className="text-xs text-muted">IdComprobantes *<input className={input} value={comp.id_comprobante} readOnly /></label>
+        <label className="text-xs text-muted">Fecha *<input className={input} value={fh(comp.fecha_registro)} readOnly /></label>
+        <label className="text-xs text-muted">Proveedor *<input className={input} value={proveedor} readOnly /></label>
+        <label className="text-xs text-muted">Cuit<input className={input} value={cuit ?? "—"} readOnly /></label>
+        <label className="text-xs text-muted">Tipo *<input className={input} value={tipo} onChange={(e) => setTipo(e.target.value.toUpperCase())} disabled={!editable} /></label>
+        <label className="text-xs text-muted">Numero *<input className={input} value={numero} onChange={(e) => setNumero(e.target.value)} disabled={!editable} /></label>
+        <label className="text-xs text-muted">Fecha Comprobante *<input className={input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!editable} /></label>
         <label className="text-xs text-muted">Subtotal<input className={numInput} value={subtotal} onChange={(e) => setSubtotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Descuento<input className={numInput} value={money(descuentoTotal)} readOnly /></label>
         <label className="text-xs text-muted">IVA<input className={numInput} value={iva} onChange={(e) => setIva(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
         <label className="text-xs text-muted">Perc. IIBB<input className={numInput} value={percIibb} onChange={(e) => setPercIibb(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
         <label className="text-xs text-muted">Perc. IVA<input className={numInput} value={percIva} onChange={(e) => setPercIva(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
-        <label className="text-xs text-muted">Total<input className={numInput} value={total} onChange={(e) => setTotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
-        <label className="text-xs text-muted">Notas<input className={input} value={nota} onChange={(e) => setNota(e.target.value)} disabled={!editable} /></label>
+        <label className="text-xs text-muted">Total *<input className={numInput} value={total} onChange={(e) => setTotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Nota<input className={input} value={nota} onChange={(e) => setNota(e.target.value)} disabled={!editable} /></label>
+        <label className="text-xs text-muted">Estado *<input className={input} value={comp.estado} readOnly /></label>
+        <label className="text-xs text-muted">Modificación (fecha y hora)<input className={input} value={fh(comp.fecha_modificacion)} readOnly /></label>
+        <label className="text-xs text-muted">Usuario<input className={input} value={comp.usuario_modificacion ?? comp.aprobado_por ?? comp.usuario_responsable ?? "—"} readOnly /></label>
       </div>
 
       {esBorrador && (
@@ -296,6 +308,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         </button>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={!editable} /> Cuenta corriente</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={!editable} /> Stock</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={!editable} /> Costo</label>
       </div>
     </div>
   );

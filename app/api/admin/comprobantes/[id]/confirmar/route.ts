@@ -47,6 +47,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (aCargado.error) return NextResponse.json({ error: aCargado.error.message }, { status: 500 });
   }
 
+  // Cuadre: subtotal + IVA + percepciones = total (las transferencias no llevan desglose).
+  if (!esTransferencia) {
+    const calc = Number(comp.subtotal) + Number(comp.total_iva) + Number(comp.perc_iibb ?? 0) + Number(comp.perc_iva ?? 0);
+    if (Math.abs(calc - Number(comp.total_comprobante)) > 1) {
+      return NextResponse.json({ error: "No cuadra: subtotal + IVA + percepciones no es igual al total. Guardá los importes y revisalos." }, { status: 422 });
+    }
+  }
+
   const { data: sinVincular } = await sb.from("items_compra").select("id_item")
     .eq("id_comprobante", idComp).is("id_producto", null)
     .not("estado_coincidencia", "in", '("CREAR_NUEVO","IGNORAR","DESCARTADO")').limit(1);

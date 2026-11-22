@@ -128,11 +128,13 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
   ],
   comprobantes: [
     { key: "id_comprobante", label: "IdComprobantes" },
+    { key: "fecha", label: "Fecha" },
     { key: "fecha_comprobante", label: "Fecha Comprobante" },
     { key: "tipo", label: "Tipo" },
     { key: "numero", label: "Numero" },
     { key: "proveedor", label: "Proveedor" },
     { key: "cuit", label: "Cuit" },
+    { key: "subtotal", label: "Subtotal" },
     { key: "descuento", label: "Descuento", grupo: "calculada" },
     { key: "iva", label: "IVA" },
     { key: "perc_iibb", label: "Perc. IIBB" },

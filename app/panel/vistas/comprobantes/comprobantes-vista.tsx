@@ -49,6 +49,8 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
     const pv = x._prov as { razon_social?: string; cuit?: string } | undefined;
     switch (key) {
       case "id_comprobante": return Number(x.id_comprobante);
+      case "fecha": return fechaHora(x.fecha_registro);
+      case "subtotal": return money(x.subtotal);
       case "fecha_comprobante": return fecha(x.fecha_comprobante);
       case "tipo": return String(x.tipo_comprobante ?? "—");
       case "numero": return String(x.numero_comprobante ?? "—");
@@ -64,8 +66,8 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
       case "efecto_cto": return si(x.imputa_costo);
       case "nota": return <span className="block max-w-48 truncate" title={String(x.nota_revision ?? "")}>{String(x.nota_revision ?? "") || "—"}</span>;
       case "estado": return String(x.estado ?? "—");
-      case "fecha_modificacion": return fechaHora(x.fecha_aprobacion ?? x.fecha_registro);
-      case "usuario": return String(x.aprobado_por ?? x.usuario_responsable ?? "—");
+      case "fecha_modificacion": return fechaHora(x.fecha_modificacion ?? x.fecha_aprobacion ?? x.fecha_registro);
+      case "usuario": return String(x.usuario_modificacion ?? x.aprobado_por ?? x.usuario_responsable ?? "—");
       default: return "—";
     }
   }
