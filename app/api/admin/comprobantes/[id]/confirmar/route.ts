@@ -8,6 +8,13 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 type Item = { id_item: number; id_producto: number | null; cantidad: number; factor_unidad: number; estado_coincidencia: string | null };
 
 const EXCLUIDO_CTA = 3;
+
+// accion_costo = "compara" en regla_impacto_proveedor: comparar contra la base y confirmar a mano (no aplicar solo).
+async function costoSoloComparar(sb: Awaited<ReturnType<typeof usuarioActual>>["sb"], idProveedor: number, tipo: string) {
+  const { data } = await sb.from("regla_impacto_proveedor").select("accion_costo")
+    .eq("id_proveedor", idProveedor).eq("tipo_comprobante", tipo).maybeSingle();
+  return data?.accion_costo === "compara";
+}
 const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -116,7 +123,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { data: itemsProd } = await sb.from("items_compra").select("id_producto").eq("id_comprobante", idComp);
   const ids = [...new Set((itemsProd ?? []).map((i) => i.id_producto).filter((x): x is number => !!x))];
   if (String(flags?.tipo_comprobante).startsWith("NOTA_")) pasos.push({ paso: "costos", ok: true, detalle: "Las notas no actualizan costos." });
-  else if (ids.length) {
+  else if (ids.length && await costoSoloComparar(sb, comp.id_proveedor, String(flags?.tipo_comprobante))) {
+    // Regla del proveedor "comparar": el costo no se aplica solo; se confirma en el panel renglón por renglón.
+    pasos.push({ paso: "costos", ok: true, detalle: `${ids.length} productos con costo para comparar y confirmar en el panel (botón Actualizar por renglón).` });
+  } else if (ids.length) {
     const r = await sb.rpc("aplicar_costos_comprobantes", { p_productos: ids });
     pasos.push({ paso: "costos", ok: !r.error, detalle: r.error?.message ?? `${r.data} costos actualizados de ${ids.length} productos.` });
   }
