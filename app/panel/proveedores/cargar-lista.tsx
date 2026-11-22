@@ -89,15 +89,17 @@ function BuscarProducto({ sugeridas, catalogo, valorActual, disabled, onElegir }
   );
 }
 
-export default function CargarLista({ proveedor, onCerrar, onListo }: {
+export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial }: {
   proveedor: { id_proveedor: number; razon_social: string }; onCerrar: () => void; onListo: () => void;
+  // Texto "descripcion;precio;codigo" leído del documento: llega cargado y listo para simular.
+  textoInicial?: string;
 }) {
-  const [texto, setTexto] = useState("");
+  const [texto, setTexto] = useState(textoInicial ?? "");
   const [nombre, setNombre] = useState(`Lista ${proveedor.razon_social} ${hoy()}`);
   const [fecha, setFecha] = useState(hoy());
-  const [sep, setSep] = useState("auto");
+  const [sep, setSep] = useState(textoInicial ? ";" : "auto");
   const [cab, setCab] = useState(false);
-  const [col, setCol] = useState({ descripcion: "1", precio: "2", codigo: "", descuento: "" });
+  const [col, setCol] = useState({ descripcion: "1", precio: "2", codigo: textoInicial ? "3" : "", descuento: "" });
   const [res, setRes] = useState<ResultadoLista | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

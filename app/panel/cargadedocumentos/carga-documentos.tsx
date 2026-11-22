@@ -18,6 +18,7 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
   // Ly: la carga se conecta con las 3 vistas: comprobante -> Ingresos, lista -> Listas, proveedor -> Proveedores.
   const [tipo, setTipo] = useState<"comprobante" | "lista">("comprobante");
   const [modalLista, setModalLista] = useState(false);
+  const [textoLista, setTextoLista] = useState("");
 
   function elegir(f: File | null) {
     setMsg("");
@@ -29,6 +30,22 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
   function descartar() {
     elegir(null);
     if (inputRef.current) inputRef.current.value = "";
+  }
+
+  async function leerLista() {
+    if (!prov) return setMsg("Elegí el proveedor.");
+    if (!file) return setMsg("Sacá la foto o elegí el archivo.");
+    setBusy(true); setMsg("Leyendo la lista…");
+    try {
+      const fd = new FormData();
+      fd.append("archivo", file);
+      const r = await fetch("/api/admin/listas/leer", { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setMsg(j.error ?? "No se pudo leer la lista"); return; }
+      setTextoLista(j.texto ?? "");
+      setMsg(`Se leyeron ${j.filas} productos${j.observaciones ? ` (${j.observaciones})` : ""}. Revisá y simulá.`);
+      setModalLista(true);
+    } finally { setBusy(false); }
   }
 
   async function crearBorrador() {
@@ -121,13 +138,21 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
           <span className="text-xs text-muted">Después completás tipo, número, fecha, totales e ítems, y aprobás. Los renglones se ven en Ingresos.</span>
         </div>
       ) : (
-        <p className="text-sm text-muted">La lista se carga con el buscador de coincidencias y sus renglones aparecen en <Link className="underline" href="/panel/vistas/lista">Listas</Link>. Si el proveedor es nuevo, crealo desde <Link className="underline" href="/panel/vistas/proveedor">Proveedores</Link>.</p>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <button onClick={leerLista} disabled={busy || !file || !prov} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+              {busy ? "Leyendo la lista…" : "Leer la lista y cargarla"}
+            </button>
+            <span className="text-xs text-muted">Se lee el archivo, se simula con las reglas de precios y se vincula a productos; no se escribe nada hasta Aplicar.</span>
+          </div>
+          <p className="text-sm text-muted">Los renglones aparecen en <Link className="underline" href="/panel/vistas/lista">Listas</Link>. Si el proveedor es nuevo, crealo desde <Link className="underline" href="/panel/vistas/proveedor">Proveedores</Link>.</p>
+        </div>
       )}
       {msg && <p className="text-sm font-semibold text-accent">{msg}</p>}
       {modalLista && prov && (() => {
         const p = proveedores.find((x) => String(x.id_proveedor) === prov);
         if (!p) return null;
-        return <CargarLista proveedor={p} onCerrar={() => setModalLista(false)}
+        return <CargarLista proveedor={p} textoInicial={textoLista || undefined} onCerrar={() => { setModalLista(false); setTextoLista(""); }}
           onListo={() => { setModalLista(false); setMsg("Lista cargada. Los renglones ya están en Listas."); }} />;
       })()}
     </div>
