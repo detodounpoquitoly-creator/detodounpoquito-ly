@@ -67,6 +67,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   const cabeceraExtra: Record<string, unknown> = { ...cabeceraBase, perc_iibb: percIibb, perc_iva: percIva };
   if (typeof body.imputa_costo === "boolean") cabeceraExtra.imputa_costo = body.imputa_costo;
+  // Efectos: se guardan con el borrador para que sobrevivan a recargar la página.
+  const efectos: Record<string, unknown> = {};
+  if (typeof body.imputa_cta_cte === "boolean") efectos.imputa_cta_cte = body.imputa_cta_cte;
+  if (typeof body.imputa_stock === "boolean") efectos.imputa_stock = body.imputa_stock;
+  Object.assign(cabeceraBase, efectos);
+  Object.assign(cabeceraExtra, efectos);
   // Modificación: cuándo y quién (columnas nuevas; si la base no las tiene se reintenta sin ellas).
   const conModificacion = {
     ...cabeceraExtra,

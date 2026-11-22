@@ -61,7 +61,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const subtotalN = num(subtotal), ivaN = num(iva), percIibbN = num(percIibb), percIvaN = num(percIva), totalN = num(total);
   const percTotal = r2(percIibbN + percIvaN);
   const totalCalc = r2(subtotalN + ivaN + percTotal);
-  const okItems = Math.abs(sumaItems - subtotalN) <= 1;
+  // Sin renglones cargados no hay suma que comparar: solo se exige que subtotal + IVA + percepciones = total.
+  const okItems = filas.length === 0 || Math.abs(sumaItems - subtotalN) <= 1;
   const okTotal = Math.abs(totalCalc - totalN) <= 1;
   const editable = comp.estado !== "APROBADO";
   const esBorrador = comp.estado === "BORRADOR";
@@ -134,7 +135,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
       body: JSON.stringify({
         tipo_comprobante: tipo, numero_comprobante: numero,
         fecha_comprobante: fecha, subtotal: subtotalN, total_iva: ivaN, perc_iibb: percIibbN, perc_iva: percIvaN,
-        total_comprobante: totalN, nota_revision: nota, imputa_costo: costo,
+        total_comprobante: totalN, nota_revision: nota, imputa_costo: costo, imputa_cta_cte: ctaCte, imputa_stock: stock,
         items: filas.map((f, idx) => ({
           id_item: f.id_item, cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto,
           importe_total: f.importe, iva_pct: f.iva, perc_iibb: perc[idx].iibb, perc_iva: perc[idx].iva,
@@ -146,6 +147,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     if (!res.ok && res.status !== 207) { setMsg(data.error ?? "No se pudo guardar"); return false; }
     if (res.status === 207) { setMsg(`Guardado con avisos: ${(data.errores ?? []).join("; ")}`); return true; }
     setMsg("Cambios guardados.");
+    router.refresh();
     return true;
   }
 
