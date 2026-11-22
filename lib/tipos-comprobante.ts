@@ -7,7 +7,7 @@ export const TIPOS_COMPROBANTE = [
   "FACTURA_A", "FACTURA_B", "FACTURA_C", "FACTURA_M", "FACTURA_X",
   "NOTA_CREDITO_A", "NOTA_CREDITO_B", "NOTA_CREDITO_C", "NOTA_CREDITO_M", "NOTA_CREDITO_X",
   "NOTA_DEBITO_A", "NOTA_DEBITO_B", "NOTA_DEBITO_C", "NOTA_DEBITO_M", "NOTA_DEBITO_X",
-  "REMITO", "REMITO_X", "PRESUPUESTO", "PEDIDO", "TICKET",
+  "COMPROBANTE_X", "REMITO", "REMITO_X", "PRESUPUESTO", "PEDIDO", "TICKET",
   "RECIBO_A", "RECIBO_B", "RECIBO_C", "RECIBO_X",
   "PAGO", "TRANSFERENCIA",
 ] as const;
@@ -20,6 +20,7 @@ const NOMBRES_BASE: Record<string, string> = {
   NOTA_DEBITO: "Nota de Débito",
   RECIBO: "Recibo",
   REMITO: "Remito",
+  COMPROBANTE_X: "Comprobante X",
   PRESUPUESTO: "Presupuesto",
   PEDIDO: "Pedido",
   TICKET: "Ticket",
@@ -50,7 +51,7 @@ export function labelTipoComprobante(t: string): string {
 export function movimientoDeTipo(t: string): Movimiento {
   const up = claveTipo(t);
   if (/^(PAGO|TRANSFERENCIA|RECIBO|NOTA_CREDITO)/.test(up)) return "haber";
-  if (/^(FACTURA|NOTA_DEBITO)/.test(up)) return "debe";
+  if (/^(FACTURA|NOTA_DEBITO|COMPROBANTE_X)/.test(up)) return "debe";
   return "neutral";
 }
 
