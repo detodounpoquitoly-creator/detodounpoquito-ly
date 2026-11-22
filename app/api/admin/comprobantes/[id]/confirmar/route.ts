@@ -72,14 +72,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   else if (comp.id_proveedor === EXCLUIDO_CTA) pasos.push({ paso: "cuenta_corriente", ok: true, detalle: "Proveedor excluido (3)." });
   else if (flags.cta_cte_aplicada_at) pasos.push({ paso: "cuenta_corriente", ok: true, detalle: "Ya imputado al aprobar." });
   else {
-    const sim = await sb.rpc("aplicar_cta_cte", { p_simular: true });
+    // Solo este comprobante: la simulación global contaba otros pendientes y nunca coincidía.
+    const sim = await sb.rpc("aplicar_cta_cte", { p_simular: true, p_id_comprobante: idComp });
     const r = (sim.data ?? {}) as { comprobantes?: number; ya_estaban?: number; deuda_neta?: number };
     const esperado = String(flags.tipo_comprobante).startsWith("NOTA_CREDITO") ? -Number(flags.total_comprobante) : Number(flags.total_comprobante);
     const coincide = Number(r.comprobantes) === 1 && Number(r.ya_estaban) === 0 && Math.abs(Number(r.deuda_neta) - esperado) <= 0.005;
     if (sim.error) pasos.push({ paso: "cuenta_corriente", ok: false, detalle: sim.error.message });
     else if (!coincide) pasos.push({ paso: "cuenta_corriente", ok: false, detalle: "No coincide la simulación: queda pendiente de aplicar." });
     else {
-      const real = await sb.rpc("aplicar_cta_cte", { p_simular: false });
+      const real = await sb.rpc("aplicar_cta_cte", { p_simular: false, p_id_comprobante: idComp });
       pasos.push({ paso: "cuenta_corriente", ok: !real.error, detalle: real.error?.message ?? "Imputado." });
     }
   }
