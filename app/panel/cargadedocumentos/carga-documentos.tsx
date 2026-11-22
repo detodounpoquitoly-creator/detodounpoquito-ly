@@ -48,6 +48,14 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) { setMsg(data.error ?? "No se pudo crear el borrador"); return; }
+      // Paso 1: el sistema lee el documento y completa los datos; si no puede, el borrador queda vacío para completar a mano.
+      setMsg("Leyendo el documento…");
+      const lec = await fetch(`/api/admin/comprobantes/${data.id_comprobante}/extraer`, { method: "POST" });
+      const lecData = await lec.json().catch(() => ({}));
+      if (lec.ok && lecData.documento === "lista") {
+        setMsg("El documento es una lista de precios: usá el tipo \"Lista de precios\".");
+        return;
+      }
       router.push(`/panel/ingreso/revision/${data.id_comprobante}`);
     } finally {
       setBusy(false);
