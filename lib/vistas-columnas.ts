@@ -2,7 +2,7 @@
 // Las claves son estables: se guardan en `configuracion` (vistas_columnas_<tabla>).
 export type ColumnaDef = { key: string; label: string; grupo?: "calculada" | "actual" | "accion" };
 
-export const TABLAS = ["producto", "ingresos", "lista", "proveedor", "tienda", "panel"] as const;
+export const TABLAS = ["producto", "ingresos", "lista", "proveedor", "comprobantes", "tienda", "panel"] as const;
 export type Tabla = (typeof TABLAS)[number];
 
 export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
@@ -126,6 +126,26 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
     { key: "modificacion", label: "Modificacion" },
     { key: "usuario", label: "Usuario" },
   ],
+  comprobantes: [
+    { key: "id_comprobante", label: "IdComprobantes" },
+    { key: "fecha_comprobante", label: "Fecha Comprobante" },
+    { key: "tipo", label: "Tipo" },
+    { key: "numero", label: "Numero" },
+    { key: "proveedor", label: "Proveedor" },
+    { key: "cuit", label: "Cuit" },
+    { key: "descuento", label: "Descuento", grupo: "calculada" },
+    { key: "iva", label: "IVA" },
+    { key: "perc_iibb", label: "Perc. IIBB" },
+    { key: "perc_iva", label: "Perc. IVA" },
+    { key: "total", label: "Total" },
+    { key: "efecto_cta", label: "Efectos: Cta" },
+    { key: "efecto_sto", label: "Efectos: Sto" },
+    { key: "efecto_cto", label: "Efectos: Cto" },
+    { key: "nota", label: "Nota" },
+    { key: "estado", label: "Estado" },
+    { key: "fecha_modificacion", label: "Fecha Modificacion" },
+    { key: "usuario", label: "Usuario" },
+  ],
   tienda: [
     { key: "todas", label: "Todas" },
     { key: "fraccionados", label: "Solo fraccionados (filtro)", grupo: "accion" },
@@ -160,6 +180,7 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
     { key: "vista_ingresos", label: "Ingresos (vista nueva)" },
     { key: "vista_lista", label: "Lista (vista nueva)" },
     { key: "vista_proveedor", label: "Proveedor (vista nueva)" },
+    { key: "vista_comprobantes", label: "Comprobantes (vista nueva)" },
   ],
 };
 
