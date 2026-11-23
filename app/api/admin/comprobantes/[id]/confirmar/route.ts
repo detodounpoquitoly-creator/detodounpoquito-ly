@@ -26,7 +26,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const idComp = parseInt(id);
   if (!idComp) return NextResponse.json({ error: "Comprobante inválido" }, { status: 400 });
 
-  let body: { nota?: string | null; cta_cte?: boolean; stock?: boolean } = {};
+  // paso 1: confirma los datos (requeridos) y deja el comprobante CARGADO, sin ningún efecto.
+  // paso 2: aplica los efectos (cuenta, stock y costo); solo sobre un comprobante ya confirmado en el paso 1.
+  // Sin paso: se hacen los dos seguidos (pantallas anteriores).
+  let body: { nota?: string | null; cta_cte?: boolean; stock?: boolean; paso?: 1 | 2 } = {};
   try { body = await req.json(); } catch { /* sin cuerpo */ }
 
   const pasos: { paso: string; ok: boolean; detalle: string }[] = [];
@@ -35,6 +38,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (errComp) return NextResponse.json({ error: errComp.message }, { status: 500 });
   if (!comp) return NextResponse.json({ error: "Comprobante no encontrado" }, { status: 404 });
   if (comp.estado === "APROBADO") return NextResponse.json({ error: "El comprobante ya está aprobado" }, { status: 409 });
+  if (body.paso === 2 && comp.estado !== "CARGADO") {
+    return NextResponse.json({ error: "Primero confirmá los datos del comprobante (paso 1): no se aplican efectos sin los requeridos completos." }, { status: 409 });
+  }
 
   // Un borrador recién capturado tiene número provisorio y totales en cero: no se aprueba así.
   // Ly: las transferencias (ej: Mercado Pago) no tienen número de factura: se les asigna TRANSF-<id>
@@ -52,6 +58,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     const aCargado = await sb.from("comprobantes_compra").update({ estado: "CARGADO" }).eq("id_comprobante", idComp);
     if (aCargado.error) return NextResponse.json({ error: aCargado.error.message }, { status: 500 });
+  }
+
+  // Paso 1 terminado: requeridos completos (proveedor, fecha, tipo, número, fecha del comprobante y total). Sin efectos.
+  if (body.paso === 1) {
+    const faltan = [
+      !comp.id_proveedor && "proveedor", !comp.tipo_comprobante && "tipo", !comp.fecha_comprobante && "fecha del comprobante",
+      (!comp.numero_comprobante || String(comp.numero_comprobante).startsWith("BORRADOR-")) && "número", !(Number(comp.total_comprobante) > 0) && "total",
+    ].filter(Boolean);
+    if (faltan.length) return NextResponse.json({ error: `Faltan requeridos: ${faltan.join(", ")}. No se puede avanzar.` }, { status: 422 });
+    await sb.from("auditoria").insert({ modulo: "COMPRAS", accion: "CONFIRMAR_DATOS", descripcion: `Comprobante ${comp.numero_comprobante} (id ${idComp}): datos confirmados (paso 1)`, usuario_responsable: (nombre || user.email || "admin").slice(0, 150) });
+    return NextResponse.json({ ok: true, paso: 1, estado: "CARGADO" });
   }
 
   // Cuadre: subtotal + IVA + percepciones = total (las transferencias no llevan desglose).

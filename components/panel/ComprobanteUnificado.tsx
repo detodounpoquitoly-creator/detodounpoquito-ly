@@ -151,6 +151,40 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     return true;
   }
 
+  // Paso 1: confirmar los datos (requeridos). No aplica ningún efecto.
+  async function confirmarDatos() {
+    if (faltaNumero && !esTransferencia) { setMsg("Falta el número del comprobante: no se puede avanzar."); return; }
+    if (faltaTotal) { setMsg("Falta el total: no se puede avanzar."); return; }
+    const ok = await guardar();
+    if (!ok) return;
+    setBusy("aprobar"); setMsg("");
+    const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paso: 1 }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy("");
+    if (!res.ok) { setMsg(data.error ?? "No se pudo confirmar los datos"); return; }
+    setMsg("Datos confirmados (paso 1). Ahora podés aplicar los efectos (paso 2).");
+    router.refresh();
+  }
+
+  // Paso 2: aplicar los efectos (cuenta, stock y costo) sobre un comprobante ya confirmado.
+  async function aplicarEfectos() {
+    if (!okTotal && !esTransferencia) { setMsg("Subtotal + IVA + percepciones no es igual al total: revisá los importes."); return; }
+    const ok = await guardar();
+    if (!ok) return;
+    setBusy("aprobar"); setMsg("");
+    const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paso: 2, nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy("");
+    if (!res.ok) { setMsg(data.error ?? "No se pudieron aplicar los efectos"); return; }
+    setMsg("Efectos aplicados (paso 2). " + ((data.pasos ?? []) as { detalle: string }[]).map((p) => p.detalle).join(" · "));
+    router.refresh();
+  }
+
   async function aprobar() {
     if (!esTransferencia && faltaNumero) { setMsg("Completá el número del comprobante antes de aprobar."); return; }
     if (faltaTotal) { setMsg("Completá el total del comprobante antes de aprobar."); return; }
@@ -304,9 +338,15 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <button onClick={guardar} disabled={!editable || busy !== ""} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-40">
           {busy === "guardar" ? "Guardando…" : "Guardar cambios"}
         </button>
-        <button onClick={aprobar} disabled={!puedeAprobar || busy !== ""} title="Finaliza la aprobación y aplica los efectos (cuenta, stock y costos)"
+        <button onClick={confirmarDatos} disabled={!editable || comp.estado === "CARGADO" || faltaTotal || (faltaNumero && !esTransferencia) || busy !== ""}
+          title="Paso 1: confirma los requeridos (proveedor, fecha, tipo, número, fecha del comprobante y total). No aplica efectos."
           className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
-          {busy === "aprobar" ? "Completando…" : "Completar"}
+          {comp.estado === "CARGADO" ? "Datos confirmados ✓" : "1 · Confirmar datos"}
+        </button>
+        <button onClick={aplicarEfectos} disabled={!editable || comp.estado !== "CARGADO" || busy !== ""}
+          title="Paso 2: aplica los efectos marcados (cuenta, stock y costo). Solo con los datos confirmados."
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+          {busy === "aprobar" ? "Aplicando…" : "2 · Aplicar efectos"}
         </button>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={!editable} /> Cuenta corriente</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={!editable} /> Stock</label>
