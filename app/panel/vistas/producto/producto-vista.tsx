@@ -41,7 +41,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
         traerTodo<Prod>((a, b) => sb.from("precios").select("*").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("ofertas").select("id_producto,precio_oferta,activa,desde,hasta").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("v_compra_sugerida").select("id_producto,sugerido").range(a, b)),
-        traerTodo<Prod>((a, b) => sb.from("alias_producto_proveedor").select("id_producto,id_proveedor,descripcion_original").range(a, b)),
+        traerTodo<Prod>((a, b) => sb.from("alias_producto_proveedor").select("id_alias,id_producto,id_proveedor,descripcion_original").order("id_alias").range(a, b)),
         sb.from("margenes_categoria").select("categoria,presentacion,margen"),
       ]);
       const margenes = (mg.data ?? []) as { categoria: string; presentacion: string; margen: number }[];
@@ -53,9 +53,11 @@ export default function ProductoVista({ rol }: { rol: string }) {
       const prov = new Map<number, number>();
       // El proveedor del producto es el de su primer alias; "Nombre en el Proveedor" es la descripción de ese alias.
       const nombreProv = new Map<number, string>();
+      const aliasId = new Map<number, number>();
       for (const a of (al.data ?? [])) if (a.id_producto && a.id_proveedor && !prov.has(n(a.id_producto))) {
         prov.set(n(a.id_producto), n(a.id_proveedor));
         nombreProv.set(n(a.id_producto), String(a.descripcion_original ?? ""));
+        aliasId.set(n(a.id_producto), n(a.id_alias));
       }
       const porId = new Map((p.data ?? []).map((x) => [n(x.id_producto), x]));
       setFilas((p.data ?? []).map((x) => {
@@ -93,6 +95,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
           _comprar: comprar.get(id) ?? 0,
           _id_proveedor: prov.get(id) ?? 0,
           _nombre_proveedor: nombreProv.get(id) ?? "",
+          _alias_id: aliasId.get(id) ?? 0,
           // MargOfe: margen de la oferta sobre el costo total (para crear ofertas).
           _marg_ofe: (ofertas.get(id) ?? 0) > 0 && total > 0 ? Math.round(((ofertas.get(id) ?? 0) / total - 1) * 10000) / 100 : null,
           _costo: base,
@@ -180,13 +183,16 @@ export default function ProductoVista({ rol }: { rol: string }) {
       if (!idProv) { setMsg("El producto no tiene proveedor: elegilo primero."); return; }
       if (!nombre) { setMsg("El nombre en el proveedor no puede quedar vacío."); return; }
       const sb = supabaseBrowser();
-      const actual = String(x._nombre_proveedor ?? "");
-      const q = actual
-        ? sb.from("alias_producto_proveedor").update({ descripcion_original: nombre }).eq("id_producto", n(x.id_producto)).eq("id_proveedor", idProv).eq("descripcion_original", actual)
-        : sb.from("alias_producto_proveedor").insert({ id_producto: n(x.id_producto), id_proveedor: idProv, descripcion_original: nombre, usuario_responsable: "vista producto" });
-      const { error } = await q;
-      setMsg(error ? error.message : `${String(x.nombre)} · nombre en el proveedor guardado`);
-      if (!error) router.refresh();
+      const idAlias = n(x._alias_id);
+      // Se actualiza por el id del alias (no por su nombre anterior) y se confirma que una fila cambió de verdad.
+      const res = idAlias
+        ? await sb.from("alias_producto_proveedor").update({ descripcion_original: nombre }).eq("id_alias", idAlias).select("id_alias")
+        : await sb.from("alias_producto_proveedor").insert({ id_producto: n(x.id_producto), id_proveedor: idProv, descripcion_original: nombre, usuario_responsable: "vista producto" }).select("id_alias");
+      if (res.error) { setMsg(res.error.message); return; }
+      if (!res.data?.length) { setMsg("No se pudo guardar el nombre en el proveedor (sin permiso o alias inexistente)."); return; }
+      const nuevoId = n(res.data[0].id_alias);
+      setFilas((fs) => fs.map((f) => n(f.id_producto) === n(x.id_producto) ? { ...f, _nombre_proveedor: nombre, _alias_id: nuevoId } : f));
+      setMsg(`${String(x.nombre)} · nombre en el proveedor guardado`);
       return;
     }
     const v = ed.tipo === "number" ? Number(valor) : valor;
