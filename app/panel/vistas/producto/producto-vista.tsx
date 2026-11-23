@@ -122,6 +122,9 @@ export default function ProductoVista({ rol }: { rol: string }) {
   // Columnas editables: tabla/campo donde se guarda. Calculadas y auditoría nunca se editan.
   const EDITABLE: Record<string, { tabla: "productos" | "precios" | "alias"; campo: string; tipo?: "number" | "date" | "bool" }> = {
     nombre_proveedor: { tabla: "alias", campo: "descripcion_original" },
+    id_marca: { tabla: "productos", campo: "marca" },
+    id_categoria: { tabla: "productos", campo: "categoria" },
+    id_unid_med: { tabla: "productos", campo: "tipo_fraccion" },
     sku: { tabla: "productos", campo: "codigo_interno" },
     producto: { tabla: "productos", campo: "nombre" },
     descripcion: { tabla: "productos", campo: "descripcion" },
@@ -251,6 +254,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       iva: "tiene_iva", piibb: "percepcion_pct", piva: "retencion_pct", stmin: "stock_minimo", stock: "_stock",
       vencimiento: "vencimiento", cantidad: "cantidad_fraccion", unid_factor: "cantidad_fraccion", web: "visible_web",
       id_seccion: "_seccion", estado: "estado", insumo: "es_insumo", imagen: "imagen_url", nombre_proveedor: "_nombre_proveedor",
+      id_marca: "marca", id_categoria: "categoria", id_unid_med: "tipo_fraccion",
     } as Record<string, string>)[cfg.key] ?? cfg.key];
     const inputCls = "w-full min-w-24 rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs";
     if (cfg.key === "imagen") {

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import FechaCompacta from "@/components/panel/FechaCompacta";
+import CeldaEdit, { type TipoCelda } from "@/components/panel/CeldaEdit";
 import { calcular, IVA_DEFAULT } from "@/lib/calculos-costos";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
@@ -25,6 +26,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
   const [filtroEstado, setFiltroEstado] = useState("");
   const [filtroTipo, setFiltroTipo] = useState("");
   const [msg, setMsg] = useState("");
+  const [rev, setRev] = useState(0); // al guardar una celda se vuelve a leer todo
 
   useEffect(() => {
     let vivo = true;
@@ -90,11 +92,76 @@ export default function IngresosVista({ rol }: { rol: string }) {
       setCargando(false);
     })();
     return () => { vivo = false; };
-  }, []);
+  }, [rev]);
 
   async function guardarVencimiento(x: Fila, iso: string) {
     const { error } = await supabaseBrowser().from("productos").update({ vencimiento: iso }).eq("id_producto", n(x.id_producto));
     setMsg(error ? error.message : "Vencimiento guardado");
+  }
+
+  // Columnas editables: cómo se edita cada una. Lo calculado (totales, "Act", efectos) nunca se edita.
+  const EDIT: Record<string, { tipo: TipoCelda; valor: string; opciones?: { v: string; l: string }[] }> = {
+    id_producto: { tipo: "numero", valor: "id_producto" },
+    icantidad: { tipo: "numero", valor: "_icantidad" },
+    unit_costo: { tipo: "numero", valor: "_unit_costo" },
+    descuento: { tipo: "numero", valor: "_descuento" },
+    iva: { tipo: "numero", valor: "_iva" },
+    piibb: { tipo: "numero", valor: "_piibb" },
+    piva: { tipo: "numero", valor: "_piva" },
+    estado: { tipo: "select", valor: "_estado", opciones: ["COINCIDE", "MANUAL", "SIN_COINCIDENCIA", "IGNORAR", "DESCARTADO"].map((v) => ({ v, l: v })) },
+    comprobante: { tipo: "texto", valor: "_comprobante" },
+    fecha: { tipo: "fecha", valor: "_fecha" },
+    tipo_comp: { tipo: "texto", valor: "_tipo_comp" },
+    nota: { tipo: "texto", valor: "_nota" },
+    ean: { tipo: "texto", valor: "_ean" },
+    insumo: { tipo: "bool", valor: "_act_insumo" },
+  };
+
+  async function editar(x: Fila, key: string, valor: string | boolean): Promise<string | null> {
+    const sb = supabaseBrowser();
+    const idItem = n(x.id_item), idComp = n(x.id_comprobante), idProd = n(x.id_producto);
+    const num = Number(String(valor).replace(",", "."));
+    const esNum = Number.isFinite(num) && String(valor).trim() !== "";
+    const importe = (cant: number, precio: number, dto: number) => Math.round(cant * precio * (1 - dto / 100) * 100) / 100;
+    let error: { message: string } | null = null;
+    const item = async (campos: Record<string, unknown>) => {
+      const cant = (campos.cantidad as number | undefined) ?? n(x.cantidad);
+      const precio = (campos.precio_unitario as number | undefined) ?? n(x.precio_unitario);
+      const dto = (campos.descuento_pct as number | undefined) ?? n(x.descuento_pct);
+      ({ error } = await sb.from("items_compra").update({ ...campos, importe_total: importe(cant, precio, dto) }).eq("id_item", idItem));
+    };
+    switch (key) {
+      case "icantidad": if (!esNum || num <= 0) return "Cantidad inválida"; await item({ cantidad: num }); break;
+      case "unit_costo": if (!esNum || num < 0) return "Costo inválido"; await item({ precio_unitario: num }); break;
+      case "descuento": if (!esNum || num < 0 || num >= 100) return "Descuento entre 0 y 99,99"; await item({ descuento_pct: num }); break;
+      case "iva": if (!esNum || num < 0 || num > 100) return "IVA entre 0 y 100"; ({ error } = await sb.from("items_compra").update({ iva_pct: num }).eq("id_item", idItem)); break;
+      case "piibb": if (!esNum || num < 0) return "Valor inválido"; ({ error } = await sb.from("items_compra").update({ perc_iibb: num }).eq("id_item", idItem)); break;
+      case "piva": if (!esNum || num < 0) return "Valor inválido"; ({ error } = await sb.from("items_compra").update({ perc_iva: num }).eq("id_item", idItem)); break;
+      case "id_producto": {
+        if (!esNum || !Number.isInteger(num) || num <= 0) return "IdProducto inválido";
+        const { data: p } = await sb.from("productos").select("id_producto").eq("id_producto", num).maybeSingle();
+        if (!p) return "No existe ese producto";
+        ({ error } = await sb.from("items_compra").update({ id_producto: num, estado_coincidencia: "MANUAL" }).eq("id_item", idItem));
+        break;
+      }
+      case "estado": ({ error } = await sb.from("items_compra").update({ estado_coincidencia: String(valor) }).eq("id_item", idItem)); break;
+      case "comprobante": {
+        const v = String(valor).trim();
+        if (!v || /^(BORRADOR|TRANSF)-/.test(v)) return "Es el número que trae el comprobante (no un ID del sistema)";
+        ({ error } = await sb.from("comprobantes_compra").update({ numero_comprobante: v }).eq("id_comprobante", idComp));
+        break;
+      }
+      case "fecha": if (!/^\d{4}-\d{2}-\d{2}$/.test(String(valor))) return "Fecha inválida"; ({ error } = await sb.from("comprobantes_compra").update({ fecha_comprobante: String(valor) }).eq("id_comprobante", idComp)); break;
+      case "tipo_comp": if (!String(valor).trim()) return "Tipo vacío"; ({ error } = await sb.from("comprobantes_compra").update({ tipo_comprobante: String(valor).trim().toUpperCase() }).eq("id_comprobante", idComp)); break;
+      case "nota": ({ error } = await sb.from("comprobantes_compra").update({ nota_revision: String(valor).trim() || null }).eq("id_comprobante", idComp)); break;
+      case "ean": ({ error } = await sb.from("productos").update({ codigo_ean: String(valor).trim() || null }).eq("id_producto", idProd)); break;
+      case "insumo": ({ error } = await sb.from("productos").update({ es_insumo: valor === true }).eq("id_producto", idProd)); break;
+      default: return "Esta columna no se edita";
+    }
+    if (error) return (error as { message: string }).message;
+    setMsg("Guardado");
+    setRev((r) => r + 1);
+    return null;
   }
 
   function celda(key: string, x: Fila): React.ReactNode {
@@ -182,7 +249,10 @@ export default function IngresosVista({ rol }: { rol: string }) {
                     {c.key === "vencimiento"
                       ? <FechaCompacta valor={x._vencimiento ? String(x._vencimiento).slice(0, 10) : null}
                           onGuardar={c.editable ? (iso) => guardarVencimiento(x, iso) : undefined} />
-                      : celda(c.key, x)}
+                      : c.editable && EDIT[c.key]
+                        ? <CeldaEdit key={`${n(x.id_item)}-${c.key}-${String(x[EDIT[c.key].valor] ?? "")}`} valor={x[EDIT[c.key].valor] as string | number | boolean | null} tipo={EDIT[c.key].tipo}
+                            opciones={EDIT[c.key].opciones} onGuardar={(v) => editar(x, c.key, v)} />
+                        : celda(c.key, x)}
                   </td>)}
                 </tr>
               ))}

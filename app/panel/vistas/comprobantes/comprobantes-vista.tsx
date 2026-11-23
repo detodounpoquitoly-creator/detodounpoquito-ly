@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { CATALOGOS } from "@/lib/vistas-columnas";
 import { useColumnas } from "@/lib/use-columnas";
+import CeldaEdit, { type TipoCelda } from "@/components/panel/CeldaEdit";
 
 type Fila = Record<string, unknown>;
 const money = (v: unknown) => Number(v ?? 0).toLocaleString("es-AR", { style: "currency", currency: "ARS" });
@@ -21,6 +22,9 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
   const [q, setQ] = useState("");
   const [estado, setEstado] = useState("todos");
   const [tipo, setTipo] = useState("todos");
+  const [msg, setMsg] = useState("");
+  const [rev, setRev] = useState(0); // al guardar una celda se vuelve a leer todo
+  const [provOpc, setProvOpc] = useState<{ v: string; l: string }[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -31,6 +35,7 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
         sb.from("items_compra").select("id_comprobante,cantidad,precio_unitario,descuento_pct").gt("descuento_pct", 0).limit(20000),
       ]);
       const prov = new Map((p.data ?? []).map((x) => [Number(x.id_proveedor), x]));
+      setProvOpc((p.data ?? []).map((x) => ({ v: String(x.id_proveedor), l: String(x.razon_social) })).sort((a, b) => a.l.localeCompare(b.l)));
       const desc = new Map<number, number>();
       for (const i of it.data ?? []) {
         const imp = Number(i.cantidad) * Number(i.precio_unitario) * Number(i.descuento_pct) / 100;
@@ -43,7 +48,53 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
       })));
       setCargando(false);
     })();
-  }, []);
+  }, [rev]);
+
+  // Columnas editables. Se guardan con la ruta de edición del comprobante (valida, audita y sella la modificación).
+  // Un comprobante aprobado ya aplicó sus efectos: ahí solo se edita la nota.
+  const EDIT: Record<string, { tipo: TipoCelda; valor: string; campo: string; num?: boolean; soloNota?: boolean }> = {
+    fecha_comprobante: { tipo: "fecha", valor: "fecha_comprobante", campo: "fecha_comprobante" },
+    tipo: { tipo: "texto", valor: "tipo_comprobante", campo: "tipo_comprobante" },
+    numero: { tipo: "texto", valor: "numero_comprobante", campo: "numero_comprobante" },
+    proveedor: { tipo: "select", valor: "id_proveedor", campo: "id_proveedor", num: true },
+    subtotal: { tipo: "numero", valor: "subtotal", campo: "subtotal", num: true },
+    iva: { tipo: "numero", valor: "total_iva", campo: "total_iva", num: true },
+    perc_iibb: { tipo: "numero", valor: "perc_iibb", campo: "perc_iibb", num: true },
+    perc_iva: { tipo: "numero", valor: "perc_iva", campo: "perc_iva", num: true },
+    total: { tipo: "numero", valor: "total_comprobante", campo: "total_comprobante", num: true },
+    efecto_cta: { tipo: "bool", valor: "imputa_cta_cte", campo: "imputa_cta_cte" },
+    efecto_sto: { tipo: "bool", valor: "imputa_stock", campo: "imputa_stock" },
+    efecto_cto: { tipo: "bool", valor: "imputa_costo", campo: "imputa_costo" },
+    nota: { tipo: "texto", valor: "nota_revision", campo: "nota_revision", soloNota: true },
+  };
+
+  async function editar(x: Fila, key: string, valor: string | boolean): Promise<string | null> {
+    const cfg = EDIT[key];
+    if (!cfg) return "Esta columna no se edita";
+    const id = Number(x.id_comprobante);
+    let dato: string | number | boolean = valor;
+    if (cfg.num) {
+      const v = Number(String(valor).replace(",", "."));
+      if (!Number.isFinite(v) || String(valor).trim() === "" || (key !== "proveedor" && v < 0)) return "Valor inválido";
+      dato = v;
+    }
+    if (key === "numero" && (/^(BORRADOR|TRANSF)-/.test(String(valor).trim()) || !String(valor).trim())) return "Es el número que trae el comprobante (no un ID del sistema)";
+    if (key === "nota" && x.estado === "APROBADO") {
+      const sb = supabaseBrowser();
+      const { error } = await sb.from("comprobantes_compra").update({ nota_revision: String(valor).trim() || null, fecha_modificacion: new Date().toISOString() }).eq("id_comprobante", id);
+      if (error) return error.message;
+    } else {
+      const r = await fetch(`/api/admin/comprobantes/${id}/editar`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [cfg.campo]: dato }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok && r.status !== 207) return j.error ?? "No se pudo guardar";
+    }
+    setMsg("Guardado");
+    setRev((n) => n + 1);
+    return null;
+  }
 
   function celda(x: Fila, key: string): React.ReactNode {
     const pv = x._prov as { razon_social?: string; cuit?: string } | undefined;
@@ -105,6 +156,7 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
           {tipos.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
       </div>
+      {msg && <p className="rounded border border-line bg-panel p-2 text-sm">{msg}</p>}
       {cargandoCols || cargando ? <p className="text-sm text-muted">Cargando…</p>
       : cols.length === 0 ? (
         <div className="rounded-xl border border-line bg-panel p-6 text-sm text-muted">
@@ -120,7 +172,16 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
             <tbody>
               {visibles.map((x) => (
                 <tr key={Number(x.id_comprobante)} className="border-t border-line hover:bg-hover/30">
-                  {cols.map((c) => <td key={c.key} className="whitespace-nowrap p-2 font-mono">{celda(x, c.key)}</td>)}
+                  {cols.map((c) => {
+                    const e = EDIT[c.key];
+                    const puede = !!e && c.editable && (x.estado !== "APROBADO" || !!e.soloNota);
+                    return <td key={c.key} className="whitespace-nowrap p-2 font-mono">
+                      {puede
+                        ? <CeldaEdit key={`${Number(x.id_comprobante)}-${c.key}-${String(x[e.valor] ?? "")}`} valor={x[e.valor] as string | number | boolean | null} tipo={e.tipo}
+                            opciones={c.key === "proveedor" ? provOpc : undefined} onGuardar={(v) => editar(x, c.key, v)} />
+                        : celda(x, c.key)}
+                    </td>;
+                  })}
                   <td className="p-2"><Link className="underline" href={`/panel/ingreso/revision/${Number(x.id_comprobante)}`}>Abrir</Link></td>
                 </tr>
               ))}

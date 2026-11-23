@@ -6,6 +6,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS } from "@/lib/vistas-columnas";
 import { useColumnas } from "@/lib/use-columnas";
+import CeldaEdit, { type TipoCelda } from "@/components/panel/CeldaEdit";
 import { calcular, IVA_DEFAULT } from "@/lib/calculos-costos";
 
 type Fila = Record<string, unknown>;
@@ -23,6 +24,8 @@ export default function ListaVista({ rol }: { rol: string }) {
   const [q, setQ] = useState("");
   const [proveedor, setProveedor] = useState("");
   const [marcados, setMarcados] = useState<Set<number>>(new Set());
+  const [msg, setMsg] = useState("");
+  const [rev, setRev] = useState(0); // al guardar una celda se vuelve a leer todo
 
   useEffect(() => {
     let vivo = true;
@@ -94,7 +97,37 @@ export default function ListaVista({ rol }: { rol: string }) {
       setCargando(false);
     })();
     return () => { vivo = false; };
-  }, []);
+  }, [rev]);
+
+  // Columnas editables. El Nro y el IdLista son automáticos y solo identifican: no se editan. Lo calculado tampoco.
+  const EDIT: Record<string, { tipo: TipoCelda; valor: string }> = {
+    unit_costo: { tipo: "numero", valor: "_unit_costo" },
+    descuento: { tipo: "numero", valor: "_descuento" },
+    lista: { tipo: "fecha", valor: "_lista" },
+    usuario: { tipo: "texto", valor: "usuario_responsable" },
+    ean: { tipo: "texto", valor: "_ean" },
+    insumo: { tipo: "bool", valor: "_insumo" },
+  };
+
+  async function editar(x: Fila, key: string, valor: string | boolean): Promise<string | null> {
+    const sb = supabaseBrowser();
+    const num = Number(String(valor).replace(",", "."));
+    const esNum = Number.isFinite(num) && String(valor).trim() !== "";
+    let error: { message: string } | null = null;
+    switch (key) {
+      case "unit_costo": if (!esNum || num <= 0) return "Costo inválido"; ({ error } = await sb.from("historial_costos_producto").update({ precio_unitario: num }).eq("id_historial", n(x.id_historial))); break;
+      case "descuento": if (!esNum || num < 0 || num >= 100) return "Descuento entre 0 y 99,99"; ({ error } = await sb.from("historial_costos_producto").update({ descuento_pct: num }).eq("id_historial", n(x.id_historial))); break;
+      case "lista": if (!/^\d{4}-\d{2}-\d{2}$/.test(String(valor))) return "Fecha inválida"; ({ error } = await sb.from("historial_costos_producto").update({ fecha_documento: String(valor) }).eq("id_historial", n(x.id_historial))); break;
+      case "usuario": ({ error } = await sb.from("historial_costos_producto").update({ usuario_responsable: String(valor).trim() || null }).eq("id_historial", n(x.id_historial))); break;
+      case "ean": ({ error } = await sb.from("productos").update({ codigo_ean: String(valor).trim() || null }).eq("id_producto", n(x.id_producto))); break;
+      case "insumo": ({ error } = await sb.from("productos").update({ es_insumo: valor === true }).eq("id_producto", n(x.id_producto))); break;
+      default: return "Esta columna no se edita";
+    }
+    if (error) return (error as { message: string }).message;
+    setMsg("Guardado");
+    setRev((r) => r + 1);
+    return null;
+  }
 
   function celda(key: string, x: Fila): React.ReactNode {
     const v = (k: string) => x[k];
@@ -163,6 +196,7 @@ export default function ListaVista({ rol }: { rol: string }) {
         <button onClick={() => setMarcados(new Set())} className="rounded-md border border-line px-3 py-2 text-sm hover:bg-hover">Desmarcar todos</button>
         <span className="text-sm text-muted">{marcados.size} marcados</span>
       </div>
+      {msg && <p className="rounded border border-line bg-panel p-2 text-sm">{msg}</p>}
       {cargandoCols || cargando ? <p className="text-sm text-muted">Cargando…</p>
       : cols.length === 0 ? (
         <div className="rounded-xl border border-line bg-panel p-6 text-sm text-muted">
@@ -177,7 +211,12 @@ export default function ListaVista({ rol }: { rol: string }) {
             <tbody>
               {visibles.slice(0, 500).map((x, i) => (
                 <tr key={i} className="border-t border-line hover:bg-hover/30">
-                  {cols.map((c) => <td key={c.key} className="whitespace-nowrap p-2 font-mono">{celda(c.key, x)}</td>)}
+                  {cols.map((c) => <td key={c.key} className="whitespace-nowrap p-2 font-mono">
+                    {c.editable && EDIT[c.key]
+                      ? <CeldaEdit key={`${n(x.id_historial)}-${c.key}-${String(x[EDIT[c.key].valor] ?? "")}`} valor={x[EDIT[c.key].valor] as string | number | boolean | null} tipo={EDIT[c.key].tipo}
+                          onGuardar={(v) => editar(x, c.key, v)} />
+                      : celda(c.key, x)}
+                  </td>)}
                 </tr>
               ))}
             </tbody>
