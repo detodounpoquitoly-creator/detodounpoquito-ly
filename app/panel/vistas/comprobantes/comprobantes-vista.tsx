@@ -53,7 +53,8 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
       case "subtotal": return money(x.subtotal);
       case "fecha_comprobante": return fecha(x.fecha_comprobante);
       case "tipo": return String(x.tipo_comprobante ?? "—");
-      case "numero": return String(x.numero_comprobante ?? "—");
+      // El número es el que trae el comprobante. Un ID del sistema (TRANSF-…, BORRADOR-…) no es un número: se muestra sin número.
+      case "numero": return /^(BORRADOR|TRANSF)-/.test(String(x.numero_comprobante ?? "")) ? <span className="text-muted" title={`ID del sistema: ${String(x.numero_comprobante)}`}>sin número</span> : String(x.numero_comprobante ?? "—");
       case "proveedor": return pv?.razon_social ?? "—";
       case "cuit": return pv?.cuit ?? "—";
       case "descuento": return money(x._descuento);

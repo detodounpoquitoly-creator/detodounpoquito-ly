@@ -43,15 +43,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   // Un borrador recién capturado tiene número provisorio y totales en cero: no se aprueba así.
-  // Ly: las transferencias (ej: Mercado Pago) no tienen número de factura: se les asigna TRANSF-<id>
-  // y se aprueban con el total, sin exigir el número ni ítems.
+  // El número es el que trae el comprobante (en una transferencia, el número de operación), nunca un ID del sistema.
+  // Una transferencia se aprueba con el total, sin ítems.
   const esTransferencia = /transferencia/i.test(String(comp.tipo_comprobante ?? ""));
   if (comp.estado === "BORRADOR") {
-    if (esTransferencia && String(comp.numero_comprobante).startsWith("BORRADOR-")) {
-      const fijar = await sb.from("comprobantes_compra").update({ numero_comprobante: `TRANSF-${idComp}` }).eq("id_comprobante", idComp);
-      if (fijar.error) return NextResponse.json({ error: fijar.error.message }, { status: 500 });
-    } else if (!esTransferencia && String(comp.numero_comprobante).startsWith("BORRADOR-")) {
-      return NextResponse.json({ error: "Completá el número del comprobante antes de aprobar" }, { status: 422 });
+    if (String(comp.numero_comprobante).startsWith("BORRADOR-") || /^TRANSF-/.test(String(comp.numero_comprobante))) {
+      return NextResponse.json({ error: esTransferencia ? "Completá el número de operación de la transferencia antes de aprobar" : "Completá el número del comprobante antes de aprobar" }, { status: 422 });
     }
     if (!(Number(comp.total_comprobante) > 0)) {
       return NextResponse.json({ error: "Completá el total del comprobante antes de aprobar" }, { status: 422 });
@@ -64,7 +61,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (body.paso === 1) {
     const faltan = [
       !comp.id_proveedor && "proveedor", !comp.tipo_comprobante && "tipo", !comp.fecha_comprobante && "fecha del comprobante",
-      (!comp.numero_comprobante || String(comp.numero_comprobante).startsWith("BORRADOR-")) && "número", !(Number(comp.total_comprobante) > 0) && "total",
+      (!comp.numero_comprobante || /^(BORRADOR|TRANSF)-/.test(String(comp.numero_comprobante))) && "número", !(Number(comp.total_comprobante) > 0) && "total",
     ].filter(Boolean);
     if (faltan.length) return NextResponse.json({ error: `Faltan requeridos: ${faltan.join(", ")}. No se puede avanzar.` }, { status: 422 });
     await sb.from("auditoria").insert({ modulo: "COMPRAS", accion: "CONFIRMAR_DATOS", descripcion: `Comprobante ${comp.numero_comprobante} (id ${idComp}): datos confirmados (paso 1)`, usuario_responsable: (nombre || user.email || "admin").slice(0, 150) });

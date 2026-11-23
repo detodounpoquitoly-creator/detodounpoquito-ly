@@ -22,7 +22,7 @@ Reglas:
 - El proveedor es SIEMPRE el EMISOR del documento, nunca el receptor ni "De Todo Un Poquito" ni "Pino Lee Ann".
 - Presupuesto, remito o nota de venta con una X grande: tipo_comprobante "PRESUPUESTO_X" (se unifican como Comprobante X).
 - Los importes en pesos van como número (1.234,50 -> 1234.5). Si no hay IVA discriminado, iva 0.
-- Transferencias y recibos de pago: tipo_documento "pago", items [].
+- Transferencias y recibos de pago: tipo_documento "pago", items [], y numero = el número de operación o de comprobante de la transferencia (por ejemplo "N.º de operación de Mercado Pago" o "No Comprobante" del banco), solo dígitos.
 - Ignorá anotaciones manuscritas para los importes, salvo que sean el único dato; si dudás, calidad "dudosa" y explicalo en observaciones.
 - No inventes datos: si falta un campo usá null o 0.`;
 
@@ -90,7 +90,8 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   // 3) Datos requeridos.
   const tipo = tipoInterno(lec.tipo_comprobante) ?? (lec.tipo_documento === "pago" ? "TRANSFERENCIA" : null);
   const fecha = lec.fecha && /^\d{4}-\d{2}-\d{2}$/.test(lec.fecha) ? lec.fecha : null;
-  const numero = lec.numero?.trim() || (tipo === "TRANSFERENCIA" ? `TRANSF-${idComp}` : null);
+  // En una transferencia el número es el de operación; si no se lee, falta el requerido (no se inventa un ID del sistema).
+  const numero = lec.numero?.trim() || null;
   const total = r2(n(lec.total));
   const iva = r2(n(lec.iva)), perc = r2(n(lec.percepciones));
   const subtotal = r2(lec.subtotal != null ? n(lec.subtotal) : total - iva - perc);

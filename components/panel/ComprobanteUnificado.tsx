@@ -66,12 +66,13 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const okTotal = Math.abs(totalCalc - totalN) <= 1;
   const editable = comp.estado !== "APROBADO";
   const esBorrador = comp.estado === "BORRADOR";
-  const faltaNumero = numero.trim().length === 0 || numero.trim().startsWith("BORRADOR-");
+  // El número es el del comprobante (en una transferencia, el de operación): un ID del sistema no cuenta.
+  const faltaNumero = numero.trim().length === 0 || /^(BORRADOR|TRANSF)-/.test(numero.trim());
   const faltaTotal = !(totalN > 0);
   // Ly: una transferencia (pago de Mercado Pago) no tiene renglones ni IVA: el importe ES el total.
   // El OCR la rotuló FACTURA_A; al corregir el tipo a TRANSFERENCIA se aprueba sin cuadre de ítems.
   const esTransferencia = /transferencia/i.test(tipo);
-  const puedeAprobar = editable && !faltaTotal && (esTransferencia || (!faltaNumero && okItems && okTotal));
+  const puedeAprobar = editable && !faltaTotal && !faltaNumero && (esTransferencia || (okItems && okTotal));
 
   function setFila(id: number, campo: "cantidad" | "precio" | "dto" | "iva", valor: string) {
     setFilas((xs) => xs.map((f) => {
@@ -153,7 +154,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
   // Paso 1: confirmar los datos (requeridos). No aplica ningún efecto.
   async function confirmarDatos() {
-    if (faltaNumero && !esTransferencia) { setMsg("Falta el número del comprobante: no se puede avanzar."); return; }
+    if (faltaNumero) { setMsg(esTransferencia ? "Falta el número de operación de la transferencia: no se puede avanzar." : "Falta el número del comprobante: no se puede avanzar."); return; }
     if (faltaTotal) { setMsg("Falta el total: no se puede avanzar."); return; }
     const ok = await guardar();
     if (!ok) return;
@@ -186,7 +187,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   }
 
   async function aprobar() {
-    if (!esTransferencia && faltaNumero) { setMsg("Completá el número del comprobante antes de aprobar."); return; }
+    if (faltaNumero) { setMsg("Completá el número del comprobante antes de aprobar."); return; }
     if (faltaTotal) { setMsg("Completá el total del comprobante antes de aprobar."); return; }
     if (!esTransferencia && (!okItems || !okTotal)) { setMsg("Revisá los cuadres antes de aprobar (los importes tienen que cerrar)."); return; }
     const ok = await guardar();
@@ -338,7 +339,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <button onClick={guardar} disabled={!editable || busy !== ""} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-40">
           {busy === "guardar" ? "Guardando…" : "Guardar cambios"}
         </button>
-        <button onClick={confirmarDatos} disabled={!editable || comp.estado === "CARGADO" || faltaTotal || (faltaNumero && !esTransferencia) || busy !== ""}
+        <button onClick={confirmarDatos} disabled={!editable || comp.estado === "CARGADO" || faltaTotal || faltaNumero || busy !== ""}
           title="Paso 1: confirma los requeridos (proveedor, fecha, tipo, número, fecha del comprobante y total). No aplica efectos."
           className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
           {comp.estado === "CARGADO" ? "Datos confirmados ✓" : "1 · Confirmar datos"}
