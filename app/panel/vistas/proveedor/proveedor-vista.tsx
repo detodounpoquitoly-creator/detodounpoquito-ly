@@ -125,6 +125,11 @@ export default function ProveedorVista({ rol }: { rol: string }) {
     }
   }
 
+  // Columna → campo real de la fila (para mostrar el valor a editar tal cual está guardado).
+  const RAW: Record<string, string> = {
+    proveedor: "razon_social", cuit: "cuit", telefono: "telefono", celular: "celular",
+    mail: "email", contacto: "contacto", nota: "nota", estado: "estado",
+  };
   const EDITABLE: Record<string, string> = {
     proveedor: "razon_social", cuit: "cuit", telefono: "telefono", celular: "celular",
     mail: "email", contacto: "contacto", nota: "nota", estado: "estado",
@@ -165,8 +170,10 @@ export default function ProveedorVista({ rol }: { rol: string }) {
                           <option value="activo">Activo</option><option value="inactivo">Inactivo</option>
                         </select>
                       ) : (
-                        <input key={`${Number(x.id_proveedor)}-${c.key}`} defaultValue={celda(x, c.key) == null ? "" : String(celda(x, c.key)).slice(0, 60)}
-                          onBlur={(e) => guardarCelda(x, c, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                        // Valor real del campo (no el texto de la celda de solo lectura) y solo se guarda si cambió.
+                        <input key={`${Number(x.id_proveedor)}-${c.key}-${String(x[RAW[c.key]] ?? "")}`} defaultValue={String(x[RAW[c.key]] ?? "")}
+                          onBlur={(e) => { if (e.target.value !== String(x[RAW[c.key]] ?? "")) guardarCelda(x, c, e.target.value); }}
+                          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                           className="w-32 rounded border border-line bg-panel px-1 py-0.5 text-xs" />
                       )
                     ) : celda(x, c.key)}
