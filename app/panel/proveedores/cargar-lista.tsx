@@ -99,6 +99,8 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
   const [fecha, setFecha] = useState(hoy());
   const [sep, setSep] = useState(textoInicial ? ";" : "auto");
   const [cab, setCab] = useState(false);
+  // Las listas de los proveedores traen precios finales con IVA: el costo neto es precio ÷ 1,21.
+  const [conIva, setConIva] = useState(true);
   const [col, setCol] = useState({ descripcion: "1", precio: "2", codigo: textoInicial ? "3" : "", descuento: "" });
   const [res, setRes] = useState<ResultadoLista | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -145,7 +147,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
     try {
       const r = await fetch("/api/admin/listas/importar", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar, vinculos_confirmados: vin }),
+        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar, vinculos_confirmados: vin, lista_con_iva: conIva }),
       });
       const j = await r.json();
       if (!r.ok) setError(j.errores?.join(" · ") || j.error || `Error ${r.status}`);
@@ -199,6 +201,10 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="sm:col-span-2"><span className={etiqueta}>Nombre de la lista</span><input className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
           <label><span className={etiqueta}>Fecha de la lista</span><input type="date" className={inputCls} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
+          <label className="flex items-center gap-2 text-sm sm:col-span-3">
+            <input type="checkbox" checked={conIva} onChange={(e) => { setConIva(e.target.checked); setRes(null); }} />
+            La lista trae precios con IVA (el costo es precio ÷ 1,21)
+          </label>
         </div>
         <textarea rows={8} className={inputCls + " font-mono text-xs"} value={texto} onChange={(e) => { setTexto(e.target.value); setRes(null); setVinculos({}); }}
           placeholder={"Cat Chow Adulto Carne 15kg;45000\nDog Chow Cachorro 21kg;52300,50"} />
