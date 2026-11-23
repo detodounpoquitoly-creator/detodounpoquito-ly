@@ -358,7 +358,9 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (!p) { f.estado = "invalida"; f.detalle = "El producto vinculado no existe"; continue; }
     const pr = precioPorId.get(p.id_producto);
     f.producto = p.nombre;
-    f.costo_anterior = pr ? Number(pr.costo_unitario) : 0;
+    // El costo base (X) es neto; precios.costo_unitario (Y) ya trae IVA, descuento y percepciones (recalcular_producto).
+    // Se compara neto contra neto: el costo de lista contra el costo base del producto.
+    f.costo_anterior = Number(p.costo_base) > 0 ? Number(p.costo_base) : 0;
     const netoLista = costoConDescuento(f.precio_lista!, f.descuento_pct);
     f.costo_nuevo = e.lista_con_iva ? Math.round((netoLista / (1 + IVA_PCT / 100)) * 100) / 100 : netoLista;
     f.precio_publico_anterior = pr ? Number(pr.precio_publico) : 0;
@@ -417,7 +419,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     const pr = precioPorId.get(id);
     const base = costoConImpuestos(costo, prodPorId.get(id)!);
     const valores = {
-      costo_unitario: costo, margen_publico: r2(margenDe(pub, base)), precio_publico: pub,
+      costo_unitario: r2(base), margen_publico: r2(margenDe(pub, base)), precio_publico: pub,
       margen_reventa: r2(margenDe(rev, base)), precio_reventa: rev, fecha_actualizacion: ahora,
     };
     const w = pr
@@ -430,7 +432,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     const eanNuevo = f.codigo && /^\d{12,14}$/.test(f.codigo) && !prodPorId.get(id)!.codigo_ean && !porEan.has(f.codigo) && !eanAsignados.has(f.codigo) ? f.codigo : null;
     if (eanNuevo) { eanAsignados.add(eanNuevo); porEan.set(eanNuevo, id); }
     const pasos = await Promise.all([
-      sb.from("productos").update({ precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario, ...(eanNuevo ? { codigo_ean: eanNuevo } : {}) }).eq("id_producto", id),
+      sb.from("productos").update({ costo_base: costo, precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario, ...(eanNuevo ? { codigo_ean: eanNuevo } : {}) }).eq("id_producto", id),
       sb.from("historial_costos").insert({ id_producto: id, costo_anterior: f.costo_anterior ?? 0, costo_nuevo: costo, origen_cambio: `LISTA ${nombre}`.slice(0, 50), usuario_responsable: usuario }),
       f.tipo_cambio
         ? sb.from("historial_precios").insert({
