@@ -28,13 +28,17 @@ export default function ListaVista({ rol }: { rol: string }) {
     let vivo = true;
     const sb = supabaseBrowser();
     (async () => {
-      const [h, pr, pre, prov] = await Promise.all([
-        traerTodo<Fila>((a, b) => sb.from("historial_costos_producto").select("*").eq("tipo_fuente", "lista").order("fecha_documento", { ascending: false }).range(a, b)),
-        traerTodo<Fila>((a, b) => sb.from("productos").select("id_producto,nombre,codigo_ean,descuento_pct,tiene_iva,percepcion_pct,retencion_pct,es_insumo").range(a, b)),
+      const [h, pr, pre, prov, al] = await Promise.all([
+        traerTodo<Fila>((a, b) => sb.from("historial_costos_producto").select("*").eq("tipo_fuente", "lista").order("fecha_documento", { ascending: false }).order("id_historial", { ascending: false }).range(a, b)),
+        traerTodo<Fila>((a, b) => sb.from("productos").select("id_producto,nombre,codigo_ean,descuento_pct,tiene_iva,iva_pct,costo_base,percepcion_pct,retencion_pct,es_insumo").range(a, b)),
         traerTodo<Fila>((a, b) => sb.from("precios").select("id_producto,costo_unitario").range(a, b)),
         traerTodo<Fila>((a, b) => sb.from("proveedores").select("id_proveedor,razon_social").range(a, b)),
+        traerTodo<Fila>((a, b) => sb.from("alias_producto_proveedor").select("id_producto,id_proveedor").range(a, b)),
       ]);
       if (!vivo) return;
+      // Proveedor actual del producto: el de su primer alias (misma definición que la vista Producto).
+      const provActual = new Map<number, number>();
+      for (const a of (al.data ?? [])) if (a.id_producto && a.id_proveedor && !provActual.has(n(a.id_producto))) provActual.set(n(a.id_producto), n(a.id_proveedor));
       const prod = new Map((pr.data ?? []).map((p) => [n(p.id_producto), p]));
       const prec = new Map((pre.data ?? []).map((p) => [n(p.id_producto), n(p.costo_unitario)]));
       const provN = new Map((prov.data ?? []).map((p) => [n(p.id_proveedor), String(p.razon_social)]));
@@ -50,31 +54,40 @@ export default function ListaVista({ rol }: { rol: string }) {
         const precio = n(x.precio_unitario);
         const dto = n(p.descuento_pct);
         const ivaP = p.iva_pct == null || p.iva_pct === "" ? (p.tiene_iva ? IVA_DEFAULT : 0) : n(p.iva_pct);
-const calcLista = calcular({ X: precio, descPct: n(x.descuento_pct), ivaPct: ivaP, piibbPct: n(p.percepcion_pct), pivaPct: n(p.retencion_pct) });
-const Xactual = n(p.costo_base ?? actual);
-const calcActual = calcular({ X: Xactual, descPct: dto, ivaPct: ivaP, piibbPct: n(p.percepcion_pct), pivaPct: n(p.retencion_pct) });
-return {
+        const calcLista = calcular({ X: precio, descPct: n(x.descuento_pct), ivaPct: ivaP, piibbPct: n(p.percepcion_pct), pivaPct: n(p.retencion_pct) });
+        // X (costo base) es neto: se compara neto contra neto. precios.costo_unitario ya trae IVA y percepciones.
+        const Xactual = n(p.costo_base ?? actual);
+        const calcActual = calcular({ X: Xactual, descPct: dto, ivaPct: ivaP, piibbPct: n(p.percepcion_pct), pivaPct: n(p.retencion_pct) });
+        const dif = Math.round((precio - Xactual) * 100) / 100;
+        const comp = !p.nombre ? "—" : Math.abs(dif) < 0.005 ? "IGUAL" : dif > 0 ? "MAYOR" : "MENOR";
+        const fd = String(x.fecha_documento ?? "");
+        const m = fd.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        return {
           ...x,
           _producto: p.nombre ?? `Producto ${idp}`,
           _unit_costo: precio,
           _descuento: n(x.descuento_pct),
-          _iva: p.tiene_iva ? 21 : 0,
+          _iva: ivaP,
           _piibb: n(p.percepcion_pct),
           _piva: n(p.retencion_pct),
           _unit_total: calcLista.total,
           _proveedor: provN.get(n(x.id_proveedor)) ?? "—",
-          _lista: x.numero_documento,
-          _fecha: x.fecha_documento,
+          _proveedor_act: provN.get(provActual.get(idp) ?? 0) ?? "—",
+          _numero: m ? `${m[3]}${m[2]}${m[1]}` : "—",
+          _id_lista: x.numero_documento,
+          _lista: x.fecha_documento,
+          _fecha: x.fecha_registro,
           _fecha_u: x.fecha_registro,
           _ean: p.codigo_ean,
-          _unit_costo_act: actual,
+          _unit_costo_act: Xactual,
           _descuento_act: dto,
-          _iva_act: p.tiene_iva ? 21 : 0,
+          _iva_act: ivaP,
           _piibb_act: n(p.percepcion_pct),
           _piva_act: n(p.retencion_pct),
           _unit_total_act: calcActual.total,
           _insumo: !!p.es_insumo,
-          _estado: !prod.size || !p.nombre ? "sin producto" : Math.abs(calcLista.total - calcActual.total) <= 0.01 ? "coincide" : "difiere",
+          _comp: comp,
+          _estado: !p.nombre ? "SIN PRODUCTO" : comp === "IGUAL" ? "ACTUALIZADO" : "ACTUALIZACION PENDIENTE",
         };
       });
       setFilas(lista);
@@ -88,30 +101,36 @@ return {
     switch (key) {
       case "check": return <input type="checkbox" checked={marcados.has(n(v("id_producto")))}
         onChange={(e) => setMarcados((s) => { const q2 = new Set(s); if (e.target.checked) q2.add(n(v("id_producto"))); else q2.delete(n(v("id_producto"))); return q2; })} aria-label={`Marcar ${String(v("_producto"))}`} />;
-      case "id_lista": return n(v("id_historial"));
+      case "tipo": return "LISTA";
+      case "numero": return String(v("_numero") ?? "—");
+      case "id_lista": return String(v("_id_lista") ?? "—");
       case "id_producto": return n(v("id_producto"));
       case "producto": return <span className="font-medium">{String(v("_producto") ?? "")}</span>;
       case "unit_costo": return money(n(v("_unit_costo")));
       case "descuento": return `${n(v("_descuento"))}%`;
       case "iva": return `${n(v("_iva"))}%`;
-      case "piibb": return money(n(v("_piibb")));
-      case "piva": return money(n(v("_piva")));
+      case "piibb": return `${n(v("_piibb"))}%`;
+      case "piva": return `${n(v("_piva"))}%`;
       case "unit_total": return money(n(v("_unit_total")));
       case "proveedor": return String(v("_proveedor") ?? "—");
-      case "lista": return String(v("_lista") ?? "—");
-      case "fecha": return f(v("_fecha"));
-      case "usuario": return "—";
+      case "proveedor_act": return String(v("_proveedor_act") ?? "—");
+      case "lista": return f(String(v("_lista") ?? "").slice(0, 10));
+      case "fecha": return v("_fecha") ? new Date(String(v("_fecha"))).toLocaleDateString("es-AR") : "—";
+      case "usuario": return String(v("usuario_responsable") ?? "") || "—";
       case "fecha_u": return fh(v("_fecha_u"));
-      case "ean": return String(v("_ean") ?? "—");
+      case "ean": return String(v("_ean") ?? "") || "—";
       case "unit_costo_act": return money(n(v("_unit_costo_act")));
       case "descuento_act": return `${n(v("_descuento_act"))}%`;
       case "iva_act": return `${n(v("_iva_act"))}%`;
-      case "piibb_act": return money(n(v("_piibb_act")));
-      case "piva_act": return money(n(v("_piva_act")));
+      case "piibb_act": return `${n(v("_piibb_act"))}%`;
+      case "piva_act": return `${n(v("_piva_act"))}%`;
       case "unit_total_act": return money(n(v("_unit_total_act")));
       case "id_proveedor": return n(v("id_proveedor")) || "—";
       case "insumo": return v("_insumo") ? "sí" : "no";
-      case "estado": return <span className={v("_estado") === "difiere" ? "text-accent" : v("_estado") === "coincide" ? "text-green-600" : "text-muted"}>{String(v("_estado"))}</span>;
+      case "comparaciones": return <span className={v("_comp") === "MAYOR" ? "font-semibold text-accent" : v("_comp") === "MENOR" ? "font-semibold text-green-600" : "text-muted"}>{String(v("_comp"))}</span>;
+      case "costo": return v("_estado") === "SIN PRODUCTO" ? "—" : money(n(v("_unit_costo")));
+      case "total": return v("_estado") === "SIN PRODUCTO" ? "—" : money(n(v("_unit_total")));
+      case "estado": return <span className={v("_estado") === "ACTUALIZACION PENDIENTE" ? "font-semibold text-accent" : v("_estado") === "ACTUALIZADO" ? "text-green-600" : "text-muted"}>{String(v("_estado"))}</span>;
       default: return "—";
     }
   }
@@ -121,7 +140,7 @@ return {
     if (proveedor && x._proveedor !== proveedor) return false;
     if (!q) return true;
     const t = q.toLowerCase();
-    return String(x._producto ?? "").toLowerCase().includes(t) || String(x._lista ?? "").toLowerCase().includes(t);
+    return String(x._producto ?? "").toLowerCase().includes(t) || String(x._id_lista ?? "").toLowerCase().includes(t);
   });
 
   return (

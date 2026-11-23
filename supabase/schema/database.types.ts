@@ -648,6 +648,7 @@ export type Database = {
           numero_documento: string | null
           precio_unitario: number
           tipo_fuente: string
+          usuario_responsable: string | null
         }
         Insert: {
           cantidad_unitaria?: number | null
@@ -660,6 +661,7 @@ export type Database = {
           numero_documento?: string | null
           precio_unitario: number
           tipo_fuente: string
+          usuario_responsable?: string | null
         }
         Update: {
           cantidad_unitaria?: number | null
@@ -672,6 +674,7 @@ export type Database = {
           numero_documento?: string | null
           precio_unitario?: number
           tipo_fuente?: string
+          usuario_responsable?: string | null
         }
         Relationships: [
           {

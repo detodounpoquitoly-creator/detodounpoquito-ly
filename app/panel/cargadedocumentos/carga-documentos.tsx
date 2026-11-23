@@ -20,6 +20,7 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
   const [modalLista, setModalLista] = useState(false);
   const [textoLista, setTextoLista] = useState("");
   const [ivaLista, setIvaLista] = useState<boolean | null>(null);
+  const [fechaLista, setFechaLista] = useState<string | null>(null);
 
   function elegir(f: File | null) {
     setMsg("");
@@ -42,7 +43,8 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
       fd.append("archivo", file);
       const r = await fetch("/api/admin/listas/leer", { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { setMsg(j.error ?? "No se pudo leer la lista"); return; }
+      if (!r.ok) { setMsg(j.rechazar ? `Documento rechazado. ${j.motivo}` : (j.error ?? "No se pudo leer la lista")); return; }
+      setFechaLista(j.fecha_lista ?? null);
       setTextoLista(j.texto ?? "");
       setIvaLista(j.precios_con_iva ?? null);
       setMsg(`Se leyeron ${j.filas} productos${j.observaciones ? ` (${j.observaciones})` : ""}. Revisá y simulá.`);
@@ -154,7 +156,7 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
       {modalLista && prov && (() => {
         const p = proveedores.find((x) => String(x.id_proveedor) === prov);
         if (!p) return null;
-        return <CargarLista proveedor={p} textoInicial={textoLista || undefined} ivaInicial={ivaLista} onCerrar={() => { setModalLista(false); setTextoLista(""); }}
+        return <CargarLista proveedor={p} textoInicial={textoLista || undefined} ivaInicial={ivaLista} fechaInicial={fechaLista} onCerrar={() => { setModalLista(false); setTextoLista(""); }}
           onListo={() => { setModalLista(false); setMsg("Lista cargada. Los renglones ya están en Listas."); }} />;
       })()}
     </div>

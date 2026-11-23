@@ -221,7 +221,8 @@ async function enLotes<T>(ids: number[], f: (lote: number[]) => PromiseLike<{ da
   return out;
 }
 
-export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op: { aplicar?: boolean } = {}): Promise<ResultadoLista> {
+// registrar: deja la lista cargada (un renglón por producto nuestro, con su IdLista) sin aplicar costos ni precios.
+export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op: { aplicar?: boolean; registrar?: { id_lista: string } } = {}): Promise<ResultadoLista> {
   const sb = cliente as unknown as Sb;
   const fin = (estado: ResultadoLista["estado"], filas: FilaLista[] = [], errores: string[] = []): ResultadoLista => {
     const resumen: ResultadoLista["resumen"] = {};
@@ -387,6 +388,20 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
   }
 
   if (!op.aplicar) {
+    // Cargar la lista: solo los productos nuestros (con alias de este proveedor); lo demás se ignora.
+    if (op.registrar) {
+      const usuarioReg = (e.usuario?.trim() || "importador-listas").slice(0, 150);
+      const reg = filas
+        .filter((f) => f.id_producto && f.costo_nuevo != null && conAlias.has(f.id_producto) && ["aplicar", "sin_cambio", "baja", "sospechosa", "sin_margen"].includes(f.estado))
+        .map((f) => ({
+          id_producto: f.id_producto!, id_proveedor: e.id_proveedor, precio_unitario: f.costo_nuevo!, descuento_pct: f.descuento_pct,
+          fecha_documento: e.fecha_lista, tipo_fuente: "lista", numero_documento: op.registrar!.id_lista.slice(0, 50), usuario_responsable: usuarioReg,
+        }));
+      if (reg.length) {
+        const h = await sb.from("historial_costos_producto").upsert(reg, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true });
+        if (h.error) return fin("invalido", filas, ["historial_costos_producto: " + h.error.message]);
+      }
+    }
     const pendientes = filas.some((f) => f.estado === "sugerida" || f.estado === "sin_vincular");
     return { ...fin("simulado", filas), catalogo: pendientes ? catalogo : undefined };
   }
@@ -402,7 +417,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (f.estado === "baja" && conAlias.has(f.id_producto!)) {
       const h = await sb.from("historial_costos_producto").upsert({
         id_producto: f.id_producto!, id_proveedor: e.id_proveedor, precio_unitario: f.costo_nuevo!, descuento_pct: f.descuento_pct, fecha_documento: e.fecha_lista,
-        tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
+        tipo_fuente: "lista", numero_documento: nombre.slice(0, 50), usuario_responsable: usuario,
       }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true });
       if (h.error) { f.estado = "error"; f.detalle = "historial_costos_producto: " + h.error.message; fallas++; }
       continue;
@@ -445,7 +460,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
       conAlias.has(id)
         ? sb.from("historial_costos_producto").upsert({
             id_producto: id, id_proveedor: e.id_proveedor, precio_unitario: costo, descuento_pct: f.descuento_pct, fecha_documento: e.fecha_lista,
-            tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
+            tipo_fuente: "lista", numero_documento: nombre.slice(0, 50), usuario_responsable: usuario,
           }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true })
         : Promise.resolve({ error: null }),
     ]);

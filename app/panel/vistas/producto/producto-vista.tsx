@@ -41,7 +41,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
         traerTodo<Prod>((a, b) => sb.from("precios").select("*").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("ofertas").select("id_producto,precio_oferta,activa,desde,hasta").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("v_compra_sugerida").select("id_producto,sugerido").range(a, b)),
-        traerTodo<Prod>((a, b) => sb.from("alias_producto_proveedor").select("id_producto,id_proveedor").range(a, b)),
+        traerTodo<Prod>((a, b) => sb.from("alias_producto_proveedor").select("id_producto,id_proveedor,descripcion_original").range(a, b)),
         sb.from("margenes_categoria").select("categoria,presentacion,margen"),
       ]);
       const margenes = (mg.data ?? []) as { categoria: string; presentacion: string; margen: number }[];
@@ -51,7 +51,12 @@ export default function ProductoVista({ rol }: { rol: string }) {
       const ofertas = new Map((of.data ?? []).filter((o) => !!o.activa).map((o) => [n(o.id_producto), n(o.precio_oferta)]));
       const comprar = new Map((sug.data ?? []).map((x) => [n(x.id_producto), n(x.sugerido)]));
       const prov = new Map<number, number>();
-      for (const a of (al.data ?? [])) if (a.id_producto && a.id_proveedor && !prov.has(n(a.id_producto))) prov.set(n(a.id_producto), n(a.id_proveedor));
+      // El proveedor del producto es el de su primer alias; "Nombre en el Proveedor" es la descripción de ese alias.
+      const nombreProv = new Map<number, string>();
+      for (const a of (al.data ?? [])) if (a.id_producto && a.id_proveedor && !prov.has(n(a.id_producto))) {
+        prov.set(n(a.id_producto), n(a.id_proveedor));
+        nombreProv.set(n(a.id_producto), String(a.descripcion_original ?? ""));
+      }
       const porId = new Map((p.data ?? []).map((x) => [n(x.id_producto), x]));
       setFilas((p.data ?? []).map((x) => {
         const id = n(x.id_producto);
@@ -87,6 +92,9 @@ export default function ProductoVista({ rol }: { rol: string }) {
           _precio_oferta: ofertas.get(id) ?? 0,
           _comprar: comprar.get(id) ?? 0,
           _id_proveedor: prov.get(id) ?? 0,
+          _nombre_proveedor: nombreProv.get(id) ?? "",
+          // MargOfe: margen de la oferta sobre el costo total (para crear ofertas).
+          _marg_ofe: (ofertas.get(id) ?? 0) > 0 && total > 0 ? Math.round(((ofertas.get(id) ?? 0) / total - 1) * 10000) / 100 : null,
           _costo: base,
           _iva_pct: iva,
           _imp_desc: calc?.impDesc ?? 0,
@@ -112,7 +120,8 @@ export default function ProductoVista({ rol }: { rol: string }) {
   const visibles = filas.filter((x) => !q || String(x.nombre ?? "").toLowerCase().includes(q.toLowerCase()) || String(x.codigo_interno ?? "").toLowerCase().includes(q.toLowerCase()));
 
   // Columnas editables: tabla/campo donde se guarda. Calculadas y auditoría nunca se editan.
-  const EDITABLE: Record<string, { tabla: "productos" | "precios"; campo: string; tipo?: "number" | "date" | "bool" }> = {
+  const EDITABLE: Record<string, { tabla: "productos" | "precios" | "alias"; campo: string; tipo?: "number" | "date" | "bool" }> = {
+    nombre_proveedor: { tabla: "alias", campo: "descripcion_original" },
     sku: { tabla: "productos", campo: "codigo_interno" },
     producto: { tabla: "productos", campo: "nombre" },
     descripcion: { tabla: "productos", campo: "descripcion" },
@@ -161,6 +170,22 @@ export default function ProductoVista({ rol }: { rol: string }) {
       if (r.ok) router.refresh();
       return;
     }
+    // Nombre en el Proveedor: se guarda en el alias del producto con su proveedor (lo usa la búsqueda de listas).
+    if (cfg.key === "nombre_proveedor") {
+      const nombre = String(valor).trim();
+      const idProv = n(x._id_proveedor);
+      if (!idProv) { setMsg("El producto no tiene proveedor: elegilo primero."); return; }
+      if (!nombre) { setMsg("El nombre en el proveedor no puede quedar vacío."); return; }
+      const sb = supabaseBrowser();
+      const actual = String(x._nombre_proveedor ?? "");
+      const q = actual
+        ? sb.from("alias_producto_proveedor").update({ descripcion_original: nombre }).eq("id_producto", n(x.id_producto)).eq("id_proveedor", idProv).eq("descripcion_original", actual)
+        : sb.from("alias_producto_proveedor").insert({ id_producto: n(x.id_producto), id_proveedor: idProv, descripcion_original: nombre, usuario_responsable: "vista producto" });
+      const { error } = await q;
+      setMsg(error ? error.message : `${String(x.nombre)} · nombre en el proveedor guardado`);
+      if (!error) router.refresh();
+      return;
+    }
     const v = ed.tipo === "number" ? Number(valor) : valor;
     // Ly: toda modificación de stock desde la web es una CONFIRMACIÓN (marca stock_confirmado_at
     // y registra el movimiento), no un update directo. Así se van confirmando los productos a medida que se cargan.
@@ -171,6 +196,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       setMsg(error ? error.message : `${String(x.nombre)} · stock confirmado`);
       return;
     }
+    if (ed.tabla === "alias") return;
     const { error } = await supabaseBrowser().from(ed.tabla).update({ [ed.campo]: v }).eq("id_producto", n(x.id_producto));
     setMsg(error ? error.message : `${String(x.nombre)} · guardado`);
   }
@@ -224,7 +250,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       sku: "codigo_interno", producto: "nombre", descripcion: "descripcion", ean: "codigo_ean", descuento: "descuento_pct",
       iva: "tiene_iva", piibb: "percepcion_pct", piva: "retencion_pct", stmin: "stock_minimo", stock: "_stock",
       vencimiento: "vencimiento", cantidad: "cantidad_fraccion", unid_factor: "cantidad_fraccion", web: "visible_web",
-      id_seccion: "_seccion", estado: "estado", insumo: "es_insumo", imagen: "imagen_url",
+      id_seccion: "_seccion", estado: "estado", insumo: "es_insumo", imagen: "imagen_url", nombre_proveedor: "_nombre_proveedor",
     } as Record<string, string>)[cfg.key] ?? cfg.key];
     const inputCls = "w-full min-w-24 rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs";
     if (cfg.key === "imagen") {
@@ -314,7 +340,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       case "id_categoria": return v("categoria") || "—";
       case "marg_pub": return `${n(v("_marg_pub"))}%`;
       case "marg_rev": return `${n(v("_marg_rev"))}%`;
-      case "margofe": return "—";
+      case "margofe": return v("_marg_ofe") != null ? `${n(v("_marg_ofe"))}%` : "—";
       case "cantidad": return n(v("cantidad_fraccion")) || "—";
       case "id_unid_med": return v("tipo_fraccion") || "—";
       case "id_fracciones": {
@@ -352,6 +378,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
         </span>
       );
       case "insumo": return v("es_insumo") ? "sí" : "no";
+      case "nombre_proveedor": return String(v("_nombre_proveedor") ?? "") || "—";
       default: return "—";
     }
   }
