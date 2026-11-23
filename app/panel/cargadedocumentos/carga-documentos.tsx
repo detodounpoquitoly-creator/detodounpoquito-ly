@@ -107,23 +107,22 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
             {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
           </select>
         </label>
-        {tipo === "comprobante" ? (
-          <div className="flex items-end gap-2">
-            <input ref={inputRef} type="file" accept="image/*,application/pdf" capture="environment" className="hidden"
-              onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
-            <button type="button" onClick={() => inputRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">
-              Abrir cámara / elegir archivo
-            </button>
-            {file && <button type="button" onClick={descartar} className="rounded-lg border border-line px-4 py-2 text-sm">Descartar</button>}
-          </div>
-        ) : (
-          <div className="flex items-end">
+        {/* El archivo se elige igual para un comprobante que para una lista. */}
+        <div className="flex flex-wrap items-end gap-2">
+          <input ref={inputRef} type="file" accept="image/*,application/pdf" capture="environment" className="hidden"
+            onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
+          <button type="button" onClick={() => inputRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">
+            Abrir cámara / elegir archivo
+          </button>
+          {file && <button type="button" onClick={descartar} className="rounded-lg border border-line px-4 py-2 text-sm">Descartar</button>}
+          {tipo === "lista" && (
             <button type="button" disabled={!prov} onClick={() => setModalLista(true)}
-              className="rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent disabled:opacity-40">
-              Cargar lista del proveedor
+              className="rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent disabled:opacity-40"
+              title="Pegar o elegir un CSV a mano, sin leer un archivo">
+              Cargar lista a mano
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {preview && (
