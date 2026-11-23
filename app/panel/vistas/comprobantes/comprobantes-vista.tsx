@@ -81,7 +81,11 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
     if (key === "numero" && (/^(BORRADOR|TRANSF)-/.test(String(valor).trim()) || !String(valor).trim())) return "Es el número que trae el comprobante (no un ID del sistema)";
     if (key === "nota" && x.estado === "APROBADO") {
       const sb = supabaseBrowser();
-      const { error } = await sb.from("comprobantes_compra").update({ nota_revision: String(valor).trim() || null, fecha_modificacion: new Date().toISOString() }).eq("id_comprobante", id);
+      const { data: { user } } = await sb.auth.getUser();
+      const { error } = await sb.from("comprobantes_compra").update({
+        nota_revision: String(valor).trim() || null, fecha_modificacion: new Date().toISOString(),
+        usuario_modificacion: (user?.user_metadata?.nombre ?? user?.email ?? "panel").toString().slice(0, 150),
+      }).eq("id_comprobante", id);
       if (error) return error.message;
     } else {
       const r = await fetch(`/api/admin/comprobantes/${id}/editar`, {

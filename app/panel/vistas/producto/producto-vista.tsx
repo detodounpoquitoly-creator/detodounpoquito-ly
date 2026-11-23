@@ -248,7 +248,8 @@ export default function ProductoVista({ rol }: { rol: string }) {
 
   function celdaEditable(x: Prod, cfg: ColumnaConfig): React.ReactNode {
     const ed = EDITABLE[cfg.key];
-    if (!ed) return <span className="text-xs text-muted" title="No se puede editar (calculada o de auditoría)">—</span>;
+    // Una columna calculada o de auditoría no se edita: se muestra su valor, no un guion.
+    if (!ed) return celda(cfg.key, x);
     const valor = x[cfg.key === "costo" ? "_costo" : cfg.key === "precio_publico" ? "_precio_publico" : cfg.key === "precio_reventa" ? "_precio_reventa" : ({
       sku: "codigo_interno", producto: "nombre", descripcion: "descripcion", ean: "codigo_ean", descuento: "descuento_pct",
       iva: "tiene_iva", piibb: "percepcion_pct", piva: "retencion_pct", stmin: "stock_minimo", stock: "_stock",
