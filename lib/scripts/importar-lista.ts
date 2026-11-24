@@ -13,7 +13,7 @@
 // Requiere el cliente con sesión de administrador (las políticas de precios/productos exigen es_admin).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
-import { calcular, IVA_DEFAULT } from "@/lib/calculos-costos";
+import { calcular, IVA_DEFAULT, ivaDeProducto } from "@/lib/calculos-costos";
 import { IVA_PCT, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, TOLERANCIA_LISTA, type MargenCategoria } from "@/lib/reglas-precios";
 
 type Sb = SupabaseClient<Database>;
@@ -153,7 +153,7 @@ const descuentoPropagable = (d: number) => (Number(d) > 0 && Number(d) <= 40 ? N
 const totalY = (x: number, d: number, p: { iva_pct?: unknown; tiene_iva?: boolean; percepcion_pct?: unknown; retencion_pct?: unknown }) =>
   calcular({
     X: x, descPct: d,
-    ivaPct: p.iva_pct == null || p.iva_pct === "" ? (p.tiene_iva ? IVA_DEFAULT : 0) : Number(p.iva_pct),
+    ivaPct: ivaDeProducto(p),
     piibbPct: Number(p.percepcion_pct) || 0, pivaPct: Number(p.retencion_pct) || 0,
   }).total;
 export const UMBRAL_SOSPECHOSA = 50; // % de cambio de costo (mismo criterio que CostosComprobantes)

@@ -4,7 +4,7 @@
 //   auth.uid() (es_admin / tiene_permiso): el cliente DEBE tener la sesión de un administrador. Con service_role
 //   auth.uid() es null y las RPCs responden "No autorizado".
 // - aplicar_cta_cte y v_costos_comprobante solo toman comprobantes en estado APROBADO.
-// - aplicar_cta_cte no recibe comprobante: aplica TODOS los APROBADO pendientes (salvo id_proveedor 3).
+// - aplicar_cta_cte no recibe comprobante: aplica TODOS los APROBADO pendientes (sin exclusión por proveedor).
 // - ingresar_mercaderia no es idempotente: suma cada vez que se llama.
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -85,7 +85,6 @@ export type Conciliacion = {
   pendientes_otros_proveedores: number;
 };
 
-const PROVEEDOR_EXCLUIDO_CTA_CTE = 3; // aplicar_cta_cte lo excluye (c.id_proveedor <> 3)
 const MUESTRA_HUECOS = 20;
 
 const partesNumero = (n: string) => {
@@ -353,7 +352,6 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   // (aplicar_cta_cte es global). Si no coincide no se frena: se audita la numeración, se registra la
   // conciliación y el flujo sigue con stock y costos.
   if (!flags.data.imputa_cta_cte) paso("aplicar_cta_cte", true, "No imputa a cuenta corriente.");
-  else if (d.id_proveedor === PROVEEDOR_EXCLUIDO_CTA_CTE) paso("aplicar_cta_cte", true, "aplicar_cta_cte excluye al proveedor 3.");
   // En algunas bases resolver_comprobante(APROBAR) ya imputa el asiento y marca cta_cte_aplicada_at (con las
   // mismas reglas). Ahí la simulación ve 0 pendientes y antes se guardaba una conciliación falsa: se saltea.
   else if (flags.data.cta_cte_aplicada_at) paso("aplicar_cta_cte", true, "Ya imputado a cuenta corriente al aprobar.");

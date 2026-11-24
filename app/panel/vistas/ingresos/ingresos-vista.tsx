@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import FechaCompacta from "@/components/panel/FechaCompacta";
 import CeldaEdit, { type TipoCelda } from "@/components/panel/CeldaEdit";
-import { calcular, IVA_DEFAULT } from "@/lib/calculos-costos";
+import { calcular, IVA_DEFAULT, ivaDeProducto } from "@/lib/calculos-costos";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS } from "@/lib/vistas-columnas";
@@ -53,7 +53,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
         const p = prod.get(idp) ?? {};
         const unit = n(i.importe_total) / (n(i.cantidad) || 1);
         // IVA del producto vigente (columna "actual"). El renglón se toma tal cual viene cargado, sin despejes automáticos.
-        const ivaProd = p.iva_pct == null || p.iva_pct === "" ? (p.tiene_iva ? IVA_DEFAULT : 0) : n(p.iva_pct);
+        const ivaProd = ivaDeProducto(p);
         const ivaUsado = n(i.iva_pct ?? IVA_DEFAULT);
         const xLimpio = n(i.precio_unitario);
         // perc_iibb / perc_iva del renglón son IMPORTES en pesos: se pasan a % de la base para no mezclar unidades.
@@ -61,6 +61,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
         const pctDe = (importe: number) => (baseRenglon > 0 ? Math.round((importe / baseRenglon) * 10000) / 100 : 0);
         const piibbPct = pctDe(n(i.perc_iibb));
         const pivaPct = pctDe(n(i.perc_iva));
+        const cI = calcular({ X: xLimpio, descPct: n(i.descuento_pct), ivaPct: ivaUsado, piibbPct, pivaPct });
         return {
           ...i,
           _id_ingreso: n(i.id_item),
@@ -69,9 +70,11 @@ export default function IngresosVista({ rol }: { rol: string }) {
           _unit_costo: xLimpio,
           _descuento: n(i.descuento_pct),
           _iva: ivaUsado,
-          _piibb: piibbPct,
-          _piva: pivaPct,
-          _unit_total: calcular({ X: xLimpio, descPct: n(i.descuento_pct), ivaPct: ivaUsado, piibbPct, pivaPct }).total,
+          _piibb: n(i.perc_iibb), // pesos (mismo valor que se edita)
+          _piva: n(i.perc_iva),
+          _unit_total: cI.total,
+          _imp_desc: cI.impDesc,
+          _imp_iva: cI.impIva,
           _vencimiento: p.vencimiento,
           _proveedor: provN.get(n(c.id_proveedor)) ?? "—",
           _comprobante: c.numero_comprobante,
@@ -86,7 +89,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
           _act_piva: n(p.retencion_pct),
           _act_unit_total: calcular({
             X: n(p.costo_base ?? prec.get(idp)), descPct: n(p.descuento_pct),
-            ivaPct: p.iva_pct == null || p.iva_pct === "" ? (p.tiene_iva ? IVA_DEFAULT : 0) : n(p.iva_pct),
+            ivaPct: ivaDeProducto(p),
             piibbPct: n(p.percepcion_pct), pivaPct: n(p.retencion_pct),
           }).total,
           _act_id_proveedor: provAlias.get(idp) ?? n(c.id_proveedor),
@@ -182,7 +185,9 @@ export default function IngresosVista({ rol }: { rol: string }) {
       case "icantidad": return n(v("_icantidad"));
       case "unit_costo": return money(n(v("_unit_costo")));
       case "descuento": return `${n(v("_descuento"))}%`;
+      case "imp_desc": return money(n(v("_imp_desc")));
       case "iva": return `${n(v("_iva"))}%`;
+      case "imp_iva": return money(n(v("_imp_iva")));
       case "piibb": return money(n(v("_piibb")));
       case "piva": return money(n(v("_piva")));
       case "unit_total": return money(n(v("_unit_total")));
@@ -200,7 +205,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
       case "act_piva": return money(n(v("_act_piva")));
       case "act_unit_total": return money(n(v("_act_unit_total")));
       case "act_id_proveedor": return n(v("_act_id_proveedor")) || "—";
-      case "insumo": return v("_act_insumo") ? "sí" : "no";
+      case "insumo": return v("_act_insumo") ? "Sí" : "No";
       case "estado": return String(v("_estado") ?? "—");
       case "tipo_comp": return String(v("_tipo_comp") ?? "—");
       case "total": return money(n(v("_total")));

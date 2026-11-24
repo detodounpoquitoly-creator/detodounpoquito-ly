@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { recalcularCosto } from '@/lib/recalcular-costo';
-import { IVA_DEFAULT } from '@/lib/calculos-costos';
+import { IVA_DEFAULT, ivaDeProducto } from "@/lib/calculos-costos";
 
 // Confirma una lista ya cargada: aplica el costo de los renglones marcados (ids de historial_costos_producto) a sus productos
 // con la FÓRMULA ÚNICA de Ly: costo base X = precio de la lista (sin restarle el descuento), el descuento de la lista queda en el
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     const descProd = Number(p.descuento_pct) || 0;
     // El descuento de la lista pasa al producto (hasta 40 %, como en el resto del sistema); sin descuento en la lista, queda el del producto.
     const desc = descLista > 0 && descLista <= DESC_MAX ? descLista : descProd;
-    const ivaPct = p.iva_pct == null || p.iva_pct === '' ? (p.tiene_iva ? IVA_DEFAULT : 0) : Number(p.iva_pct);
+    const ivaPct = ivaDeProducto(p);
 
     if (!(X > 0)) { r('invalida', 'El precio de la lista no es válido'); continue; }
     if (costoAnterior > 0 && Math.abs(X - costoAnterior) < 0.005 && desc === descProd) { r('sin_cambio', 'El costo ya coincide'); continue; }

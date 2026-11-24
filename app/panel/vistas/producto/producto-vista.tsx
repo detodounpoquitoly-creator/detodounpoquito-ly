@@ -9,7 +9,7 @@ import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS, type ColumnaConfig } from "@/lib/vistas-columnas";
 import { seccionesDe, nombreSeccion } from "@/lib/secciones-tienda";
 import { useColumnas } from "@/lib/use-columnas";
-import { calcular, IVA_DEFAULT, precioConMargen } from "@/lib/calculos-costos";
+import { calcular, IVA_DEFAULT, precioConMargen, ivaDeProducto } from "@/lib/calculos-costos";
 import { costoFraccion, margenSugerido, opcionesPresentacion, precioFraccion, precioReventaCentena } from "@/lib/reglas-precios";
 
 type Prod = Record<string, unknown>;
@@ -69,13 +69,13 @@ export default function ProductoVista({ rol }: { rol: string }) {
         const padre = x.id_producto_padre != null ? porId.get(n(x.id_producto_padre)) : null;
         const seccion = String(x.seccion ?? "").trim() || (nombreSeccion(seccionesDe(x as { nombre: string; marca?: string | null; categoria?: string | null })[0] ?? "") ?? "");
         const base = n(x.costo_base ?? pre.costo_unitario); // X = sin dto/IVA/percepciones
-        const iva = x.iva_pct == null || x.iva_pct === "" ? (x.tiene_iva ? IVA_DEFAULT : 0) : n(x.iva_pct);
+        const iva = ivaDeProducto(x);
         const esHijo = padre != null;
         const calc = esHijo ? null : calcular({ X: base, descPct: dto, ivaPct: iva, piibbPct: n(x.percepcion_pct), pivaPct: n(x.retencion_pct) });
         // Hijo: su Total sale del Total del padre prorrateado (Y/contenido×fracción), no de su X propio.
         const Ypadre = esHijo ? calcular({
           X: n(padre.costo_base ?? 0), descPct: n(padre.descuento_pct),
-          ivaPct: padre.iva_pct == null || padre.iva_pct === "" ? (padre.tiene_iva ? IVA_DEFAULT : 0) : n(padre.iva_pct),
+          ivaPct: ivaDeProducto(padre),
           piibbPct: n(padre.percepcion_pct), pivaPct: n(padre.retencion_pct),
         }).total : 0;
         const total = esHijo ? costoFraccion(Ypadre, n(padre.cantidad_fraccion), n(x.cantidad_fraccion)) : calc!.total;
@@ -135,7 +135,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
     ean: { tabla: "productos", campo: "codigo_ean" },
     costo: { tabla: "precios", campo: "costo_unitario", tipo: "number" },
     descuento: { tabla: "productos", campo: "descuento_pct", tipo: "number" },
-    iva: { tabla: "productos", campo: "tiene_iva", tipo: "bool" },
+    iva: { tabla: "productos", campo: "iva_pct", tipo: "number" },
     piibb: { tabla: "productos", campo: "percepcion_pct", tipo: "number" },
     piva: { tabla: "productos", campo: "retencion_pct", tipo: "number" },
     stmin: { tabla: "productos", campo: "stock_minimo", tipo: "number" },
@@ -280,7 +280,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
     if (!ed) return celda(cfg.key, x);
     const valor = x[cfg.key === "costo" ? "_costo" : cfg.key === "precio_publico" ? "_precio_publico" : cfg.key === "precio_reventa" ? "_precio_reventa" : ({
       sku: "codigo_interno", producto: "nombre", descripcion: "descripcion", ean: "codigo_ean", descuento: "descuento_pct",
-      iva: "tiene_iva", piibb: "percepcion_pct", piva: "retencion_pct", stmin: "stock_minimo", stock: "_stock",
+      iva: "iva_pct", piibb: "percepcion_pct", piva: "retencion_pct", stmin: "stock_minimo", stock: "_stock",
       vencimiento: "vencimiento", cantidad: "cantidad_fraccion", unid_factor: "cantidad_fraccion", web: "visible_web",
       id_seccion: "_seccion", estado: "estado", insumo: "es_insumo", imagen: "imagen_url", nombre_proveedor: "_nombre_proveedor",
       id_marca: "marca", id_categoria: "categoria", id_unid_med: "tipo_fraccion",
@@ -399,7 +399,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
         );
       }
       case "unid_factor": return n(v("cantidad_fraccion")) || "—";
-      case "web": return v("visible_web") ? "sí" : "no";
+      case "web": return v("visible_web") ? "Sí" : "No";
       case "imagen": return <img src={v("_imagen") ? String(v("_imagen")) : "/logo.png"} alt="" className="size-10 rounded object-contain" />;
       case "id_seccion": return v("_seccion") || "—";
       case "descripcion": return <span className="max-w-48 truncate block" title={String(v("descripcion") ?? "")}>{String(v("descripcion") ?? "") || "—"}</span>;
@@ -409,7 +409,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       case "ean": return v("codigo_ean") || "—";
       case "ultima_modificacion": return fh(v("fecha_actualizacion"));
       case "usuario": return v("usuario_actualizacion") || "—";
-      case "estado": return v("estado") === "ACTIVO" ? "sí" : "no";
+      case "estado": return v("estado") === "ACTIVO" ? "Sí" : "No";
       case "fecha_alta": return v("fecha_alta") ? f(v("fecha_alta")) : "—";
       case "borrar_editar": return (
         <span className="flex gap-2 whitespace-nowrap">
@@ -417,7 +417,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
           <button className="underline text-red-600" onClick={() => borrar(x)}>Borrar</button>
         </span>
       );
-      case "insumo": return v("es_insumo") ? "sí" : "no";
+      case "insumo": return v("es_insumo") ? "Sí" : "No";
       case "nombre_proveedor": return String(v("_nombre_proveedor") ?? "") || "—";
       default: return "—";
     }
