@@ -29,7 +29,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // paso 1: confirma los datos (requeridos) y deja el comprobante CARGADO, sin ningún efecto.
   // paso 2: aplica los efectos (cuenta, stock y costo); solo sobre un comprobante ya confirmado en el paso 1.
   // Sin paso: se hacen los dos seguidos (pantallas anteriores).
-  let body: { nota?: string | null; cta_cte?: boolean; stock?: boolean; paso?: 1 | 2 } = {};
+  let body: { nota?: string | null; cta_cte?: boolean; stock?: boolean; paso?: 1 | 2; aplicar_costos?: boolean } = {};
   try { body = await req.json(); } catch { /* sin cuerpo */ }
 
   const pasos: { paso: string; ok: boolean; detalle: string }[] = [];
@@ -90,6 +90,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const apr = await sb.rpc("resolver_comprobante", {
     p_id: idComp, p_accion: "APROBAR", p_nota: (body.nota ?? "Aprobado desde la revisión") || null,
     p_cta_cte: cta, p_stock: stock,
+    // El costo solo se aplica con confirmación previa explícita (aplicar_costos: true). Por defecto NO.
+    p_costo: body.aplicar_costos === true,
   });
   if (apr.error) return NextResponse.json({ error: apr.error.message }, { status: 500 });
   pasos.push({ paso: "aprobar", ok: true, detalle: "APROBADO" });
@@ -142,7 +144,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   else if (ids.length && await costoSoloComparar(sb, comp.id_proveedor, String(flags?.tipo_comprobante))) {
     // Regla del proveedor "comparar": el costo no se aplica solo; se confirma en el panel renglón por renglón.
     pasos.push({ paso: "costos", ok: true, detalle: `${ids.length} productos con costo para comparar y confirmar en el panel (botón Actualizar por renglón).` });
-  } else if (ids.length) {
+  } else if (body.aplicar_costos !== true) pasos.push({ paso: "costos", ok: true, detalle: "Costos no aplicados: falta confirmación explícita." });
+  else if (ids.length) {
     const r = await sb.rpc("aplicar_costos_comprobantes", { p_productos: ids });
     pasos.push({ paso: "costos", ok: !r.error, detalle: r.error?.message ?? `${r.data} costos actualizados de ${ids.length} productos.` });
   }

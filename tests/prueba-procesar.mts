@@ -72,7 +72,7 @@ await caso("normalizarNumero rellena ceros", async () => {
 
 await caso("camino completo con aprobar=true", async () => {
   const { sb, log } = clienteFalso(responderPara({}));
-  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true, actualizarCostos: true });
   validarContraEsquema(log);
   assert.equal(r.estado, "aplicado", JSON.stringify(r.pasos));
   assert.equal(r.id_comprobante, 999);
@@ -86,6 +86,22 @@ await caso("camino completo con aprobar=true", async () => {
   const ing = log.filter((l) => l.nombre === "ingresar_mercaderia").map((l) => l.args);
   assert.deepEqual(ing, [{ p_id_producto: 11, p_cantidad: 2, p_nota: "comprobante:999:item:1" }, { p_id_producto: 22, p_cantidad: 4, p_nota: "comprobante:999:item:2" }]);
   assert.deepEqual(log.find((l) => l.nombre === "aplicar_costos_comprobantes")!.args, { p_productos: [11, 22] });
+});
+
+await caso("aprobar sin confirmar costos: no aplica costos y resolver_comprobante recibe p_costo = false", async () => {
+  const { sb, log } = clienteFalso(responderPara({}));
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  validarContraEsquema(log);
+  assert.ok(!rpcs(log).includes("aplicar_costos_comprobantes"), "sin confirmación explícita no se aplican costos");
+  assert.equal(log.find((l) => l.nombre === "resolver_comprobante" && l.args?.p_accion === "APROBAR")!.args!.p_costo, false);
+  assert.ok(r.pasos.some((p) => p.paso === "aplicar_costos_comprobantes" && /confirmación/.test(p.detalle)));
+});
+
+await caso("aprobar con costos confirmados: resolver_comprobante recibe p_costo = true", async () => {
+  const { sb, log } = clienteFalso(responderPara({}));
+  await procesarComprobante(sb, structuredClone(base), { aprobar: true, actualizarCostos: true });
+  validarContraEsquema(log);
+  assert.equal(log.find((l) => l.nombre === "resolver_comprobante" && l.args?.p_accion === "APROBAR")!.args!.p_costo, true);
 });
 
 await caso("sin aprobar: queda CARGADO y no corre la cadena", async () => {
@@ -155,7 +171,7 @@ await caso("no cuadra: REVISAR con nota y sin cadena", async () => {
 await caso("otros pendientes en cuenta corriente: no imputa, sigue el resto", async () => {
   const pendiente: CompProveedor = { id_comprobante: 950, tipo_comprobante: "FACTURA_A", numero_comprobante: "0002-00000340", estado: "APROBADO", imputa_cta_cte: true, cta_cte_aplicada_at: null };
   const { sb, log } = clienteFalso(responderPara({ pendientesCta: 3, deudaNeta: 3000, comprobantesProveedor: [pendiente] }));
-  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true, actualizarCostos: true });
   validarContraEsquema(log);
   assert.equal(r.estado, "aplicado_con_desajuste", JSON.stringify(r.pasos));
   assert.deepEqual(log.filter((l) => l.nombre === "aplicar_cta_cte").map((l) => l.args!.p_simular), [true], "no aplica de verdad");

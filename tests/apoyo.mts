@@ -30,6 +30,15 @@ for (const m of sql.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(([^)]*)\
   const p = new Set(m[2].split(",").map((s) => s.trim().split(" ")[0]).filter(Boolean));
   params.set(m[1], [...(params.get(m[1]) ?? []), p]);
 }
+// Firmas de funciones que agregan las migraciones del repo y todavía no están en schema.sql (p. ej. resolver_comprobante con p_costo).
+for (const f of readdirSync(`${REPO}/supabase/migrations`).filter((x) => x.endsWith(".sql"))) {
+  const m2 = readFileSync(`${REPO}/supabase/migrations/${f}`, "utf8").replace(/\r\n/g, "\n");
+  for (const m of m2.matchAll(/create or replace function public\.(\w+)\(([^)]*)\)/gi)) {
+    const p = new Set(m[2].split(",").map((s) => s.trim().split(/\s+/)[0]).filter(Boolean));
+    const ya = (params.get(m[1]) ?? []).some((q) => q.size === p.size && [...p].every((x) => q.has(x)));
+    if (!ya) params.set(m[1], [...(params.get(m[1]) ?? []), p]);
+  }
+}
 
 // --- Cliente falso: registra todo y responde según el escenario ---
 export type Llamada = {

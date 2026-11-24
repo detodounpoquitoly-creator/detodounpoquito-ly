@@ -17,7 +17,7 @@ type ItemDb = {
   descuento_pct: number; importe_total: number; factor_unidad: number; estado_coincidencia: string;
   iva_pct?: number | null; perc_iibb?: number | null; perc_iva?: number | null;
 };
-type Fila = { id_item: number; descripcion: string; id_producto: number | null; cantidad: number; precio: number; dto: number; iva: number; importe: number };
+type Fila = { id_item: number; descripcion: string; id_producto: number | null; cantidad: number; precio: number; dto: number; iva: number; importe: number; factor: number };
 type Prod = { id_producto: number; nombre: string };
 type Costo = { id_producto: number; costo_unitario: number };
 
@@ -45,7 +45,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [filas, setFilas] = useState<Fila[]>(items.map((i) => ({
     id_item: i.id_item, descripcion: i.descripcion_original, id_producto: i.id_producto,
     cantidad: Number(i.cantidad), precio: Number(i.precio_unitario), dto: Number(i.descuento_pct),
-    iva: Number(i.iva_pct ?? 21), importe: Number(i.importe_total),
+    iva: Number(i.iva_pct ?? 21), importe: Number(i.importe_total), factor: Number(i.factor_unidad) || 1,
   })));
   const [msg, setMsg] = useState("");
   const [aplicando, setAplicando] = useState<number | null>(null);
@@ -117,10 +117,15 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
   // Aplica el costo del renglón (el que muestra la columna "Costo comp.") al producto, con su historial.
   async function aplicarCosto(idItem: number, costo: number) {
+    // Alerta de sobrescritura: reemplaza el costo vigente del producto. Solo a futuro; no toca comprobantes ni historial anteriores.
+    const it = filas.find((x) => x.id_item === idItem);
+    const prodNombre = it?.id_producto ? nombreProd.get(it.id_producto) ?? "el producto" : "el producto";
+    const act = it?.id_producto ? costoProd.get(it.id_producto) : undefined;
+    if (!window.confirm(`Vas a REEMPLAZAR el costo base (limpio, sin descuento ni IVA) de ${prodNombre}: ${act != null ? money(act) : "sin costo"} → ${money(costo)}.\n\n¿Es a propósito o fue sin querer? Solo a futuro: no modifica comprobantes ni historial anteriores.`)) return;
     setAplicando(idItem); setMsg("");
     const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/costos`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id_item: idItem, nuevo_precio: costo }),
+      body: JSON.stringify({ id_item: idItem }),
     });
     const data = await res.json().catch(() => ({}));
     setAplicando(null);
@@ -192,10 +197,28 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     if (!esTransferencia && (!okItems || !okTotal)) { setMsg("Revisá los cuadres antes de aprobar (los importes tienen que cerrar)."); return; }
     const ok = await guardar();
     if (!ok) return;
+    // Confirmación previa del efecto de costo (Sí/No). Aceptar = Sí; Cancelar = No: se aprueba igual, sin tocar costos.
+    let aplicarCostos = false;
+    if (!esTransferencia) {
+      let sube = 0, baja = 0, igual = 0, nuevo = 0;
+      for (const f of filas) {
+        if (!f.id_producto || !(f.factor > 0)) continue;
+        const nuevoX = r2(f.precio / f.factor);
+        const act = costoProd.get(f.id_producto);
+        if (!(act && act > 0)) nuevo++; else if (nuevoX > act + 0.005) sube++; else if (nuevoX < act - 0.005) baja++; else igual++;
+      }
+      if (sube + baja + nuevo > 0) {
+        // Tres salidas explícitas: (1) Cancelar aquí = NO aprobar; (2) Aceptar aquí y luego Sí = aprobar con costos; (3) Aceptar y luego No = aprobar sin costos.
+        const resumen = `Suben: ${sube} · Bajan: ${baja} · Sin cambio: ${igual} · Sin costo previo: ${nuevo}`;
+        if (!window.confirm(`¿Aprobar este comprobante?\n\n${resumen}\n\nCancelar = NO aprobar (los cambios editados ya quedaron guardados). Aceptar = continuar con la aprobación.`)) { setMsg("Aprobación cancelada."); return; }
+        aplicarCostos = window.confirm(
+          `¿Aprobar CON costos o SIN costos?\n\nCon costos: se aplica el costo base (sin descuento ni IVA) de los productos. Solo este comprobante y a futuro: no modifica comprobantes ni historial anteriores. Reemplaza los costos vigentes: ¿es a propósito o fue sin querer?\n\nAceptar = aprobar CON costos · Cancelar = aprobar SIN costos (la aprobación sigue adelante).`);
+      }
+    }
     setBusy("aprobar"); setMsg("");
     const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock }),
+      body: JSON.stringify({ nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock, aplicar_costos: aplicarCostos }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy("");
@@ -279,7 +302,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
           <tbody>
             {filas.map((f, idx) => {
               const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
-              const unitario = f.cantidad > 0 ? f.importe / f.cantidad : 0;
+              // Costo comp. = costo BRUTO limpio (sin descuento, IVA ni percepciones): precio_unitario / factor_unidad.
+              const unitario = f.factor > 0 ? r2(f.precio / f.factor) : 0;
               const dif = actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
               return (
                 <tr key={f.id_item} className="border-t border-line">
@@ -298,10 +322,9 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                   <td className="p-2 text-right">{actual != null ? money(actual) : "—"}</td>
                   <td className="p-2 text-right font-semibold">{money(unitario)}</td>
                   <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-green-600"}`}
-                    title={(() => {
-                      const bruto = f.dto > 0 && f.cantidad > 0 ? (f.importe / (1 - f.dto / 100)) / f.cantidad : unitario;
-                      return `Costo comp. con el importe del papel: ${money(unitario)}\nSi se quitara el dto del precio: ${money(bruto)}\nCosto actual: ${actual != null ? money(actual) : "—"}\nRegla DTup: el costo NO resta el descuento (muchos proveedores ya lo traen aplicado).`;
-                    })()}>
+                    title={`Costo comp. (bruto, sin descuento ni IVA): ${money(unitario)}
+Costo actual (costo base): ${actual != null ? money(actual) : "—"}
+Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
                     {dif == null ? "—" : `${dif > 0 ? "+" : ""}${dif.toFixed(1)}%`}
                   </td>
                   <td className="p-2 text-right">

@@ -1956,7 +1956,11 @@ export type Database = {
       v_costos_comprobante: {
         Row: {
           costo_actual: number | null
+          costo_actual_efectivo: number | null
+          costo_base: number | null
           costo_comprobante: number | null
+          costo_comprobante_bruto: number | null
+          descuento_pct: number | null
           fecha_comprobante: string | null
           id_comprobante: number | null
           id_item: number | null
@@ -2162,6 +2166,7 @@ export type Database = {
         | {
             Args: {
               p_accion: string
+              p_costo?: boolean
               p_cta_cte?: boolean
               p_id: number
               p_nota?: string

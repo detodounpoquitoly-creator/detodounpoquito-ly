@@ -26,13 +26,12 @@ const CODIGOS = [
   { codigo_proveedor: "X-1", id_producto: 15 }, { codigo_proveedor: "X-1", id_producto: 16 },
 ];
 // Precio = costo × (1 + IVA + percepción + retención) × (1 + margen) (planilla Prod). Cat Chow con 2,5% + 3% como Nestlé.
-// El costo base (productos.costo_base) es neto: contra él se compara la lista. precios.costo_unitario guarda el costo con IVA.
-const COSTO_BASE: Record<number, number> = { 11: 1000, 12: 2000, 14: 500, 17: 100 };
-const prod = (id: number, nombre: string, categoria: string, es_fraccion = false, tipo_fraccion: string | null = null, percepcion_pct = 0, retencion_pct = 0) =>
-  ({ id_producto: id, nombre, categoria, es_fraccion, tipo_fraccion, estado: "ACTIVO", tiene_iva: true, percepcion_pct, retencion_pct, costo_base: COSTO_BASE[id] ?? 0 });
+const prod = (id: number, nombre: string, categoria: string, es_fraccion = false, tipo_fraccion: string | null = null, percepcion_pct = 0, retencion_pct = 0, costo_base: number | null = null) =>
+  ({ id_producto: id, nombre, categoria, es_fraccion, tipo_fraccion, estado: "ACTIVO", tiene_iva: true, percepcion_pct, retencion_pct, ...(costo_base != null ? { costo_base } : {}) });
+// Costo base LIMPIO (productos.costo_base). El 13 no lo tiene a propósito: debe quedar "sin costo previo" (0), sin inventar comparación.
 const PRODUCTOS = [
-  prod(11, "Cat Chow Gato 15kg", "ALIMENTOS", false, null, 2.5, 3), prod(12, "Dog Pro Adulto 20kg", "ALIMENTOS"),
-  prod(13, "Shampoo Perro 250cc", "QUÍMICOS", true, "250 cc"), prod(14, "Comedero", "ARTÍCULOS"), prod(17, "Cosa rara", "VARIOS"),
+  prod(11, "Cat Chow Gato 15kg", "ALIMENTOS", false, null, 2.5, 3, 1000), prod(12, "Dog Pro Adulto 20kg", "ALIMENTOS", false, null, 0, 0, 2000),
+  prod(13, "Shampoo Perro 250cc", "QUÍMICOS", true, "250 cc"), prod(14, "Comedero", "ARTÍCULOS", false, null, 0, 0, 500), prod(17, "Cosa rara", "VARIOS", false, null, 0, 0, 100),
 ];
 const precio = (id: number, costo: number, margen: number, pub: number) =>
   ({ id_producto: id, costo_unitario: costo, margen_publico: margen, precio_publico: pub, margen_reventa: 0, precio_reventa: Math.round(pub * 0.93) });
@@ -41,7 +40,7 @@ const PRECIOS = [precio(11, 1000, 40, 1400), precio(12, 2000, 0, 3200), precio(1
 const CSV = [
   "Código;Descripción;Precio;Dto",
   ";Cat Chow Gato 15kg;$ 1.100,00;0", // alias exacto, margen del producto, sube
-  ";DOG PRO  adulto 20kg;2.000,00;10", // alias normalizado, margen de categoría, baja
+  ";DOG PRO  adulto 20kg;1.800,00;10", // alias normalizado, margen de categoría, baja (1800 vs costo_base 2000; el 10% de lista es descuento aparte)
   "S-1;Shampoo Perro 250cc;300;", // fraccionado "250 cc", sin fila en precios
   "A-100;Comedero;1000;0", // por código de comprobante; +100% → sospechosa
   "X-1;Ambiguo;10;0", // código en dos productos
@@ -124,12 +123,12 @@ await caso("simulación: aplica las reglas a cada fila y no escribe nada", async
   assert.deepEqual([a.id_producto, a.vinculo, a.costo_nuevo, a.margen, a.margen_origen, a.precio_publico_nuevo, a.precio_reventa_nuevo, a.tipo_cambio],
     [11, "alias", 1100, 40, "actual", 2000, 1860, "AUMENTO_GENERAL"]); // 1100 × 1,265 × 1,40 = 1948 → 2000
   const b = fila(r, 3);
-  // Baja de costo (2000 → 1800): no se aplica, queda para confirmar en Productos → Costo bajó.
+  // Baja del costo base limpio (2000 → 1800): no se aplica, queda para confirmar en Productos → Costo bajó.
   assert.deepEqual([b.id_producto, b.estado, b.costo_anterior, b.costo_nuevo, b.precio_publico_nuevo, b.variacion_costo_pct],
     [12, "baja", 2000, 1800, null, -10]);
   assert.match(b.detalle, /Costo bajó/);
   const c = fila(r, 4);
-  assert.deepEqual([c.id_producto, c.costo_anterior, c.margen, c.precio_publico_nuevo, c.tipo_cambio], [13, 0, 55, 600, "AUMENTO_GENERAL"]); // 300 × 1,21 × 1,55 = 563 → 600
+  assert.deepEqual([c.id_producto, c.costo_anterior, c.margen, c.precio_publico_nuevo, c.tipo_cambio], [13, 0, 55, 600, "AUMENTO_GENERAL"]); // sin costo_base => "sin costo previo" (0); 300 × 1,21 × 1,55 = 563 → 600
   assert.deepEqual([fila(r, 5).estado, fila(r, 5).vinculo, fila(r, 5).variacion_costo_pct], ["sospechosa", "codigo_comprobante", 100]);
   assert.equal(fila(r, 6).estado, "sin_vincular"); assert.match(fila(r, 6).detalle, /2 productos distintos/);
   assert.equal(fila(r, 7).estado, "sin_vincular");
@@ -148,7 +147,7 @@ await caso("aplicar: precios, historiales y tipo_cambio según el check de histo
   const de = (t: string, op: string) => w.filter((l) => l.nombre === t && l.op === op);
   assert.deepEqual(de("precios", "update").map((l) => l.filtros[0][2]), [11]); // 12 baja: no se aplica
   const ins = de("precios", "insert")[0].datos as Record<string, number>;
-  assert.deepEqual([ins.id_producto, ins.costo_unitario, ins.precio_publico, ins.precio_reventa, ins.margen_publico], [13, 363, 600, 558, 65.29]); // costo_unitario con IVA (363); margen sobre ese costo
+  assert.deepEqual([ins.id_producto, ins.costo_unitario, ins.precio_publico, ins.precio_reventa, ins.margen_publico], [13, 363, 600, 558, 65.29]); // precios.costo_unitario = Total Y (300 × 1,21 = 363); margen sobre el Total
   const hp = de("historial_precios", "insert").map((l) => l.datos as Record<string, unknown>);
   assert.deepEqual(hp.map((h) => [h.id_producto, h.tipo_cambio, h.precio_anterior, h.precio_nuevo]),
     [[11, "AUMENTO_GENERAL", 1400, 2000], [13, "AUMENTO_GENERAL", null, 600]]);
@@ -161,19 +160,43 @@ await caso("aplicar: precios, historiales y tipo_cambio según el check de histo
   assert.deepEqual(hcp.map((l) => [(l.datos as Record<string, unknown>).id_producto, (l.datos as Record<string, unknown>).precio_unitario, (l.datos as Record<string, unknown>).tipo_fuente]).sort(),
     [[11, 1100, "lista"], [12, 1800, "lista"], [13, 300, "lista"]]);
   assert.equal(de("productos", "update").length, 2);
+  // productos.costo_base = costo base LIMPIO (precio de lista sin descuento ni IVA); el descuento de lista 0 no se propaga.
+  const pu = de("productos", "update").map((l) => ({ id: l.filtros[0][2], ...(l.datos as Record<string, unknown>) })) as Array<Record<string, unknown>>;
+  assert.deepEqual(pu.map((p) => [p.id, p.costo_base, "descuento_pct" in p]), [[11, 1100, false], [13, 300, false]]);
   assert.ok(!w.some((l) => [14, 15, 16, 17].includes(Number(l.filtros[0]?.[2]))), "no toca sospechosas, sin vínculo ni sin margen");
 });
 
 await caso("segunda pasada con los costos ya cargados: todo sin cambio", async () => {
-  const yaCargados = [precio(11, 1100, 43.73, 2000), precio(12, 1800, 37.74, 3000), precio(13, 300, 65.29, 600), precio(14, 500, 55, 800), precio(17, 100, 0, 0)];
-  // Tras aplicar, el costo base de los productos también quedó actualizado (productos.costo_base).
-  const baseNueva: Record<number, number> = { 11: 1100, 12: 1800, 13: 300 };
-  const productosCargados = PRODUCTOS.map((p) => ({ ...p, costo_base: baseNueva[p.id_producto] ?? p.costo_base }));
-  const { sb, log } = clienteFalso(responder({ precios: yaCargados, productos: productosCargados }));
+  const yaCargados = [precio(11, 1391.5, 43.73, 2000), precio(12, 1800, 37.74, 3000), precio(13, 363, 65.29, 600), precio(14, 500, 55, 800), precio(17, 100, 0, 0)];
+  const conBase = [prod(11, "Cat Chow Gato 15kg", "ALIMENTOS", false, null, 2.5, 3, 1100), { ...prod(12, "Dog Pro Adulto 20kg", "ALIMENTOS", false, null, 0, 0, 1800), descuento_pct: 10 }, // el 10% de la lista ya está cargado en el producto
+    prod(13, "Shampoo Perro 250cc", "QUÍMICOS", true, "250 cc", 0, 0, 300), prod(14, "Comedero", "ARTÍCULOS", false, null, 0, 0, 500), prod(17, "Cosa rara", "VARIOS", false, null, 0, 0, 100)];
+  const { sb, log } = clienteFalso(responder({ precios: yaCargados, productos: conBase }));
   const r = await importarLista(sb, entrada, { aplicar: true });
   assert.deepEqual([fila(r, 2).estado, fila(r, 3).estado, fila(r, 4).estado], ["sin_cambio", "sin_cambio", "sin_cambio"]);
   // Sin cambios de precios ni historial; si ninguna fila cambió, no se registra importación (listas_importadas).
   assert.deepEqual(escrituras(log).map((l) => l.nombre), []);
+});
+
+await caso("descuento de lista válido (> 0) se propaga a futuro aunque el costo base no cambie; 0 no inventa nada", async () => {
+  const csv = ["Código;Descripción;Precio;Dto",
+    ";Cat Chow Gato 15kg;1.000,00;12", // mismo costo base (1000), descuento nuevo 12%
+    ";Dog Pro Adulto 20kg;2.000,00;0", // mismo costo base (2000), descuento 0 => sin cambio, no se inventa ni se borra
+  ].join("\n");
+  const { sb, log } = clienteFalso(responder());
+  const sim = await importarLista(sb, { ...entrada, contenido: csv });
+  assert.equal(sim.estado, "simulado");
+  assert.deepEqual([fila(sim, 2).estado, fila(sim, 3).estado], ["aplicar", "sin_cambio"]);
+  assert.equal(escrituras(log).length, 0);
+  const { sb: sb2, log: log2 } = clienteFalso(responder());
+  const r = await importarLista(sb2, { ...entrada, contenido: csv }, { aplicar: true });
+  validarContraEsquema(log2);
+  assert.equal(r.estado, "aplicado", JSON.stringify(r.filas.filter((f) => f.estado === "error")));
+  const w = escrituras(log2);
+  const pu = w.filter((l) => l.nombre === "productos" && l.op === "update").map((l) => ({ id: l.filtros[0][2], ...(l.datos as Record<string, unknown>) })) as Array<Record<string, unknown>>;
+  assert.deepEqual(pu.map((p) => [p.id, p.costo_base, p.descuento_pct]), [[11, 1000, 12]]); // solo el producto con descuento válido
+  assert.equal(w.filter((l) => l.nombre === "historial_costos").length, 0, "no registra un cambio de costo que no existió");
+  const pr = w.filter((l) => l.nombre === "precios" && l.op === "update").map((l) => l.datos as Record<string, number>)[0];
+  assert.equal(pr.costo_unitario, Math.round(1000 * (1 - 0.12 + 0.21 + 0.025 + 0.03) * 100) / 100); // Total Y con el descuento nuevo
 });
 
 await caso("mapeo desde configuraciones_mapeo: debe ser del mismo proveedor y activo", async () => {

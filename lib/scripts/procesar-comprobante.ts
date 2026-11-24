@@ -343,7 +343,7 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   }
 
   // 7. Aprobación: requisito de aplicar_cta_cte y de v_costos_comprobante.
-  const apr = await sb.rpc("resolver_comprobante", { p_id: idComp, p_accion: "APROBAR", p_nota: "Aprobado por proceso automático", ...imputa });
+  const apr = await sb.rpc("resolver_comprobante", { p_id: idComp, p_accion: "APROBAR", p_nota: "Aprobado por proceso automático", ...imputa, p_costo: op.actualizarCostos === true });
   if (apr.error) { paso("aprobar", false, apr.error.message); return { estado: "error", id_comprobante: idComp, pasos }; }
   const flags = await sb.from("comprobantes_compra").select("imputa_cta_cte, imputa_stock, cta_cte_aplicada_at").eq("id_comprobante", idComp).single();
   if (flags.error) { paso("aprobar", false, flags.error.message); return { estado: "error", id_comprobante: idComp, pasos }; }
@@ -403,7 +403,8 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
 
   // 10. Costos: v_costos_comprobante excluye NOTA_%; toma el último comprobante APROBADO de cada producto.
   if (tipo.startsWith("NOTA_")) paso("aplicar_costos_comprobantes", true, "Las notas no actualizan costos.");
-  else if (op.actualizarCostos === false) paso("aplicar_costos_comprobantes", true, "Costos no actualizados (tilde desactivada).");
+  // Costos: solo con confirmación previa explícita (actualizarCostos === true). Por defecto NO se aplican.
+  else if (op.actualizarCostos !== true) paso("aplicar_costos_comprobantes", true, "Costos no actualizados (falta confirmación explícita).");
   else {
     const descartados = new Set(op.productosSinCosto ?? []);
     const ids = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => !!x && !descartados.has(x)))];

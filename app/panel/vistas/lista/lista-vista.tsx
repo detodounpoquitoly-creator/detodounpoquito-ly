@@ -82,7 +82,7 @@ export default function ListaVista({ rol }: { rol: string }) {
           _fecha: x.fecha_registro,
           _fecha_u: x.fecha_registro,
           _ean: p.codigo_ean,
-          _unit_costo_act: Xactual,
+          _unit_costo_act: Xactual, // base limpia X, comparable con UnitCosto (no el Total con IVA)
           _descuento_act: dto,
           _iva_act: ivaP,
           _piibb_act: n(p.percepcion_pct),

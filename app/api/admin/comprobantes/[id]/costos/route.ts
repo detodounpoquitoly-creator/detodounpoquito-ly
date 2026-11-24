@@ -7,10 +7,13 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
-// POST: actualizar el costo de un producto desde un ítem del comprobante
-// Body: { id_item: number, nuevo_precio: number }
-// Actualiza precios.costo_unitario y registra en historial_costos (mismo formato que aplicar_costos_comprobantes).
-// historial_costos_producto solo se escribe si el producto tiene alias con el proveedor (FK compuesta).
+// POST: aplicar el costo de un renglón del comprobante al producto (acción manual del administrador, solo a futuro).
+// Body: { id_item: number }  — el costo se toma SIEMPRE del renglón guardado, no de un valor enviado por el cliente.
+// Costo base limpio X = precio_unitario / factor_unidad (bruto: sin descuento, sin IVA, sin percepciones).
+// Escribe productos.costo_base y recalcula Total Y y precios con recalcular_producto (misma regla que resolver_comprobante).
+// El descuento del producto solo cambia si el renglón trae un descuento real (0 < D% <= 40); con 0 o vacío no se toca.
+// No modifica comprobantes, renglones ni filas anteriores de historial_costos: solo agrega una fila nueva.
+// La confirmación de sobrescritura ("¿a propósito o sin querer?") la pide la pantalla antes de llamar acá.
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -24,20 +27,16 @@ export async function POST(
     const idComp = parseInt(id);
     if (!idComp) return NextResponse.json({ error: 'Comprobante inválido' }, { status: 400 });
 
-    const body = await request.json();
-    const { id_item, nuevo_precio } = body;
-    if (!id_item || nuevo_precio == null) return NextResponse.json({ error: 'id_item y nuevo_precio requeridos' }, { status: 400 });
-    const precio = Number(nuevo_precio);
-    if (isNaN(precio) || precio <= 0) return NextResponse.json({ error: 'Precio inválido' }, { status: 400 });
+    const body = await request.json().catch(() => ({}));
+    const idItem = Number(body?.id_item);
+    if (!Number.isInteger(idItem) || idItem <= 0) return NextResponse.json({ error: 'id_item requerido' }, { status: 400 });
 
-    // Obtener datos del ítem y el comprobante
     const { data: item, error: itemErr } = await supabase
       .from('items_compra')
-      .select('id_item,id_producto,cantidad,precio_unitario,descripcion_original')
-      .eq('id_item', id_item)
+      .select('id_item,id_producto,cantidad,precio_unitario,factor_unidad,descuento_pct')
+      .eq('id_item', idItem)
       .eq('id_comprobante', idComp)
-      .single();
-
+      .maybeSingle();
     if (itemErr) throw itemErr;
     if (!item) return NextResponse.json({ error: 'Ítem no encontrado' }, { status: 404 });
     if (!item.id_producto) return NextResponse.json({ error: 'El ítem no tiene producto vinculado' }, { status: 400 });
@@ -46,66 +45,62 @@ export async function POST(
       .from('comprobantes_compra')
       .select('id_proveedor,fecha_comprobante,numero_comprobante,tipo_comprobante')
       .eq('id_comprobante', idComp)
-      .single();
-
+      .maybeSingle();
     if (compErr) throw compErr;
     if (!comp) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
-
-    // Bajas y subas se aplican igual: la confirmación es manual (diálogo del botón en Ingresos).
-    const { data: actual, error: actualErr } = await supabase
-      .from('precios')
-      .select('costo_unitario')
-      .eq('id_producto', item.id_producto)
-      .maybeSingle();
-    if (actualErr) throw actualErr;
-    const costoActual = Number(actual?.costo_unitario ?? 0);
-
-    // 1) Historial primero (historial_costos, origen_cambio varchar(50)): si falla, no se toca precios.
-    const { data: hist, error: histErr } = await supabase
-      .from('historial_costos')
-      .insert({
-        id_producto: item.id_producto,
-        costo_anterior: costoActual,
-        costo_nuevo: precio,
-        origen_cambio: `COMPRA ${comp.numero_comprobante ?? idComp}`.slice(0, 50),
-        usuario_responsable: nombre ?? user.email ?? 'desconocido',
-      })
-      .select('id_historial')
-      .single();
-    if (histErr) throw histErr;
-
-    // 2) Precio (upsert por id_producto). Si falla, se borra la fila de historial para no dejar un registro falso.
-    const { error: precioErr } = await supabase
-      .from('precios')
-      .upsert({ id_producto: item.id_producto, costo_unitario: precio, fecha_actualizacion: new Date().toISOString() }, { onConflict: 'id_producto' });
-    if (precioErr) {
-      await supabase.from('historial_costos').delete().eq('id_historial', hist.id_historial);
-      throw precioErr;
+    if (String(comp.tipo_comprobante).toUpperCase().startsWith('NOTA_')) {
+      return NextResponse.json({ error: 'Las notas no actualizan costos' }, { status: 400 });
     }
 
-    // 3) Historial por proveedor: solo si existe el alias producto-proveedor (si no, la FK lo rechaza).
+    const factor = Number(item.factor_unidad) || 1;
+    const bruto = Math.round((Number(item.precio_unitario) / factor) * 100) / 100;
+    if (!(bruto > 0)) return NextResponse.json({ error: 'El renglón no tiene un costo válido' }, { status: 400 });
+    const dReal = Number(item.descuento_pct);
+    const nuevoDesc = dReal > 0 && dReal <= 40 ? dReal : null;
+
+    const { data: prod, error: prodErr } = await supabase
+      .from('productos').select('costo_base,descuento_pct').eq('id_producto', item.id_producto).maybeSingle();
+    if (prodErr) throw prodErr;
+    if (!prod) return NextResponse.json({ error: 'Producto inexistente' }, { status: 404 });
+    const anterior = Number(prod.costo_base) || 0;
+    if (Math.abs(anterior - bruto) < 0.005 && (nuevoDesc == null || Number(prod.descuento_pct) === nuevoDesc)) {
+      return NextResponse.json({ ok: true, sin_cambios: true, id_producto: item.id_producto, costo_base: bruto });
+    }
+
+    const cambios: Record<string, number> = { costo_base: bruto };
+    if (nuevoDesc != null) cambios.descuento_pct = nuevoDesc;
+    const { error: upErr } = await supabase.from('productos').update(cambios).eq('id_producto', item.id_producto);
+    if (upErr) throw upErr;
+    const { error: recErr } = await supabase.rpc('recalcular_producto', { p_id: item.id_producto });
+    if (recErr) throw recErr;
+
+    const { error: histErr } = await supabase.from('historial_costos').insert({
+      id_producto: item.id_producto,
+      costo_anterior: anterior,
+      costo_nuevo: bruto,
+      origen_cambio: `COMPRA ${comp.numero_comprobante ?? idComp}`.slice(0, 50),
+      usuario_responsable: nombre ?? user.email ?? 'desconocido',
+    });
+    if (histErr) console.error('historial_costos (el costo ya se aplicó):', histErr);
+
+    // Historial por proveedor: solo si existe el alias producto-proveedor (si no, la FK lo rechaza).
     const { data: alias } = await supabase
-      .from('alias_producto_proveedor')
-      .select('id_alias')
-      .eq('id_producto', item.id_producto)
-      .eq('id_proveedor', comp.id_proveedor)
-      .maybeSingle();
+      .from('alias_producto_proveedor').select('id_alias')
+      .eq('id_producto', item.id_producto).eq('id_proveedor', comp.id_proveedor).maybeSingle();
     if (alias) {
-      const { error: hpErr } = await supabase
-        .from('historial_costos_producto')
-        .upsert({
-          id_producto: item.id_producto,
-          id_proveedor: comp.id_proveedor,
-          precio_unitario: precio,
-          fecha_documento: comp.fecha_comprobante,
-          tipo_fuente: 'comprobante',
-          numero_documento: comp.numero_comprobante,
-          cantidad_unitaria: Number(item.cantidad),
-        }, { onConflict: 'id_producto,id_proveedor,precio_unitario,fecha_documento', ignoreDuplicates: true });
+      const { error: hpErr } = await supabase.from('historial_costos_producto').upsert({
+        id_producto: item.id_producto,
+        id_proveedor: comp.id_proveedor,
+        precio_unitario: bruto,
+        fecha_documento: comp.fecha_comprobante,
+        tipo_fuente: 'comprobante',
+        numero_documento: comp.numero_comprobante,
+        cantidad_unitaria: Number(item.cantidad),
+      }, { onConflict: 'id_producto,id_proveedor,precio_unitario,fecha_documento', ignoreDuplicates: true });
       if (hpErr) console.error('historial_costos_producto (no fatal):', hpErr);
     }
 
-    return NextResponse.json({ ok: true, id_producto: item.id_producto, nuevo_precio: precio });
+    return NextResponse.json({ ok: true, id_producto: item.id_producto, costo_base: bruto, descuento_pct: nuevoDesc });
   } catch (error) {
     console.error('Error actualizando costo:', error);
     return NextResponse.json({ error: 'Error al actualizar costo' }, { status: 500 });
