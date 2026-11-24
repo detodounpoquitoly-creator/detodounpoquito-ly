@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
-import { importarLista } from '@/lib/scripts/importar-lista';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { recalcularCosto } from '@/lib/recalcular-costo';
+import { IVA_DEFAULT } from '@/lib/calculos-costos';
 
-// Confirma una lista ya cargada: aplica el costo de los renglones marcados (ids de historial_costos_producto)
-// a sus productos, con las mismas reglas de precios del importador (costo base, costo con IVA, precios y márgenes).
-// Los costos que bajan no se aplican solos: quedan para confirmar en "Costo bajó".
-// POST { ids: number[] }  →  { ok, resultados: [{ id_historial, estado, detalle }] }
+// Confirma una lista ya cargada: aplica el costo de los renglones marcados (ids de historial_costos_producto) a sus productos
+// con la FÓRMULA ÚNICA de Ly: costo base X = precio de la lista (sin restarle el descuento), el descuento de la lista queda en el
+// producto, Total = X × (1 − desc + IVA + percepciones) y el margen sale de margenes_categoria.
+// Un costo que baja, uno que no cambia o un salto de más de 50 % no se aplican solos: se informan.
+// POST { ids: number[] }  →  { ok, aplicados, resultados: [{ id_historial, id_producto, estado, detalle }] }
+const UMBRAL_SOSPECHOSA = 50;
+const DESC_MAX = 40;
+
 export async function POST(request: NextRequest) {
   const { sb, user, rol, nombre } = await usuarioActual();
   if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
@@ -17,44 +23,46 @@ export async function POST(request: NextRequest) {
   if (ids.length > 500) return NextResponse.json({ error: 'Máximo 500 productos por vez' }, { status: 400 });
 
   const { data: filas, error } = await sb.from('historial_costos_producto')
-    .select('id_historial,id_producto,id_proveedor,precio_unitario,descuento_pct,fecha_documento,numero_documento,tipo_fuente')
+    .select('id_historial,id_producto,id_proveedor,precio_unitario,descuento_pct,fecha_documento,numero_documento')
     .in('id_historial', ids).eq('tipo_fuente', 'lista');
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!filas?.length) return NextResponse.json({ error: 'No se encontraron esos renglones de lista' }, { status: 404 });
 
-  // Una importación por lista (proveedor + fecha + IdLista).
-  const grupos = new Map<string, typeof filas>();
-  for (const f of filas) {
-    const k = `${f.id_proveedor}|${f.fecha_documento}|${f.numero_documento}`;
-    grupos.set(k, [...(grupos.get(k) ?? []), f]);
-  }
-
+  const adm = supabaseAdmin();
+  const usuario: string = String(nombre || user.email || 'admin');
   const resultados: { id_historial: number; id_producto: number; estado: string; detalle: string }[] = [];
-  for (const [, grupo] of grupos) {
-    const { id_proveedor, fecha_documento, numero_documento } = grupo[0];
-    // El nombre con el que el proveedor llama a cada producto (su alias) hace que el emparejamiento sea exacto.
-    const { data: alias } = await sb.from('alias_producto_proveedor').select('id_producto,descripcion_original')
-      .eq('id_proveedor', id_proveedor).in('id_producto', grupo.map((g) => g.id_producto)).order('id_alias');
-    const nombreDe = new Map<number, string>();
-    for (const a of alias ?? []) if (!nombreDe.has(a.id_producto)) nombreDe.set(a.id_producto, String(a.descripcion_original));
+  const ahora = new Date().toISOString();
 
-    const usables = grupo.filter((g) => nombreDe.has(g.id_producto));
-    for (const g of grupo) if (!nombreDe.has(g.id_producto)) resultados.push({ id_historial: g.id_historial, id_producto: g.id_producto, estado: 'sin_alias', detalle: 'El producto no tiene nombre en el proveedor' });
-    if (!usables.length) continue;
+  for (const f of filas) {
+    const r = (estado: string, detalle: string) => resultados.push({ id_historial: f.id_historial, id_producto: f.id_producto, estado, detalle });
+    const { data: p } = await sb.from('productos').select('id_producto,nombre,costo_base,descuento_pct,iva_pct,tiene_iva,percepcion_pct,retencion_pct').eq('id_producto', f.id_producto).maybeSingle();
+    if (!p) { r('sin_producto', 'El producto no existe'); continue; }
 
-    const contenido = usables.map((g) => `${nombreDe.get(g.id_producto)!.replace(/[;\n\r]/g, ' ')};${Number(g.precio_unitario)};${Number(g.descuento_pct) || 0}`).join('\n');
-    const res = await importarLista(sb, {
-      id_proveedor, contenido, nombre_lista: String(numero_documento ?? 'Lista').slice(0, 200), fecha_lista: String(fecha_documento),
-      mapeo: { tipo_origen: 'CSV', separador_csv: ';', fila_inicio: 1, columna_descripcion: '1', columna_precio: '2', columna_codigo: null, columna_descuento: '3' },
-      usuario: nombre || user.email || 'admin', lista_con_iva: false,
-    }, { aplicar: true });
+    const X = Number(f.precio_unitario);
+    const costoAnterior = Number(p.costo_base) || 0;
+    const descLista = Number(f.descuento_pct) || 0;
+    const descProd = Number(p.descuento_pct) || 0;
+    // El descuento de la lista pasa al producto (hasta 40 %, como en el resto del sistema); sin descuento en la lista, queda el del producto.
+    const desc = descLista > 0 && descLista <= DESC_MAX ? descLista : descProd;
+    const ivaPct = p.iva_pct == null || p.iva_pct === '' ? (p.tiene_iva ? IVA_DEFAULT : 0) : Number(p.iva_pct);
 
-    usables.forEach((g, i) => {
-      const fila = res.filas[i]; // mismo orden que las líneas enviadas
-      resultados.push({ id_historial: g.id_historial, id_producto: g.id_producto, estado: fila?.estado ?? res.estado, detalle: fila?.detalle ?? (res.errores?.[0] ?? '') });
+    if (!(X > 0)) { r('invalida', 'El precio de la lista no es válido'); continue; }
+    if (costoAnterior > 0 && Math.abs(X - costoAnterior) < 0.005 && desc === descProd) { r('sin_cambio', 'El costo ya coincide'); continue; }
+    if (costoAnterior > 0 && X < costoAnterior) { r('baja', `El costo baja (${costoAnterior} → ${X}): se confirma en Productos → Costo bajó`); continue; }
+    if (costoAnterior > 0 && (X / costoAnterior - 1) * 100 > UMBRAL_SOSPECHOSA) { r('sospechosa', `El costo sube más de ${UMBRAL_SOSPECHOSA} %: revisalo a mano`); continue; }
+
+    const res = await recalcularCosto(adm, f.id_producto, { X, descPct: desc, ivaPct, piibbPct: Number(p.percepcion_pct) || 0, pivaPct: Number(p.retencion_pct) || 0 }, usuario);
+    if (!('ok' in res)) { r('error', String((res as { error?: string }).error ?? 'No se pudo recalcular')); continue; }
+
+    // Descuento de la lista en el producto, marca de precio confirmado e historial.
+    await adm.from('productos').update({ descuento_pct: desc, precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario.slice(0, 150) }).eq('id_producto', f.id_producto);
+    await adm.from('historial_costos').insert({
+      id_producto: f.id_producto, costo_anterior: costoAnterior, costo_nuevo: X,
+      origen_cambio: `LISTA ${f.numero_documento ?? ''}`.slice(0, 50), usuario_responsable: usuario.slice(0, 150),
     });
+    r('aplicado', `Costo ${costoAnterior} → ${X}${desc ? ` (desc. ${desc}%)` : ''}; total ${res.total}; público ${res.publicoAnterior ?? '—'} → ${res.publico}`);
   }
 
-  const aplicados = resultados.filter((r) => r.estado === 'aplicado').length;
+  const aplicados = resultados.filter((x) => x.estado === 'aplicado').length;
   return NextResponse.json({ ok: true, aplicados, resultados });
 }
