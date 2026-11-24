@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { usuarioActual } from "@/lib/supabase/server";
 import { calcular, precioConMargen, ivaDeProducto } from "@/lib/calculos-costos";
-import { costoConImpuestos, costoFraccion, margenDe, margenSugerido, precioReventaCentena, type Impuestos } from "@/lib/reglas-precios";
+import { ALICUOTAS_IVA, costoConImpuestos, costoFraccion, margenDe, margenSugerido, precioReventaCentena, type Impuestos } from "@/lib/reglas-precios";
 
 // POST /api/stock/nuevo — alta de productos del panel (components/panel/ProductoForm.tsx, vistas stock y gestión).
 // Modo 1 — producto: { producto, precios, id_item? }
@@ -18,7 +18,7 @@ type ProductoIn = {
   codigo_interno: string; nombre: string; marca?: string | null; categoria: string; codigo_ean?: string | null;
   tipo_fraccion?: string | null; cantidad_fraccion?: number | null;
   stock_minimo?: number; stock_actual?: number; estado?: string; visible_web?: boolean;
-  tiene_iva: boolean; percepcion_pct?: number; retencion_pct?: number; descuento_pct?: number;
+  tiene_iva: boolean; iva_pct?: number; costo_base?: number | null; percepcion_pct?: number; retencion_pct?: number; descuento_pct?: number;
   descripcion?: string | null; imagen_url?: string | null;
 };
 type PreciosIn = { costo_unitario: number; precio_publico: number; precio_reventa: number };
@@ -102,14 +102,17 @@ export async function POST(req: NextRequest) {
   if (!p || !precios) return err("Datos incompletos");
   if (!p.codigo_interno?.trim() || !p.nombre?.trim() || !p.categoria) return err("Faltan código, nombre o categoría");
   const stock = Number(p.stock_actual) || 0;
+  // IVA Sí/No: con Sí la alícuota es obligatoria (10,5 / 21 / 27); con No vale 0. Sin iva_pct (clientes viejos) se mantiene 21.
+  const ivaAlta = !p.tiene_iva ? 0 : p.iva_pct == null ? 21 : Number(p.iva_pct);
+  if (p.tiene_iva && !(ALICUOTAS_IVA as readonly number[]).includes(ivaAlta)) return err("IVA en Sí: la alícuota debe ser 10,5, 21 o 27");
 
   const fila: Database["public"]["Tables"]["productos"]["Insert"] = {
     codigo_interno: p.codigo_interno.trim(), nombre: p.nombre.trim(), marca: p.marca || null, categoria: p.categoria,
     codigo_ean: p.codigo_ean?.trim() || null,
     es_fraccion: false, tipo_fraccion: p.tipo_fraccion || null, cantidad_fraccion: p.cantidad_fraccion || null,
-    tiene_iva: p.tiene_iva, iva_pct: p.tiene_iva ? 21 : 0, descripcion: p.descripcion || null, stock_actual: stock, usuario_actualizacion: user.email,
+    tiene_iva: p.tiene_iva, iva_pct: ivaAlta, descripcion: p.descripcion || null, stock_actual: stock, usuario_actualizacion: user.email,
   };
-  if (puede("productos.costos")) Object.assign(fila, { percepcion_pct: Number(p.percepcion_pct) || 0, retencion_pct: Number(p.retencion_pct) || 0, descuento_pct: Number(p.descuento_pct) || 0 });
+  if (puede("productos.costos")) Object.assign(fila, { costo_base: Number(p.costo_base) > 0 ? Number(p.costo_base) : null, percepcion_pct: Number(p.percepcion_pct) || 0, retencion_pct: Number(p.retencion_pct) || 0, descuento_pct: Number(p.descuento_pct) || 0 });
   if (puede("productos.stock")) fila.stock_minimo = Number(p.stock_minimo) || 0;
   if (puede("productos.publicar")) Object.assign(fila, { estado: p.estado || "ACTIVO", visible_web: !!p.visible_web });
   if (puede("productos.imagen") && p.imagen_url) fila.imagen_url = p.imagen_url;
@@ -120,7 +123,7 @@ export async function POST(req: NextRequest) {
   if (e1 || !prod) return err(e1?.message ?? "Error al insertar el producto", 500);
 
   const e2 = await guardarPrecios(sb, puede, prod.id_producto, precios,
-    { tiene_iva: p.tiene_iva, percepcion_pct: fila.percepcion_pct ?? 0, retencion_pct: fila.retencion_pct ?? 0 });
+    { tiene_iva: p.tiene_iva, iva_pct: ivaAlta, percepcion_pct: fila.percepcion_pct ?? 0, retencion_pct: fila.retencion_pct ?? 0 });
   if (e2) { await sb.from("productos").delete().eq("id_producto", prod.id_producto); return err(e2.message, 500); }
 
   if (stock > 0) {
