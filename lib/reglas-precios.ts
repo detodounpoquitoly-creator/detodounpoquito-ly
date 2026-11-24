@@ -6,9 +6,13 @@
 // con impuestos. La función registrar_compra de la base usa la misma fórmula.
 
 export type MargenCategoria = { categoria: string; presentacion: string; margen: number };
-export type Impuestos = { tiene_iva: boolean; percepcion_pct?: number | null; retencion_pct?: number | null };
+export type Impuestos = { tiene_iva: boolean; iva_pct?: number | null; percepcion_pct?: number | null; retencion_pct?: number | null };
 
 export const IVA_PCT = 21;
+// Alícuotas válidas cuando el IVA es Sí (con No vale 0).
+export const ALICUOTAS_IVA = [10.5, 21, 27] as const;
+// IVA % de un producto: iva_pct si viene informado; si no, 21 con tiene_iva y 0 sin IVA.
+export const ivaPctDe = (p: Impuestos) => (p.iva_pct != null ? Number(p.iva_pct) : p.tiene_iva ? IVA_PCT : 0);
 
 // Reventa como % del precio público: 87% en ARTÍCULOS y 93% en el resto (como la planilla).
 export const PCT_REVENTA = 93;
@@ -31,10 +35,10 @@ export function margenSugerido(margenes: MargenCategoria[], p: { categoria: stri
 
 // Costo sobre el que se aplica el margen: neto × (1 + IVA + percepción + retención).
 export const costoConImpuestos = (costo: number, p: Impuestos) =>
-  Math.round(costo * (1 + ((p.tiene_iva ? IVA_PCT : 0) + Number(p.percepcion_pct ?? 0) + Number(p.retencion_pct ?? 0)) / 100) * 100) / 100;
+  Math.round(costo * (1 + (ivaPctDe(p) + Number(p.percepcion_pct ?? 0) + Number(p.retencion_pct ?? 0)) / 100) * 100) / 100;
 // Inversa: costo neto (sin IVA) a partir del costo con IVA + percepción + retención.
 export const costoSinImpuestos = (conImpuestos: number, p: Impuestos) =>
-  Math.round(conImpuestos / (1 + ((p.tiene_iva ? IVA_PCT : 0) + Number(p.percepcion_pct ?? 0) + Number(p.retencion_pct ?? 0)) / 100) * 100) / 100;
+  Math.round(conImpuestos / (1 + (ivaPctDe(p) + Number(p.percepcion_pct ?? 0) + Number(p.retencion_pct ?? 0)) / 100) * 100) / 100;
 
 // Precio público = costo con impuestos × (1 + margen/100), redondeado hacia arriba a la centena.
 // Se redondea a 6 decimales antes del ceil: sin eso, 3000 × 1,10 = 3300,0000000000005 (coma flotante) subía a 3400.

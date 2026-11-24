@@ -12,7 +12,7 @@ import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import {
-  costoConDescuento, costoConImpuestos, costoSinImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa,
+  costoConDescuento, costoConImpuestos, costoSinImpuestos, ALICUOTAS_IVA, margenDe, margenSugerido, pctReventa,
   precioPublico as calcPublico, precioReventa as calcReventa, presentacionFraccion, type MargenCategoria,
 } from "@/lib/reglas-precios";
 
@@ -38,7 +38,7 @@ type Props = {
 
 type ProductoCreado = { id_producto: number; nombre: string; costo_unitario: number; cantidad_fraccion: number; tipo_fraccion: string };
 type Fraccion = { id: string; nombre: string; cantidad: string; costo: string; precioPublico: string; precioReventa: string; guardada: boolean; id_producto?: number };
-type Base = { tiene_iva: boolean; percepcion_pct: number; retencion_pct: number };
+type Base = { tiene_iva: boolean; iva_pct: number; percepcion_pct: number; retencion_pct: number };
 type Sugerencia = Base & { costoUnidad: number; categoria: string; tipoFraccion: string; margenes: MargenCategoria[] };
 
 const label = "block text-xs font-medium text-muted mb-1";
@@ -53,9 +53,9 @@ const margenTexto = (precio: number, costo: number, b: Base) => (costo > 0 && pr
 // Campos de costos y precios del formulario (texto, como los inputs).
 type Costos = {
   categoria: string; costoNeto: string; costoImp: string; descuento: string;
-  tieneIva: boolean; percepcion: string; retencion: string; precioPublico: string; precioReventa: string;
+  tieneIva: boolean; ivaPct: string; percepcion: string; retencion: string; precioPublico: string; precioReventa: string;
 };
-const impuestosDe = (x: Costos): Base => ({ tiene_iva: x.tieneIva, percepcion_pct: Number(x.percepcion) || 0, retencion_pct: Number(x.retencion) || 0 });
+const impuestosDe = (x: Costos): Base => ({ tiene_iva: x.tieneIva, iva_pct: x.tieneIva ? Number(x.ivaPct) || 0 : 0, percepcion_pct: Number(x.percepcion) || 0, retencion_pct: Number(x.retencion) || 0 });
 // Costo que se guarda: el neto con el descuento del proveedor aplicado.
 const costoEfectivo = (x: Costos) => costoConDescuento(Number(x.costoNeto) || 0, Number(x.descuento) || 0);
 // Precio público y reventa con el margen de la categoría sobre el costo con impuestos (sin categoría o costo, no toca).
@@ -159,7 +159,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
     stockInicial: "0", stockMinimo: "0", estado: "ACTIVO", visibleWeb: false,
     costoNeto: costoInicial ? String(costoInicial) : "",
     costoImp: costoInicial ? String(costoConImpuestos(costoInicial, { tiene_iva: true })) : "", descuento: "0",
-    tieneIva: true, percepcion: "0", retencion: "0", precioPublico: "", precioReventa: "",
+    tieneIva: true, ivaPct: "21", percepcion: "0", retencion: "0", precioPublico: "", precioReventa: "",
     presX: [] as number[], // presentaciones x1/x3/x5 tildadas: se crean como hijas al guardar
   }));
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -182,8 +182,11 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const [creado, setCreado] = useState<ProductoCreado | null>(null);
   const [fracciones, setFracciones] = useState<Fraccion[]>([]);
   const [avisoFracc, setAvisoFracc] = useState("");
+  // Percepción y retención: Sí/No explícito; con Sí el porcentaje es obligatorio (> 0). Con No vale 0.
+  const [siPerc, setSiPerc] = useState(false);
+  const [siRet, setSiRet] = useState(false);
 
-  type CampoCosto = "costoNeto" | "costoImp" | "descuento" | "percepcion" | "retencion" | "tieneIva" | "categoria";
+  type CampoCosto = "costoNeto" | "costoImp" | "descuento" | "percepcion" | "retencion" | "tieneIva" | "ivaPct" | "categoria";
   function cambiarCosto<K extends CampoCosto>(campo: K, valor: (typeof d)[K]) {
     setD((x) => {
       const y = { ...x, [campo]: valor };
@@ -215,6 +218,9 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   async function guardar() {
     const falta = !d.nombre.trim() ? "El nombre es requerido" : !d.categoria ? "Elegí la categoría"
       : gestion && !d.codigo.trim() ? "Falta el código interno"
+      : verCostos && d.tieneIva && !(ALICUOTAS_IVA as readonly number[]).includes(Number(d.ivaPct)) ? "IVA en Sí: elegí la alícuota (10,5 / 21 / 27) o elegí No"
+      : verCostos && siPerc && !(Number(d.percepcion) > 0) ? "Percepción en Sí: indicá el porcentaje (mayor a 0) o elegí No"
+      : verCostos && siRet && !(Number(d.retencion) > 0) ? "Retención en Sí: indicá el porcentaje (mayor a 0) o elegí No"
       : verCostos && !(costo > 0) ? "Cargá el costo neto (sin IVA) o el costo con impuestos"
       : d.fraccionado && !(Number(d.presentacion) > 0) ? "Indicá la cantidad de la presentación" : "";
     if (falta) return setError(falta);
@@ -226,7 +232,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
           codigo_interno: d.codigo.trim(), codigo_ean: d.ean.trim() || null, nombre: d.nombre.trim(), marca: d.marca.trim() || null, categoria: d.categoria,
           es_fraccion: false, tipo_fraccion: d.fraccionado ? d.tipoFraccion : null, cantidad_fraccion: d.fraccionado ? Number(d.presentacion) : null,
           stock_minimo: Number(d.stockMinimo) || 0, stock_actual: Number(d.stockInicial) || 0, estado: d.estado, visible_web: d.visibleWeb,
-          tiene_iva: d.tieneIva, iva_pct: d.tieneIva ? 21 : 0, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct, descuento_pct: Number(d.descuento) || 0,
+          tiene_iva: d.tieneIva, iva_pct: base.iva_pct, costo_base: Number(d.costoNeto) > 0 ? Number(d.costoNeto) : null, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct, descuento_pct: Number(d.descuento) || 0,
           descripcion: d.descripcion.trim() || null, imagen_url: d.imagen.trim() || null,
         },
         precios: { costo_unitario: costo, precio_publico: Number(d.precioPublico) || 0, precio_reventa: Number(d.precioReventa) || 0 },
@@ -357,11 +363,24 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
                 <Campo titulo="Costo c/IVA *"><input className={inputCls} type="number" min="0" step="0.01" value={d.costoImp} onChange={(e) => cambiarCosto("costoImp", e.target.value)} placeholder="0.00" /></Campo>
               </div>
               <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-4">
-                <label className="flex cursor-pointer items-center gap-2 pb-2 text-sm" title="Desmarcar solo si el producto no paga IVA">
-                  <input type="checkbox" className="accent-accent" checked={d.tieneIva} onChange={(e) => cambiarCosto("tieneIva", e.target.checked)} /> Paga IVA {IVA_PCT}%
-                </label>
-                <Campo titulo="Percepción %"><input className={inputCls} type="number" min="0" step="any" value={d.percepcion} onChange={(e) => cambiarCosto("percepcion", e.target.value)} /></Campo>
-                <Campo titulo="Retención %"><input className={inputCls} type="number" min="0" step="any" value={d.retencion} onChange={(e) => cambiarCosto("retencion", e.target.value)} /></Campo>
+                <Campo titulo="IVA">
+                  <div className="flex gap-2">
+                    <select className={inputCls} value={d.tieneIva ? "si" : "no"} onChange={(e) => cambiarCosto("tieneIva", e.target.value === "si")}><option value="no">No</option><option value="si">Sí</option></select>
+                    {d.tieneIva && <select className={inputCls} value={d.ivaPct} onChange={(e) => cambiarCosto("ivaPct", e.target.value)}>{ALICUOTAS_IVA.map((a) => <option key={a} value={a}>{String(a).replace(".", ",")}%</option>)}</select>}
+                  </div>
+                </Campo>
+                <Campo titulo="Percepción">
+                  <div className="flex gap-2">
+                    <select className={inputCls} value={siPerc ? "si" : "no"} onChange={(e) => { const si = e.target.value === "si"; setSiPerc(si); if (!si) cambiarCosto("percepcion", "0"); }}><option value="no">No</option><option value="si">Sí</option></select>
+                    {siPerc && <input className={inputCls} type="number" min="0" step="any" placeholder="%" value={d.percepcion} onChange={(e) => cambiarCosto("percepcion", e.target.value)} />}
+                  </div>
+                </Campo>
+                <Campo titulo="Retención">
+                  <div className="flex gap-2">
+                    <select className={inputCls} value={siRet ? "si" : "no"} onChange={(e) => { const si = e.target.value === "si"; setSiRet(si); if (!si) cambiarCosto("retencion", "0"); }}><option value="no">No</option><option value="si">Sí</option></select>
+                    {siRet && <input className={inputCls} type="number" min="0" step="any" placeholder="%" value={d.retencion} onChange={(e) => cambiarCosto("retencion", e.target.value)} />}
+                  </div>
+                </Campo>
                 <Campo titulo="Descuento %"><input className={inputCls} type="number" min="0" max="100" step="any" value={d.descuento} onChange={(e) => cambiarCosto("descuento", e.target.value)} /></Campo>
               </div>
               <p className="text-xs text-muted">
