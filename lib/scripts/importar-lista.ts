@@ -392,9 +392,12 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (op.registrar) {
       const usuarioReg = (e.usuario?.trim() || "importador-listas").slice(0, 150);
       const reg = filas
-        .filter((f) => f.id_producto && f.costo_nuevo != null && conAlias.has(f.id_producto) && ["aplicar", "sin_cambio", "baja", "sospechosa", "sin_margen"].includes(f.estado))
+        .filter((f) => f.id_producto && f.precio_lista != null && conAlias.has(f.id_producto) && ["aplicar", "sin_cambio", "baja", "sospechosa", "sin_margen"].includes(f.estado))
         .map((f) => ({
-          id_producto: f.id_producto!, id_proveedor: e.id_proveedor, precio_unitario: f.costo_nuevo!, descuento_pct: f.descuento_pct,
+          // Precio de la lista SIN restarle el descuento (regla de Ly: el costo base no resta el descuento; el descuento va aparte).
+          id_producto: f.id_producto!, id_proveedor: e.id_proveedor,
+          precio_unitario: e.lista_con_iva ? Math.round((f.precio_lista! / (1 + IVA_PCT / 100)) * 100) / 100 : f.precio_lista!,
+          descuento_pct: f.descuento_pct,
           fecha_documento: e.fecha_lista, tipo_fuente: "lista", numero_documento: op.registrar!.id_lista.slice(0, 50), usuario_responsable: usuarioReg,
         }));
       if (reg.length) {
