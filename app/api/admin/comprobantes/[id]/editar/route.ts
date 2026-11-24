@@ -46,7 +46,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const percIibb = num(body.perc_iibb ?? actual.perc_iibb ?? 0);
   const percIva = num(body.perc_iva ?? actual.perc_iva ?? 0);
   const total = num(body.total_comprobante ?? actual.total_comprobante);
-  if (![subtotal, iva, percIibb, percIva, total].every(finito) || subtotal < 0 || iva < 0 || percIibb < 0 || percIva < 0 || total < 0) {
+  // Retención de cabecera (importe en pesos; no suma al total). Se guarda en la columna existente `retenciones`.
+  const retenciones = num(body.retenciones ?? actual.retenciones ?? 0);
+  if (![subtotal, iva, percIibb, percIva, total, retenciones].every(finito) || subtotal < 0 || iva < 0 || percIibb < 0 || percIva < 0 || total < 0 || retenciones < 0) {
     return NextResponse.json({ error: "Importes inválidos" }, { status: 400 });
   }
 
@@ -65,7 +67,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!Number.isInteger(idProv) || idProv <= 0) return NextResponse.json({ error: "Proveedor inválido" }, { status: 400 });
     cabeceraBase.id_proveedor = idProv;
   }
-  const cabeceraExtra: Record<string, unknown> = { ...cabeceraBase, perc_iibb: percIibb, perc_iva: percIva };
+  const cabeceraExtra: Record<string, unknown> = { ...cabeceraBase, perc_iibb: percIibb, perc_iva: percIva, retenciones };
   if (typeof body.imputa_costo === "boolean") cabeceraExtra.imputa_costo = body.imputa_costo;
   // Efectos: se guardan con el borrador para que sobrevivan a recargar la página.
   const efectos: Record<string, unknown> = {};
