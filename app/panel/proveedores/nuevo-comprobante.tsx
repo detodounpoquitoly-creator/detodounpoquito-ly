@@ -138,7 +138,7 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
 
   const puedeEnviar = !enviando && f.cuit.trim() && (esPago
     ? importePago > 0
-    : f.numero.trim() && (itemsValidos.length > 0 || subtotal > 0) && lineasIncompletas === 0 && (!f.conRet || ret > 0));
+    : f.numero.trim() && (itemsValidos.length > 0 || subtotal > 0) && lineasIncompletas === 0 && (!f.conRet || ret > 0) && (!f.conIva || iva > 0) && (!f.conPerc || perc > 0));
 
   return (
     <Modal titulo={esPago ? `Registrar ${nombreTipo(f.tipo).toLowerCase()}` : "Cargar comprobante"}
@@ -253,7 +253,8 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
             {([["conIva", "iva", "IVA"], ["conPerc", "perc", "Percepción"]] as const).map(([chk, campo, label]) => (
               <div key={campo} className="rounded-md border border-line p-2">
                 <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="accent-accent" checked={f[chk]} onChange={(e) => set({ [chk]: e.target.checked })} />{label}</label>
-                {f[chk] && <input className={inputCls + " mt-2"} inputMode="decimal" value={f[campo]} onChange={(e) => set({ [campo]: e.target.value })} placeholder="Importe" />}
+                {f[chk] && <input className={inputCls + " mt-2"} inputMode="decimal" value={f[campo]} onChange={(e) => set({ [campo]: e.target.value })} placeholder="Importe (obligatorio si es Sí)" aria-invalid={!(parsearNumero(f[campo]) ?? 0)} />}
+                {f[chk] && !((parsearNumero(f[campo]) ?? 0) > 0) && <p className="mt-1 text-xs text-accent">Si marcás Sí, cargá el importe (mayor a 0). Si no aplica, dejalo en No.</p>}
               </div>
             ))}
             <div className="rounded-md border border-line p-2">

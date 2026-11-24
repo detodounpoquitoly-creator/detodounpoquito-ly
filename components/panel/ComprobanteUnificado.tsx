@@ -42,6 +42,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [stock, setStock] = useState(!!comp.imputa_stock);
   const [costo, setCosto] = useState(!!comp.imputa_costo);
   const [percFila, setPercFila] = useState<Record<number, { iibb: number; iva: number }>>({});
+  // Bandera Sí/No de cada percepción por renglón. Sin entrada = derivado (Sí si el importe es > 0). Con Sí el importe es obligatorio (> 0).
+  const [siPerc, setSiPerc] = useState<Record<string, boolean>>({});
   const [filas, setFilas] = useState<Fila[]>(items.map((i) => ({
     id_item: i.id_item, descripcion: i.descripcion_original, id_producto: i.id_producto,
     cantidad: Number(i.cantidad), precio: Number(i.precio_unitario), dto: Number(i.descuento_pct),
@@ -72,7 +74,6 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   // Ly: una transferencia (pago de Mercado Pago) no tiene renglones ni IVA: el importe ES el total.
   // El OCR la rotuló FACTURA_A; al corregir el tipo a TRANSFERENCIA se aprueba sin cuadre de ítems.
   const esTransferencia = /transferencia/i.test(tipo);
-  const puedeAprobar = editable && !faltaTotal && !faltaNumero && (esTransferencia || (okItems && okTotal));
 
   function setFila(id: number, campo: "cantidad" | "precio" | "dto" | "iva", valor: string) {
     setFilas((xs) => xs.map((f) => {
@@ -102,6 +103,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     });
   }
   const perc = percPorFila();
+  const percSiSinImporte = filas.some((f, idx) => ((siPerc[`${f.id_item}:iibb`] ?? false) && !((perc[idx]?.iibb ?? 0) > 0)) || ((siPerc[`${f.id_item}:iva`] ?? false) && !((perc[idx]?.iva ?? 0) > 0)));
+  const puedeAprobar = editable && !faltaTotal && !faltaNumero && !percSiSinImporte && (esTransferencia || (okItems && okTotal));
 
   // Ly: P.IIBB y P.IVA se editan por renglón igual que Dto % e IVA %; el total de la cabecera sigue
   // la suma de los renglones para que el cuadre no se rompa.
@@ -194,6 +197,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   async function aprobar() {
     if (faltaNumero) { setMsg("Completá el número del comprobante antes de aprobar."); return; }
     if (faltaTotal) { setMsg("Completá el total del comprobante antes de aprobar."); return; }
+    if (percSiSinImporte) { setMsg("Hay percepciones marcadas en Sí sin importe: cargá el importe (mayor a 0) o dejalas en No."); return; }
     if (!esTransferencia && (!okItems || !okTotal)) { setMsg("Revisá los cuadres antes de aprobar (los importes tienen que cerrar)."); return; }
     const ok = await guardar();
     if (!ok) return;
@@ -314,11 +318,11 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                   <td className="p-2"><input className={`${numInput} w-[60px]`} value={f.cantidad} onChange={(e) => setFila(f.id_item, "cantidad", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
                   <td className="p-2"><input className={`${numInput} w-28`} value={f.precio} onChange={(e) => setFila(f.id_item, "precio", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
                   <td className="p-2"><input className={`${numInput} w-[60px]`} value={f.dto} onChange={(e) => setFila(f.id_item, "dto", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
-                  <td className="p-2"><input className={`${numInput} w-[60px]`} value={f.iva} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
+                  <td className="p-2"><select className={`${numInput} w-24`} value={String(f.iva)} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} disabled={!editable} title="IVA del renglón: No (0%) o Sí con su alícuota">{[0, 10.5, 21, 27].includes(f.iva) ? null : <option value={String(f.iva)}>Sí {f.iva}%</option>}<option value="0">No</option><option value="10.5">Sí 10,5%</option><option value="21">Sí 21%</option><option value="27">Sí 27%</option></select></td>
                   <td className="p-2 text-right font-semibold">{money(f.importe)}</td>
                   <td className="p-2 text-right">{money(r2(f.importe * f.iva / 100))}</td>
-                  <td className="p-2"><input className={`${numInput} w-20`} value={perc[idx]?.iibb ?? 0} onChange={(e) => setPerc(f.id_item, "iibb", e.target.value)} disabled={!editable} inputMode="decimal" title="Percepción IIBB de este renglón" /></td>
-                  <td className="p-2"><input className={`${numInput} w-20`} value={perc[idx]?.iva ?? 0} onChange={(e) => setPerc(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" title="Percepción IVA de este renglón" /></td>
+                  <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iibb`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iibb", "0"); }} disabled={!editable} />Sí</label>{(siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iibb ?? 0} onChange={(e) => setPerc(f.id_item, "iibb", e.target.value)} disabled={!editable} inputMode="decimal" title="Percepción IIBB de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iibb ?? 0) > 0)} />}</td>
+                  <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iva`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iva", "0"); }} disabled={!editable} />Sí</label>{(siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iva ?? 0} onChange={(e) => setPerc(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" title="Percepción IVA de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iva ?? 0) > 0)} />}</td>
                   <td className="p-2 text-right">{actual != null ? money(actual) : "—"}</td>
                   <td className="p-2 text-right font-semibold">{money(unitario)}</td>
                   <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-green-600"}`}
