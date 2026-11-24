@@ -473,7 +473,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     const prod: Record<string, unknown> = sello();
     if (can("productos.datos")) Object.assign(prod, {
       codigo_interno: f.codigo_interno, nombre: f.nombre, categoria: f.categoria,
-      marca: f.marca || null, descripcion: f.descripcion || null, tiene_iva: f.tiene_iva,
+      marca: f.marca || null, descripcion: f.descripcion || null, tiene_iva: f.tiene_iva, iva_pct: f.tiene_iva ? 21 : 0,
       es_fraccion: f.es_fraccion, tipo_fraccion: f.tipo_fraccion || null, cantidad_fraccion: f.cantidad_fraccion || null,
     });
     if (can("productos.imagen")) prod.imagen_url = f.imagen_url || null;
@@ -620,7 +620,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     const updatesPrec: Record<string, unknown> = { fecha_actualizacion: new Date().toISOString() };
 
     if (campo === "costo_unitario") updatesPrec.costo_unitario = valor;
-    else if (campo === "tiene_iva") updatesProd.tiene_iva = valor;
+    else if (campo === "tiene_iva") { updatesProd.tiene_iva = valor; updatesProd.iva_pct = valor ? 21 : 0; }
     else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
     else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
     else if (campo === "precio_publico") updatesPrec.precio_publico = Number(valor);

@@ -38,7 +38,7 @@ begin
   select coalesce(nombre, auth.uid()::text) into v_user from perfiles where id = auth.uid();
   for r in
     select c.* from comprobantes_compra c
-    where c.estado = 'APROBADO' and coalesce(c.imputa_cta_cte,false) and c.cta_cte_aplicada_at is null and c.id_proveedor <> 3
+    where c.estado = 'APROBADO' and coalesce(c.imputa_cta_cte,false) and c.cta_cte_aplicada_at is null
       and (p_id_comprobante is null or c.id_comprobante = p_id_comprobante)
     order by c.id_proveedor, c.fecha_comprobante, c.id_comprobante
   loop

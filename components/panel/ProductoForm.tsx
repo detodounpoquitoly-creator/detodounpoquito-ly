@@ -226,7 +226,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
           codigo_interno: d.codigo.trim(), codigo_ean: d.ean.trim() || null, nombre: d.nombre.trim(), marca: d.marca.trim() || null, categoria: d.categoria,
           es_fraccion: false, tipo_fraccion: d.fraccionado ? d.tipoFraccion : null, cantidad_fraccion: d.fraccionado ? Number(d.presentacion) : null,
           stock_minimo: Number(d.stockMinimo) || 0, stock_actual: Number(d.stockInicial) || 0, estado: d.estado, visible_web: d.visibleWeb,
-          tiene_iva: d.tieneIva, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct, descuento_pct: Number(d.descuento) || 0,
+          tiene_iva: d.tieneIva, iva_pct: d.tieneIva ? 21 : 0, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct, descuento_pct: Number(d.descuento) || 0,
           descripcion: d.descripcion.trim() || null, imagen_url: d.imagen.trim() || null,
         },
         precios: { costo_unitario: costo, precio_publico: Number(d.precioPublico) || 0, precio_reventa: Number(d.precioReventa) || 0 },

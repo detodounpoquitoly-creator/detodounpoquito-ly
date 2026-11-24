@@ -7,7 +7,7 @@ import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS } from "@/lib/vistas-columnas";
 import { useColumnas } from "@/lib/use-columnas";
 import CeldaEdit, { type TipoCelda } from "@/components/panel/CeldaEdit";
-import { calcular, IVA_DEFAULT } from "@/lib/calculos-costos";
+import { calcular, IVA_DEFAULT, ivaDeProducto } from "@/lib/calculos-costos";
 
 type Fila = Record<string, unknown>;
 const n = (v: unknown) => Number(v ?? 0);
@@ -56,7 +56,7 @@ export default function ListaVista({ rol }: { rol: string }) {
         const actual = prec.get(idp) ?? 0;
         const precio = n(x.precio_unitario);
         const dto = n(p.descuento_pct);
-        const ivaP = p.iva_pct == null || p.iva_pct === "" ? (p.tiene_iva ? IVA_DEFAULT : 0) : n(p.iva_pct);
+        const ivaP = ivaDeProducto(p);
         const calcLista = calcular({ X: precio, descPct: n(x.descuento_pct), ivaPct: ivaP, piibbPct: n(p.percepcion_pct), pivaPct: n(p.retencion_pct) });
         // X (costo base) es neto: se compara neto contra neto. precios.costo_unitario ya trae IVA y percepciones.
         const Xactual = n(p.costo_base ?? actual);
@@ -74,6 +74,10 @@ export default function ListaVista({ rol }: { rol: string }) {
           _piibb: n(p.percepcion_pct),
           _piva: n(p.retencion_pct),
           _unit_total: calcLista.total,
+          _imp_desc: calcLista.impDesc,
+          _imp_iva: calcLista.impIva,
+          _imp_piibb: calcLista.impIIBB,
+          _imp_piva: calcLista.impPiva,
           _proveedor: provN.get(n(x.id_proveedor)) ?? "—",
           _proveedor_act: provN.get(provActual.get(idp) ?? 0) ?? "—",
           _numero: m ? `${m[3]}${m[2]}${m[1]}` : "—",
@@ -162,9 +166,13 @@ export default function ListaVista({ rol }: { rol: string }) {
       case "producto": return <span className="font-medium">{String(v("_producto") ?? "")}</span>;
       case "unit_costo": return money(n(v("_unit_costo")));
       case "descuento": return `${n(v("_descuento"))}%`;
+      case "imp_desc": return money(n(v("_imp_desc")));
       case "iva": return `${n(v("_iva"))}%`;
+      case "imp_iva": return money(n(v("_imp_iva")));
       case "piibb": return `${n(v("_piibb"))}%`;
+      case "imp_piibb": return money(n(v("_imp_piibb")));
       case "piva": return `${n(v("_piva"))}%`;
+      case "imp_piva": return money(n(v("_imp_piva")));
       case "unit_total": return money(n(v("_unit_total")));
       case "proveedor": return String(v("_proveedor") ?? "—");
       case "proveedor_act": return String(v("_proveedor_act") ?? "—");
@@ -180,7 +188,7 @@ export default function ListaVista({ rol }: { rol: string }) {
       case "piva_act": return `${n(v("_piva_act"))}%`;
       case "unit_total_act": return money(n(v("_unit_total_act")));
       case "id_proveedor": return n(v("id_proveedor")) || "—";
-      case "insumo": return v("_insumo") ? "sí" : "no";
+      case "insumo": return v("_insumo") ? "Sí" : "No";
       case "comparaciones": return <span className={v("_comp") === "MAYOR" ? "font-semibold text-accent" : v("_comp") === "MENOR" ? "font-semibold text-green-600" : "text-muted"}>{String(v("_comp"))}</span>;
       case "costo": return v("_estado") === "SIN PRODUCTO" ? "—" : money(n(v("_unit_costo")));
       case "total": return v("_estado") === "SIN PRODUCTO" ? "—" : money(n(v("_unit_total")));

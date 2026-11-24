@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { usuarioActual } from "@/lib/supabase/server";
-import { calcular, precioConMargen } from "@/lib/calculos-costos";
+import { calcular, precioConMargen, ivaDeProducto } from "@/lib/calculos-costos";
 import { costoConImpuestos, costoFraccion, margenDe, margenSugerido, precioReventaCentena, type Impuestos } from "@/lib/reglas-precios";
 
 // POST /api/stock/nuevo — alta de productos del panel (components/panel/ProductoForm.tsx, vistas stock y gestión).
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
     const Y = calcular({
       X: Number(padre.costo_base) || 0,
       descPct: Number(padre.descuento_pct) || 0,
-      ivaPct: padre.iva_pct == null ? (padre.tiene_iva ? 21 : 0) : Number(padre.iva_pct),
+      ivaPct: ivaDeProducto(padre),
       piibbPct: Number(padre.percepcion_pct) || 0,
       pivaPct: Number(padre.retencion_pct) || 0,
     }).total;
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
     codigo_interno: p.codigo_interno.trim(), nombre: p.nombre.trim(), marca: p.marca || null, categoria: p.categoria,
     codigo_ean: p.codigo_ean?.trim() || null,
     es_fraccion: false, tipo_fraccion: p.tipo_fraccion || null, cantidad_fraccion: p.cantidad_fraccion || null,
-    tiene_iva: p.tiene_iva, descripcion: p.descripcion || null, stock_actual: stock, usuario_actualizacion: user.email,
+    tiene_iva: p.tiene_iva, iva_pct: p.tiene_iva ? 21 : 0, descripcion: p.descripcion || null, stock_actual: stock, usuario_actualizacion: user.email,
   };
   if (puede("productos.costos")) Object.assign(fila, { percepcion_pct: Number(p.percepcion_pct) || 0, retencion_pct: Number(p.retencion_pct) || 0, descuento_pct: Number(p.descuento_pct) || 0 });
   if (puede("productos.stock")) fila.stock_minimo = Number(p.stock_minimo) || 0;

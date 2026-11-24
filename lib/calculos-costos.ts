@@ -17,6 +17,12 @@ export type ResultadoCalculo = {
 };
 
 export const IVA_DEFAULT = 21;
+
+// IVA % único del producto: iva_pct manda; tiene_iva es solo un dato derivado (se usa únicamente si iva_pct falta).
+export function ivaDeProducto(p: { iva_pct?: unknown; tiene_iva?: boolean | null }): number {
+  if (p.iva_pct != null && p.iva_pct !== "") return Number(p.iva_pct) || 0;
+  return p.tiene_iva ? IVA_DEFAULT : 0;
+}
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export function calcular(base: BaseCalculo): ResultadoCalculo {
