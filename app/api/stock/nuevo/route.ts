@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { usuarioActual } from "@/lib/supabase/server";
-import { calcular, precioConMargen, ivaDeProducto } from "@/lib/calculos-costos";
-import { ALICUOTAS_IVA, costoConImpuestos, costoFraccion, margenDe, margenSugerido, precioReventaCentena, type Impuestos } from "@/lib/reglas-precios";
+import { calcular, precioConMargen, ivaDeProducto, totalYAlta } from "@/lib/calculos-costos";
+import { ALICUOTAS_IVA, costoFraccion, margenDe, margenSugerido, precioReventaCentena } from "@/lib/reglas-precios";
 
 // POST /api/stock/nuevo — alta de productos del panel (components/panel/ProductoForm.tsx, vistas stock y gestión).
 // Modo 1 — producto: { producto, precios, id_item? }
@@ -27,9 +27,10 @@ type FraccionIn = { nombre: string; cantidad: number; costo: number; precioPubli
 const err = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 // Costo y precios según permisos. Con costos: tabla precios; solo precios: fijar_precios (no expone el costo).
-async function guardarPrecios(sb: Sb, puede: (p: string) => boolean, id: number, p: PreciosIn, imp: Impuestos) {
+// costo_unitario es el Total Y (costo base − descuento + IVA + percepciones): el margen se calcula directo sobre él.
+async function guardarPrecios(sb: Sb, puede: (p: string) => boolean, id: number, p: PreciosIn) {
   if (puede("productos.costos")) {
-    const base = costoConImpuestos(p.costo_unitario, imp);
+    const base = p.costo_unitario;
     const fila: Database["public"]["Tables"]["precios"]["Insert"] = { id_producto: id, costo_unitario: p.costo_unitario };
     if (puede("productos.precios")) Object.assign(fila, {
       precio_publico: p.precio_publico, precio_reventa: p.precio_reventa,
@@ -92,7 +93,7 @@ export async function POST(req: NextRequest) {
     if (e1 || !frac) return err(e1?.message ?? "Error al crear la fracción", 500);
 
     const e2 = await guardarPrecios(sb, puede, frac.id_producto,
-      { costo_unitario: costo, precio_publico: precioPublico, precio_reventa: precioReventa }, padre);
+      { costo_unitario: costo, precio_publico: precioPublico, precio_reventa: precioReventa });
     if (e2) { await sb.from("productos").delete().eq("id_producto", frac.id_producto); return err(e2.message, 500); }
     return NextResponse.json({ ok: true, id_producto: frac.id_producto, costo, totalPadre: Y });
   }
@@ -122,8 +123,9 @@ export async function POST(req: NextRequest) {
   const { data: prod, error: e1 } = await sb.from("productos").insert(fila).select("id_producto").single();
   if (e1 || !prod) return err(e1?.message ?? "Error al insertar el producto", 500);
 
-  const e2 = await guardarPrecios(sb, puede, prod.id_producto, precios,
-    { tiene_iva: p.tiene_iva, iva_pct: ivaAlta, percepcion_pct: fila.percepcion_pct ?? 0, retencion_pct: fila.retencion_pct ?? 0 });
+  // Criterio (b): precios.costo_unitario = Total Y calculado acá con la misma fórmula que importar-lista; sin costo base se usa el valor informado.
+  const costoY = puede("productos.costos") ? totalYAlta({ costo_base: fila.costo_base, descuento_pct: fila.descuento_pct, iva_pct: ivaAlta, percepcion_pct: fila.percepcion_pct, retencion_pct: fila.retencion_pct }, precios.costo_unitario) : precios.costo_unitario;
+  const e2 = await guardarPrecios(sb, puede, prod.id_producto, { ...precios, costo_unitario: costoY });
   if (e2) { await sb.from("productos").delete().eq("id_producto", prod.id_producto); return err(e2.message, 500); }
 
   if (stock > 0) {

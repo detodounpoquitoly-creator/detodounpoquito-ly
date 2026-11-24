@@ -11,6 +11,7 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { totalYAlta } from "@/lib/calculos-costos";
 import {
   costoConDescuento, costoConImpuestos, costoSinImpuestos, ALICUOTAS_IVA, margenDe, margenSugerido, pctReventa,
   precioPublico as calcPublico, precioReventa as calcReventa, presentacionFraccion, type MargenCategoria,
@@ -235,7 +236,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
           tiene_iva: d.tieneIva, iva_pct: base.iva_pct, costo_base: Number(d.costoNeto) > 0 ? Number(d.costoNeto) : null, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct, descuento_pct: Number(d.descuento) || 0,
           descripcion: d.descripcion.trim() || null, imagen_url: d.imagen.trim() || null,
         },
-        precios: { costo_unitario: costo, precio_publico: Number(d.precioPublico) || 0, precio_reventa: Number(d.precioReventa) || 0 },
+        precios: { costo_unitario: totalYAlta({ costo_base: d.costoNeto, descuento_pct: d.descuento, iva_pct: base.iva_pct, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct }, costo), precio_publico: Number(d.precioPublico) || 0, precio_reventa: Number(d.precioReventa) || 0 },
         id_item: idItem ?? null,
       }),
     });

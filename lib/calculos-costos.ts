@@ -34,6 +34,14 @@ export function calcular(base: BaseCalculo): ResultadoCalculo {
   return { impDesc, impIva, impIIBB, impPiva, total: r2(X - impDesc + impIva + impIIBB + impPiva) };
 }
 
+// Total Y que se guarda en precios.costo_unitario en las altas nuevas (criterio b, igual que importar-lista).
+// Sin costo base (> 0) no se calcula nada: devuelve `sinBase` (el valor ya informado). 0% de descuento = 0.
+export function totalYAlta(p: { costo_base?: unknown; descuento_pct?: unknown; iva_pct?: unknown; tiene_iva?: boolean | null; percepcion_pct?: unknown; retencion_pct?: unknown }, sinBase = 0): number {
+  const X = Number(p.costo_base) || 0;
+  if (!(X > 0)) return Number(sinBase) || 0;
+  return calcular({ X, descPct: Number(p.descuento_pct) || 0, ivaPct: ivaDeProducto(p), piibbPct: Number(p.percepcion_pct) || 0, pivaPct: Number(p.retencion_pct) || 0 }).total;
+}
+
 // 830 -> 900 · 940 -> 1000 (Ly)
 export function precioConMargen(total: number, margenPct: number): number {
   const v = Number(total) * (1 + (Number(margenPct) || 0) / 100);
