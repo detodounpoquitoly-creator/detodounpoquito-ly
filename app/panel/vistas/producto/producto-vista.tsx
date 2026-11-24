@@ -284,7 +284,11 @@ export default function ProductoVista({ rol }: { rol: string }) {
       id_seccion: "_seccion", estado: "estado", insumo: "es_insumo", imagen: "imagen_url", nombre_proveedor: "_nombre_proveedor",
       id_marca: "marca", id_categoria: "categoria", id_unid_med: "tipo_fraccion",
     } as Record<string, string>)[cfg.key] ?? cfg.key];
-    const inputCls = "w-full min-w-24 rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs";
+    // Los campos de texto largos (nombre, descripción…) necesitan lugar para leerse completos al editar.
+    const ANCHO: Record<string, string> = {
+      producto: "min-w-80", descripcion: "min-w-72", nombre_proveedor: "min-w-64", id_marca: "min-w-40", id_categoria: "min-w-40", ean: "min-w-40", sku: "min-w-28",
+    };
+    const inputCls = `w-full ${ANCHO[cfg.key] ?? "min-w-24"} rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs`;
     if (cfg.key === "imagen") {
       const id = n(x.id_producto);
       const url = x._imagen ? String(x._imagen) : null;
