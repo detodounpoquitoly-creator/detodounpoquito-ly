@@ -40,7 +40,7 @@ type Props = {
 type ProductoCreado = { id_producto: number; nombre: string; costo_unitario: number; cantidad_fraccion: number; tipo_fraccion: string };
 type Fraccion = { id: string; nombre: string; cantidad: string; costo: string; precioPublico: string; precioReventa: string; guardada: boolean; id_producto?: number };
 type Base = { tiene_iva: boolean; iva_pct: number; percepcion_pct: number; retencion_pct: number };
-type Sugerencia = Base & { costoUnidad: number; categoria: string; tipoFraccion: string; margenes: MargenCategoria[] };
+type Sugerencia = Base & { costoBolsa: number; contenidoBolsa: number; categoria: string; tipoFraccion: string; margenes: MargenCategoria[] };
 
 const label = "block text-xs font-medium text-muted mb-1";
 const inputCls = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
@@ -105,10 +105,9 @@ function FilaFraccion({ frac, idProductoPadre, sug, onGuardar, onEliminar }: {
   function cambiarCantidad(v: string) {
     const n = Number(v);
     const nombre = `${frac.nombre.split(" — ")[0]} — ${v || "?"} ${sug.tipoFraccion}`;
-    if (!(n > 0) || !(sug.costoUnidad > 0)) return setF((x) => ({ ...x, cantidad: v, nombre }));
-    const c = Math.round(sug.costoUnidad * n * 100) / 100;
-    const m = margenSugerido(sug.margenes, { categoria: sug.categoria, es_fraccion: true, tipo_fraccion: sug.tipoFraccion, cantidad_fraccion: n });
-    const pub = m == null ? 0 : calcPublico(costoConImpuestos(c, sug), m);
+    if (!(n > 0) || !(sug.costoBolsa > 0)) return setF((x) => ({ ...x, cantidad: v, nombre }));
+    // Mismo criterio que las presentaciones x1/x3/x5 y que el servidor: costo = Total Y de la bolsa / contenido × n; el precio no suma impuestos otra vez.
+    const { costo: c, precio: pub } = presentacionFraccion(sug.margenes, { costoBolsa: sug.costoBolsa, contenidoBolsa: sug.contenidoBolsa, n, categoria: sug.categoria, tipo: sug.tipoFraccion, impuestos: sug });
     setF((x) => ({ ...x, cantidad: v, nombre, costo: c.toFixed(2), precioPublico: pub ? String(pub) : x.precioPublico, precioReventa: pub ? String(calcReventa(pub, pctReventa(sug.categoria))) : x.precioReventa }));
   }
 
@@ -264,7 +263,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
 
   if (creado) {
     const guardadas = fracciones.filter((f) => f.guardada).length;
-    const sug: Sugerencia = { ...base, costoUnidad: creado.costo_unitario / (creado.cantidad_fraccion || 1), categoria: d.categoria, tipoFraccion: creado.tipo_fraccion, margenes };
+    const sug: Sugerencia = { ...base, costoBolsa: creado.costo_unitario, contenidoBolsa: creado.cantidad_fraccion, categoria: d.categoria, tipoFraccion: creado.tipo_fraccion, margenes };
     return (
       <div className="max-w-2xl space-y-4">
         <div className="rounded-xl border border-green-200 bg-green-50 p-4">

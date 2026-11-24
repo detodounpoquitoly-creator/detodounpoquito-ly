@@ -55,6 +55,12 @@ caso("fracción: IVA No no suma IVA (100)", () => {
   const r = presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: false, iva_pct: 0 } });
   assert.equal(r.costo, 100);
 });
+caso("sugerencia posterior al alta: n=3 con IVA 10,5 = Y de la bolsa / contenido × 3 (sin sumar impuestos dos veces)", () => {
+  const Y = totalYAlta({ costo_base: 1000, iva_pct: 10.5 });
+  const r = presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 10, n: 3, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true, iva_pct: 10.5 } });
+  assert.equal(r.costo, costoFraccion(Y, 10, 3));
+  assert.equal(r.costo, 331.5);
+});
 caso("fracción: sin contenido o sin costo devuelve 0", () => {
   assert.equal(presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 0, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true } }).costo, 0);
 });
