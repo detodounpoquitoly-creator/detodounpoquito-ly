@@ -24,10 +24,18 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const ids = [...new Set((items ?? []).map((i) => i.id_producto).filter((x): x is number => !!x))];
   const [{ data: prods }, { data: precios }] = ids.length
     ? await Promise.all([
-        sb.from("productos").select("id_producto,nombre").in("id_producto", ids),
+        sb.from("productos").select("id_producto,nombre,costo_base,descuento_pct").in("id_producto", ids),
         sb.from("precios").select("id_producto,costo_unitario").in("id_producto", ids),
       ])
     : [{ data: [] }, { data: [] }];
+
+  // Costo actual = costo base limpio X (productos.costo_base), comparable con el bruto del renglón.
+  // No se usa precios.costo_unitario (Total Y con IVA y percepciones) salvo que el producto no tenga costo_base.
+  const baseProd = new Map((prods ?? []).map((p) => [p.id_producto, p]));
+  const costosComparables = (precios ?? []).map((c) => {
+    const x = Number(baseProd.get(c.id_producto)?.costo_base);
+    return x > 0 ? { ...c, costo_unitario: x } : c;
+  });
 
   // Imagen del borrador: se firma del lado del servidor (bucket privado, 10 minutos).
   let imagenUrl: string | null = null;
@@ -43,7 +51,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       proveedor={prov?.razon_social ?? "—"}
       cuit={prov?.cuit ?? null}
       productos={prods ?? []}
-      costos={precios ?? []}
+      costos={costosComparables}
       imagenUrl={imagenUrl}
     />
   );

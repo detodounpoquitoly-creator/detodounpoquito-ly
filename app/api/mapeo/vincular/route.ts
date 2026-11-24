@@ -96,7 +96,9 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const costos = await sb.rpc("aplicar_costos_comprobantes", { p_productos: [id_producto] });
+  // Vincular NO modifica costos por sí solo: solo con confirmación previa explícita (aplicar_costos: true).
+  const confirmaCostos = (body as Record<string, unknown>).aplicar_costos === true;
+  const costos = confirmaCostos ? await sb.rpc("aplicar_costos_comprobantes", { p_productos: [id_producto] }) : null;
 
-  return NextResponse.json({ ok: true, accion: "MANUAL", propagados, costos_actualizados: costos.data ?? 0 });
+  return NextResponse.json({ ok: true, accion: "MANUAL", propagados, costos_actualizados: costos?.data ?? 0, costos_pendientes_de_confirmar: !confirmaCostos });
 }

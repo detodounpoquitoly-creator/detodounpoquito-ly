@@ -19,7 +19,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const idComp = parseInt(id);
   if (!idComp) return NextResponse.json({ error: "Comprobante inválido" }, { status: 400 });
 
-  let body: { nota?: string | null; cta_cte?: boolean; stock?: boolean } = {};
+  let body: { nota?: string | null; cta_cte?: boolean; stock?: boolean; aplicar_costos?: boolean } = {};
   try { body = await req.json(); } catch { /* sin cuerpo */ }
 
   const pasos: { paso: string; ok: boolean; detalle: string }[] = [];
@@ -61,6 +61,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const apr = await sb.rpc("resolver_comprobante", {
     p_id: idComp, p_accion: "APROBAR", p_nota: (body.nota ?? "Aprobado desde la revisión") || null,
     p_cta_cte: cta, p_stock: stock,
+    // El costo solo se aplica con confirmación previa explícita (aplicar_costos: true). Por defecto NO.
+    p_costo: body.aplicar_costos === true,
   });
   if (apr.error) return NextResponse.json({ error: apr.error.message }, { status: 500 });
   pasos.push({ paso: "aprobar", ok: true, detalle: "APROBADO" });
@@ -107,6 +109,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { data: itemsProd } = await sb.from("items_compra").select("id_producto").eq("id_comprobante", idComp);
   const ids = [...new Set((itemsProd ?? []).map((i) => i.id_producto).filter((x): x is number => !!x))];
   if (String(flags?.tipo_comprobante).startsWith("NOTA_")) pasos.push({ paso: "costos", ok: true, detalle: "Las notas no actualizan costos." });
+  else if (body.aplicar_costos !== true) pasos.push({ paso: "costos", ok: true, detalle: "Costos no aplicados: falta confirmación explícita." });
   else if (ids.length) {
     const r = await sb.rpc("aplicar_costos_comprobantes", { p_productos: ids });
     pasos.push({ paso: "costos", ok: !r.error, detalle: r.error?.message ?? `${r.data} costos actualizados de ${ids.length} productos.` });

@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import BuscadorProducto from "@/components/panel/BuscadorProducto";
+import { supabaseBrowser } from "@/lib/supabase/client";
 
 export type ItemSinVincular = {
   id_item: number;
@@ -50,10 +51,20 @@ function Vinculador({
   async function vincular() {
     if (!productoSel) return;
     setGuardando(true); setError("");
+    // Confirmación previa del costo (solo a futuro). Aceptar = Sí aplica; Cancelar = No: vincula sin tocar costos.
+    let aplicarCostos = false;
+    const { data: pr } = await supabaseBrowser().from("productos").select("costo_base").eq("id_producto", productoSel.id_producto).maybeSingle();
+    const actual = Number(pr?.costo_base) || 0;
+    const nuevo = Math.round((Number(item.precio_unitario) / (Number(factor) || 1)) * 100) / 100;
+    if (nuevo > 0) {
+      const impacto = !(actual > 0) ? "sin costo previo" : nuevo > actual + 0.005 ? "SUBE" : nuevo < actual - 0.005 ? "BAJA" : "sin cambio";
+      aplicarCostos = impacto !== "sin cambio" && window.confirm(
+        `¿Aplicar el costo de este renglón a "${productoSel.nombre}"?\n\nCosto base actual: ${actual > 0 ? money(String(actual)) : "—"}\nCosto base del renglón (sin descuento ni IVA): ${money(String(nuevo))}\nImpacto: ${impacto}\n\nAlcance: solo a futuro; no modifica comprobantes ni historial anteriores. Esto REEMPLAZA el costo vigente: ¿es a propósito?\n\nAceptar = Sí, aplicar · Cancelar = No, vincular sin tocar costos.`);
+    }
     const r = await fetch("/api/mapeo/vincular", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id_item: item.id_item, id_producto: productoSel.id_producto, guardar_alias: guardarAlias, factor_unidad: Number(factor) || 1 }),
+      body: JSON.stringify({ id_item: item.id_item, id_producto: productoSel.id_producto, guardar_alias: guardarAlias, factor_unidad: Number(factor) || 1, aplicar_costos: aplicarCostos }),
     });
     const j = await r.json().catch(() => ({}));
     setGuardando(false);

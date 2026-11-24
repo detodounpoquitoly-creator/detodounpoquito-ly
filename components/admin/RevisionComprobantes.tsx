@@ -96,6 +96,28 @@ export default function RevisionComprobantes() {
 
   async function resolver(accion: 'APROBAR' | 'REVISAR') {
     if (!sel) return;
+    // Aviso de impacto y alcance antes de aprobar con costo (solo a futuro: no toca comprobantes ni historial anteriores).
+    if (accion === 'APROBAR' && costo && !esTransferencia) {
+      setBusy(true); setMsg('');
+      const { data: its, error: eIts } = await supabase.from('items_compra')
+        .select('id_producto,precio_unitario,factor_unidad').eq('id_comprobante', sel.id_comprobante).not('id_producto', 'is', null);
+      const ids = [...new Set((its ?? []).map((i) => i.id_producto as number))];
+      const { data: prs } = ids.length ? await supabase.from('productos').select('id_producto,costo_base').in('id_producto', ids) : { data: [] };
+      setBusy(false);
+      if (eIts) { setMsg('Error: ' + eIts.message); return; }
+      const xAct = new Map((prs ?? []).map((p) => [p.id_producto as number, Number(p.costo_base) || 0]));
+      let sube = 0, baja = 0, igual = 0, nuevo = 0;
+      for (const i of its ?? []) {
+        const nuevoX = Math.round((Number(i.precio_unitario) / (Number(i.factor_unidad) || 1)) * 100) / 100;
+        const act = xAct.get(i.id_producto as number) ?? 0;
+        if (!(act > 0)) nuevo++; else if (nuevoX > act + 0.005) sube++; else if (nuevoX < act - 0.005) baja++; else igual++;
+      }
+      const ok = window.confirm(
+        `Aprobar con "Aplica costos" actualiza el costo base (sin descuento ni IVA) de los productos de este comprobante.\n\n` +
+        `Suben: ${sube} · Bajan: ${baja} · Sin cambio: ${igual} · Sin costo previo: ${nuevo}\n\n` +
+        `Alcance: solo este comprobante y a futuro. No modifica comprobantes, renglones ni historial de costos anteriores.\n¿Aplicar?`);
+      if (!ok) return;
+    }
     setBusy(true); setMsg('');
     const { error } = await supabase.rpc('resolver_comprobante', {
       p_id: sel.id_comprobante, p_accion: accion, p_nota: nota, p_cta_cte: ctaCte,

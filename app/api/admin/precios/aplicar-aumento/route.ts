@@ -38,6 +38,14 @@ export async function POST(request: NextRequest) {
     const precio_anterior = parseFloat(precios.precio_publico);
     const precio_nuevo = Math.ceil((precio_anterior * (1 + porcentaje_aumento / 100)) / 100) * 100;
 
+    // Confirmación explícita en el servidor: sin `confirmado: true` NO se escribe nada; se devuelve el resumen de impacto.
+    if (body.confirmado !== true) {
+      return NextResponse.json({
+        requiere_confirmacion: true, id_producto, precio_anterior, precio_nuevo, porcentaje_aumento,
+        mensaje: 'Reenviar con confirmado: true para aplicar. Reemplaza el precio de venta vigente (solo a futuro).',
+      });
+    }
+
     await supabase
       .from('precios')
       .update({ precio_publico: precio_nuevo })

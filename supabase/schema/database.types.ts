@@ -2162,6 +2162,7 @@ export type Database = {
         | {
             Args: {
               p_accion: string
+              p_costo?: boolean
               p_cta_cte?: boolean
               p_id: number
               p_nota?: string
