@@ -65,5 +65,49 @@ caso("fracción: sin contenido o sin costo devuelve 0", () => {
   assert.equal(presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 0, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true } }).costo, 0);
 });
 
+// Químicos: presentaciones en litros (0,25 / 0,5 / 1 / 5) y envase al final del precio (su Total Y, sin margen extra).
+const R = await import(pathToFileURL(`${REPO}/lib/reglas-precios.ts`).href);
+const margQ = [
+  { categoria: "QUIMICOS", presentacion: "250 cc", margen: 55 }, { categoria: "QUIMICOS", presentacion: "500 cc", margen: 45 },
+  { categoria: "QUIMICOS", presentacion: "1 litro", margen: 35 }, { categoria: "QUIMICOS", presentacion: "5 litros", margen: 25 },
+];
+const envases = { 879: 307.34, 880: 308.55, 878: 363, 877: 1047.86 };
+const imp = { tiene_iva: true, iva_pct: 21 };
+caso("químicos: margen por cantidad en litros (0,25 → 250 cc, 0,5 → 500 cc, 1 → 1 litro, 5 → 5 litros)", () => {
+  const m = (c: number) => R.margenSugerido(margQ, { categoria: "QUÍMICOS", es_fraccion: true, tipo_fraccion: "litros", cantidad_fraccion: c });
+  assert.deepEqual([m(0.25), m(0.5), m(1), m(5)], [55, 45, 35, 25]);
+});
+caso("químicos: opciones de presentación en litros", () => {
+  assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", null), [0.25, 0.5, 1, 5]);
+  assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", null), [1, 3, 5]);
+});
+caso("químicos: envases verificados por id (250cc 879, 500cc 880, 1L 878, 5L 877)", () => {
+  assert.deepEqual(R.ENVASE_QUIMICO, { 0.25: 879, 0.5: 880, 1: 878, 5: 877 });
+  assert.deepEqual([...R.IDS_ENVASES].sort(), [877, 878, 879, 880]);
+});
+caso("químicos: el envase se suma al final del precio, sin margen extra y sin tocar el costo del hijo", () => {
+  const sin = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp });
+  const con = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp, envases });
+  assert.equal(con.costo, sin.costo); // el envase no entra en el costo
+  assert.equal(sin.envase, 0);
+  assert.equal(con.envase, 363);
+  assert.equal(con.precio, R.aCentena(sin.precio + 363)); // + Total Y del envase una sola vez, y después a la centena
+  assert.equal(con.precio % 100, 0);
+  assert.ok(con.precio >= sin.precio + 363 && con.precio < sin.precio + 363 + 100);
+});
+caso("redondeo a la centena: hacia arriba, y un múltiplo exacto no sube", () => {
+  assert.deepEqual([R.aCentena(2000), R.aCentena(2000.01), R.aCentena(2363), R.aCentena(2399.99)], [2000, 2100, 2400, 2400]);
+});
+caso("químicos: sin dato de envase o categoría que no es químicos no suma nada", () => {
+  assert.equal(R.envaseDe("QUÍMICOS", 0.5, {}), 0);
+  assert.equal(R.envaseDe("ALIMENTOS", 1, envases), 0);
+  assert.equal(R.envaseDe("QUÍMICOS", 3, envases), 0);
+});
+caso("rótulos y nombre del hijo: químicos en cm³/L; el resto xN", () => {
+  assert.equal(R.etiquetaPresentacion("QUÍMICOS", 0.25), "250 cm³");
+  assert.equal(R.nombreHijo("Detergente", "QUÍMICOS", 0.5, "litros"), "Detergente — 500 cm³");
+  assert.equal(R.nombreHijo("Alimento", "ALIMENTOS", 3, "kg"), "Alimento — x3 kg");
+});
+
 console.log(fallos === 0 ? `${ok}/${ok} casos OK` : `${fallos} caso(s) fallaron`);
 process.exit(fallos === 0 ? 0 : 1);
