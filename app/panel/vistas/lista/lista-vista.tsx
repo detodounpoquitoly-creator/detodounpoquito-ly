@@ -30,7 +30,7 @@ export default function ListaVista({ rol }: { rol: string }) {
     (async () => {
       const [h, pr, pre, prov] = await Promise.all([
         traerTodo<Fila>((a, b) => sb.from("historial_costos_producto").select("*").eq("tipo_fuente", "lista").order("fecha_documento", { ascending: false }).range(a, b)),
-        traerTodo<Fila>((a, b) => sb.from("productos").select("id_producto,nombre,codigo_ean,descuento_pct,tiene_iva,percepcion_pct,retencion_pct,es_insumo").range(a, b)),
+        traerTodo<Fila>((a, b) => sb.from("productos").select("id_producto,nombre,codigo_ean,descuento_pct,tiene_iva,iva_pct,costo_base,percepcion_pct,retencion_pct,es_insumo").range(a, b)),
         traerTodo<Fila>((a, b) => sb.from("precios").select("id_producto,costo_unitario").range(a, b)),
         traerTodo<Fila>((a, b) => sb.from("proveedores").select("id_proveedor,razon_social").range(a, b)),
       ]);
@@ -58,7 +58,7 @@ return {
           _producto: p.nombre ?? `Producto ${idp}`,
           _unit_costo: precio,
           _descuento: n(x.descuento_pct),
-          _iva: p.tiene_iva ? 21 : 0,
+          _iva: ivaP,
           _piibb: n(p.percepcion_pct),
           _piva: n(p.retencion_pct),
           _unit_total: calcLista.total,
@@ -67,9 +67,9 @@ return {
           _fecha: x.fecha_documento,
           _fecha_u: x.fecha_registro,
           _ean: p.codigo_ean,
-          _unit_costo_act: actual,
+          _unit_costo_act: Xactual, // base limpia X, comparable con UnitCosto (no el Total con IVA)
           _descuento_act: dto,
-          _iva_act: p.tiene_iva ? 21 : 0,
+          _iva_act: ivaP,
           _piibb_act: n(p.percepcion_pct),
           _piva_act: n(p.retencion_pct),
           _unit_total_act: calcActual.total,
