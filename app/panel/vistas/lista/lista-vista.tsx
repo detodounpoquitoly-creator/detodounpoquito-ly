@@ -109,6 +109,27 @@ export default function ListaVista({ rol }: { rol: string }) {
     insumo: { tipo: "bool", valor: "_insumo" },
   };
 
+  // Confirma la lista: aplica el costo de la lista a los productos marcados que difieren (con las reglas de precios).
+  const [actualizando, setActualizando] = useState(false);
+  async function actualizarMarcados() {
+    const filasMarcadas = filas.filter((x) => marcados.has(n(x.id_producto)) && x._comp !== "IGUAL" && x._comp !== "—");
+    if (!filasMarcadas.length) { setMsg("Marcá al menos un producto que difiera (MAYOR o MENOR)."); return; }
+    setActualizando(true); setMsg("Actualizando…");
+    try {
+      const r = await fetch("/api/admin/listas/actualizar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: filasMarcadas.map((x) => n(x.id_historial)) }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setMsg(j.error ?? "No se pudo actualizar"); return; }
+      const res = (j.resultados ?? []) as { estado: string; detalle: string }[];
+      const pendientes = res.filter((x) => x.estado !== "aplicado");
+      setMsg(`${j.aplicados} producto(s) actualizados.` + (pendientes.length ? ` ${pendientes.length} no se aplicaron: ${[...new Set(pendientes.map((p) => p.estado))].join(", ")} (los costos que bajan se confirman en Productos → Costo bajó).` : ""));
+      setMarcados(new Set());
+      setRev((v) => v + 1);
+    } finally { setActualizando(false); }
+  }
+
   async function editar(x: Fila, key: string, valor: string | boolean): Promise<string | null> {
     const sb = supabaseBrowser();
     const num = Number(String(valor).replace(",", "."));
@@ -195,6 +216,11 @@ export default function ListaVista({ rol }: { rol: string }) {
         <button onClick={() => setMarcados(new Set(visibles.map((x) => n(x.id_producto))))} className="rounded-md border border-line px-3 py-2 text-sm hover:bg-hover">Marcar todos</button>
         <button onClick={() => setMarcados(new Set())} className="rounded-md border border-line px-3 py-2 text-sm hover:bg-hover">Desmarcar todos</button>
         <span className="text-sm text-muted">{marcados.size} marcados</span>
+        <button onClick={actualizarMarcados} disabled={!marcados.size || actualizando}
+          title="Aplica el costo de la lista a los productos marcados que difieren: actualiza el costo base, el costo con IVA y los precios."
+          className="rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+          {actualizando ? "Actualizando…" : `Actualizar marcados (${marcados.size})`}
+        </button>
       </div>
       {msg && <p className="rounded border border-line bg-panel p-2 text-sm">{msg}</p>}
       {cargandoCols || cargando ? <p className="text-sm text-muted">Cargando…</p>
