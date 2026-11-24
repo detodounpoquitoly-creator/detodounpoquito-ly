@@ -25,6 +25,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
   const cols = columnas.filter((c) => c.visibilidad !== "privada" || rol === "administrador");
   const [filas, setFilas] = useState<Prod[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [rev, setRev] = useState(0); // al guardar costos, imagen, fracciones o borrar, se vuelve a leer toda la tabla
   const [msg, setMsg] = useState("");
   const [q, setQ] = useState("");
   // Ly: editor de imagen compacto y casillas de fracciones (x1/x3/x5) en la grilla.
@@ -117,7 +118,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       setCargando(false);
     })();
     return () => { vivo = false; };
-  }, []);
+  }, [rev]);
 
   const defs = useMemo(() => new Map(CATALOGOS.producto.map((d) => [d.key, d])), []);
   const visibles = filas.filter((x) => !q || String(x.nombre ?? "").toLowerCase().includes(q.toLowerCase()) || String(x.codigo_interno ?? "").toLowerCase().includes(q.toLowerCase()));
@@ -194,7 +195,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       setMsg(r.ok
         ? `${String(x.nombre)} · Total ${money(j.total)} → costo actualizado · P. público ${money(j.publico ?? 0)}`
         : (j.error ?? "No se pudo recalcular"));
-      if (r.ok) router.refresh();
+      if (r.ok) setRev((v) => v + 1);
       return;
     }
     // Nombre en el Proveedor: se guarda en el alias del producto con su proveedor (lo usa la búsqueda de listas).
@@ -239,7 +240,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
     const r = await fetch("/api/admin/productos/imagen", { method: "POST", body: fd });
     const j = await r.json().catch(() => ({}));
     setMsg(r.ok ? "Imagen cargada." : (j.error ?? "No se pudo cargar"));
-    if (r.ok) { setImgEdit(null); router.refresh(); }
+    if (r.ok) { setImgEdit(null); setRev((v) => v + 1); }
   }
 
   const hijosPorPadre = useMemo(() => {
@@ -270,7 +271,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
     });
     const j = await r.json().catch(() => ({}));
     setMsg(r.ok ? `Presentación x${cant} creada.` : (j.error ?? "No se pudo crear"));
-    if (r.ok) router.refresh();
+    if (r.ok) setRev((v) => v + 1);
   }
 
   function celdaEditable(x: Prod, cfg: ColumnaConfig): React.ReactNode {
@@ -348,7 +349,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
     });
     const j = await r.json().catch(() => ({}));
     setMsg(r.ok ? "Producto borrado." : (j.error ?? "No se pudo borrar"));
-    if (r.ok) router.refresh();
+    if (r.ok) setRev((v) => v + 1);
   }
 
   // Las celdas son valores o JSX según la columna.
