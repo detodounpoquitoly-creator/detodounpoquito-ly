@@ -333,8 +333,11 @@ export default function ProductoVista({ rol }: { rol: string }) {
         <option value="ACTIVO">Activo</option><option value="INACTIVO">Inactivo</option>
       </select>
     );
-    return <input key={`${n(x.id_producto)}-${cfg.key}`} type={ed.tipo === "number" ? "number" : ed.tipo === "date" ? "date" : "text"}
-      defaultValue={valor == null ? "" : String(valor).slice(0, 10)} onBlur={(e) => guardarCelda(x, cfg, e.target.value)}
+    // El texto se muestra COMPLETO (solo las fechas se cortan a AAAA-MM-DD) y solo se guarda si el valor cambió:
+    // antes un clic y salir del campo guardaba el texto cortado a 10 caracteres.
+    const base = valor == null ? "" : ed.tipo === "date" ? String(valor).slice(0, 10) : String(valor);
+    return <input key={`${n(x.id_producto)}-${cfg.key}-${base}`} type={ed.tipo === "number" ? "number" : ed.tipo === "date" ? "date" : "text"}
+      defaultValue={base} onBlur={(e) => { if (e.target.value !== base) guardarCelda(x, cfg, e.target.value); }}
       onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} className={inputCls} />;
   }
 
