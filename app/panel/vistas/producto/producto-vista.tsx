@@ -152,10 +152,31 @@ export default function ProductoVista({ rol }: { rol: string }) {
   };
 
   // Ly: al editar X o cualquier porcentaje se recalcula TODO con la fórmula única y se escribe el Total en costo_unitario.
-  const COMPONENTES = ["costo", "descuento", "iva", "piibb", "piva", "precio_publico", "precio_reventa"] as const;
+  const COMPONENTES = ["costo", "descuento", "iva", "piibb", "piva"] as const;
   async function guardarCelda(x: Prod, cfg: ColumnaConfig, valor: string | boolean) {
     const ed = EDITABLE[cfg.key];
     if (!ed) return;
+    // Precio público / reventa: se guarda el precio que escribís (no se recalcula con el margen) y se actualiza su margen.
+    if (cfg.key === "precio_publico" || cfg.key === "precio_reventa") {
+      const precio = Number(String(valor).replace(",", "."));
+      if (!Number.isFinite(precio) || precio < 0 || String(valor).trim() === "") { setMsg("Precio inválido"); return; }
+      const id = n(x.id_producto);
+      const sb = supabaseBrowser();
+      const { data: pr } = await sb.from("precios").select("costo_unitario").eq("id_producto", id).maybeSingle();
+      const total = n(pr?.costo_unitario);
+      const esPub = cfg.key === "precio_publico";
+      const campos: Record<string, number | string> = esPub
+        ? { precio_publico: precio, ...(total > 0 && precio > 0 ? { margen_publico: Math.round((precio / total - 1) * 10000) / 100 } : {}) }
+        : { precio_reventa: precio, ...(total > 0 && precio > 0 ? { margen_reventa: Math.round((precio / total - 1) * 10000) / 100 } : {}) };
+      const q = pr
+        ? await sb.from("precios").update({ ...campos, fecha_actualizacion: new Date().toISOString() }).eq("id_producto", id).select("id_producto")
+        : await sb.from("precios").insert({ id_producto: id, ...campos }).select("id_producto");
+      if (q.error) { setMsg(q.error.message); return; }
+      if (!q.data?.length) { setMsg("No se pudo guardar el precio (sin permiso o producto inexistente)."); return; }
+      setFilas((fs) => fs.map((f) => n(f.id_producto) === id ? { ...f, [esPub ? "_precio_publico" : "_precio_reventa"]: precio } : f));
+      setMsg(`${String(x.nombre)} · ${esPub ? "precio público" : "precio de reventa"} guardado: ${money(precio)}`);
+      return;
+    }
     if ((COMPONENTES as readonly string[]).includes(cfg.key)) {
       const v = (k: string) => n(x[k] as number);
       const payload = {
