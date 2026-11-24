@@ -95,9 +95,11 @@ export function presentacionFraccion(margenes: MargenCategoria[], p: {
   costoBolsa: number; contenidoBolsa: number | null | undefined; n: number; categoria: string; tipo: string | null; impuestos: Impuestos;
 }) {
   const ok = Number(p.contenidoBolsa) > 0 && p.costoBolsa > 0 && p.n > 0;
-  const costo = ok ? Math.round((p.costoBolsa / Number(p.contenidoBolsa)) * p.n * 100) / 100 : 0;
+  // costoBolsa es el neto con descuento; el costo de la presentación sale del TOTAL Y de la bolsa (con IVA y percepciones),
+  // igual que en el servidor (/api/stock/nuevo, modo fracción): hijo = Y del padre / contenido × n.
+  const costo = ok ? costoFraccion(costoConImpuestos(p.costoBolsa, p.impuestos), p.contenidoBolsa, p.n) : 0;
   const m = ok && p.categoria ? margenSugerido(margenes, { categoria: p.categoria, es_fraccion: true, tipo_fraccion: p.tipo, cantidad_fraccion: p.n }) : null;
-  const precio = m != null ? precioPublico(costoConImpuestos(costo, p.impuestos), m) : 0;
+  const precio = m != null ? precioPublico(costo, m) : 0;
   return { n: p.n, costo, precio, reventa: precio > 0 ? precioReventa(precio, pctReventa(p.categoria)) : 0 };
 }
 
