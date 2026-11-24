@@ -8,7 +8,7 @@ type Comp = {
   id_comprobante: number; id_proveedor: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string;
   subtotal: number; total_iva: number; total_percepciones: number; total_comprobante: number; estado: string;
   nota_revision: string | null; imputa_cta_cte: boolean; imputa_stock: boolean; cta_cte_aplicada_at: string | null;
-  id_archivo_drive: string | null; perc_iibb?: number | null; perc_iva?: number | null;
+  id_archivo_drive: string | null; perc_iibb?: number | null; perc_iva?: number | null; retenciones?: number | null;
   imputa_costo?: boolean | null; fecha_registro?: string | null; fecha_modificacion?: string | null;
   usuario_modificacion?: string | null; usuario_responsable?: string | null; aprobado_por?: string | null;
 };
@@ -36,6 +36,10 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [iva, setIva] = useState(String(comp.total_iva));
   const [percIibb, setPercIibb] = useState(String(comp.perc_iibb ?? comp.total_percepciones ?? 0));
   const [percIva, setPercIva] = useState(String(comp.perc_iva ?? 0));
+  // Retención de cabecera: columna existente `retenciones` (importe en pesos, no suma al total). Sí = importe > 0; con Sí el importe es obligatorio.
+  const [retencion, setRetencion] = useState(String(comp.retenciones ?? 0));
+  const [siRet, setSiRet] = useState(Number(comp.retenciones ?? 0) > 0);
+  const retSinImporte = siRet && !(num(retencion) > 0);
   const [total, setTotal] = useState(String(comp.total_comprobante));
   const [nota, setNota] = useState(comp.nota_revision ?? "");
   const [ctaCte, setCtaCte] = useState(!!comp.imputa_cta_cte);
@@ -104,7 +108,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   }
   const perc = percPorFila();
   const percSiSinImporte = filas.some((f, idx) => ((siPerc[`${f.id_item}:iibb`] ?? false) && !((perc[idx]?.iibb ?? 0) > 0)) || ((siPerc[`${f.id_item}:iva`] ?? false) && !((perc[idx]?.iva ?? 0) > 0)));
-  const puedeAprobar = editable && !faltaTotal && !faltaNumero && !percSiSinImporte && (esTransferencia || (okItems && okTotal));
+  const puedeAprobar = editable && !faltaTotal && !faltaNumero && !percSiSinImporte && !retSinImporte && (esTransferencia || (okItems && okTotal));
 
   // Ly: P.IIBB y P.IVA se editan por renglón igual que Dto % e IVA %; el total de la cabecera sigue
   // la suma de los renglones para que el cuadre no se rompa.
@@ -143,7 +147,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         tipo_comprobante: tipo, numero_comprobante: numero,
-        fecha_comprobante: fecha, subtotal: subtotalN, total_iva: ivaN, perc_iibb: percIibbN, perc_iva: percIvaN,
+        fecha_comprobante: fecha, subtotal: subtotalN, total_iva: ivaN, perc_iibb: percIibbN, perc_iva: percIvaN, retenciones: siRet ? num(retencion) : 0,
         total_comprobante: totalN, nota_revision: nota, imputa_costo: costo, imputa_cta_cte: ctaCte, imputa_stock: stock,
         items: filas.map((f, idx) => ({
           id_item: f.id_item, cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto,
@@ -197,6 +201,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   async function aprobar() {
     if (faltaNumero) { setMsg("Completá el número del comprobante antes de aprobar."); return; }
     if (faltaTotal) { setMsg("Completá el total del comprobante antes de aprobar."); return; }
+    if (retSinImporte) { setMsg("La retención está en Sí sin importe: cargá el importe (mayor a 0) o dejala en No."); return; }
     if (percSiSinImporte) { setMsg("Hay percepciones marcadas en Sí sin importe: cargá el importe (mayor a 0) o dejalas en No."); return; }
     if (!esTransferencia && (!okItems || !okTotal)) { setMsg("Revisá los cuadres antes de aprobar (los importes tienen que cerrar)."); return; }
     const ok = await guardar();
@@ -257,6 +262,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <label className="text-xs text-muted">IVA<input className={numInput} value={iva} onChange={(e) => setIva(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
         <label className="text-xs text-muted">Perc. IIBB<input className={numInput} value={percIibb} onChange={(e) => setPercIibb(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
         <label className="text-xs text-muted">Perc. IVA<input className={numInput} value={percIva} onChange={(e) => setPercIva(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
+        <div className="text-xs text-muted"><label className="flex items-center gap-1"><input type="checkbox" checked={siRet} onChange={(e) => { setSiRet(e.target.checked); if (!e.target.checked) setRetencion("0"); }} disabled={!editable} />Retención (Sí/No)</label>{siRet && <input className={numInput} value={retencion} onChange={(e) => setRetencion(e.target.value)} disabled={!editable} inputMode="decimal" aria-invalid={retSinImporte} placeholder="Importe (obligatorio si es Sí)" title="La retención no suma al total del comprobante" />}{retSinImporte && <p className="mt-1 text-xs text-accent">Si marcás Sí, cargá el importe (mayor a 0).</p>}</div>
         <label className="text-xs text-muted">Total *<input className={numInput} value={total} onChange={(e) => setTotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
         <label className="text-xs text-muted">Nota<input className={input} value={nota} onChange={(e) => setNota(e.target.value)} disabled={!editable} /></label>
         <label className="text-xs text-muted">Estado *<input className={input} value={comp.estado} readOnly /></label>
