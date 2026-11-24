@@ -8,6 +8,13 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 type Item = { id_item: number; id_producto: number | null; cantidad: number; factor_unidad: number; estado_coincidencia: string | null };
 
 const EXCLUIDO_CTA = 3;
+
+// accion_costo = "compara" en regla_impacto_proveedor: comparar contra la base y confirmar a mano (no aplicar solo).
+async function costoSoloComparar(sb: Awaited<ReturnType<typeof usuarioActual>>["sb"], idProveedor: number, tipo: string) {
+  const { data } = await sb.from("regla_impacto_proveedor").select("accion_costo")
+    .eq("id_proveedor", idProveedor).eq("tipo_comprobante", tipo).maybeSingle();
+  return data?.accion_costo === "compara";
+}
 const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -19,7 +26,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const idComp = parseInt(id);
   if (!idComp) return NextResponse.json({ error: "Comprobante inválido" }, { status: 400 });
 
-  let body: { nota?: string | null; cta_cte?: boolean; stock?: boolean; aplicar_costos?: boolean } = {};
+  // paso 1: confirma los datos (requeridos) y deja el comprobante CARGADO, sin ningún efecto.
+  // paso 2: aplica los efectos (cuenta, stock y costo); solo sobre un comprobante ya confirmado en el paso 1.
+  // Sin paso: se hacen los dos seguidos (pantallas anteriores).
+  let body: { nota?: string | null; cta_cte?: boolean; stock?: boolean; paso?: 1 | 2; aplicar_costos?: boolean } = {};
   try { body = await req.json(); } catch { /* sin cuerpo */ }
 
   const pasos: { paso: string; ok: boolean; detalle: string }[] = [];
@@ -28,23 +38,42 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (errComp) return NextResponse.json({ error: errComp.message }, { status: 500 });
   if (!comp) return NextResponse.json({ error: "Comprobante no encontrado" }, { status: 404 });
   if (comp.estado === "APROBADO") return NextResponse.json({ error: "El comprobante ya está aprobado" }, { status: 409 });
+  if (body.paso === 2 && comp.estado !== "CARGADO") {
+    return NextResponse.json({ error: "Primero confirmá los datos del comprobante (paso 1): no se aplican efectos sin los requeridos completos." }, { status: 409 });
+  }
 
   // Un borrador recién capturado tiene número provisorio y totales en cero: no se aprueba así.
-  // Ly: las transferencias (ej: Mercado Pago) no tienen número de factura: se les asigna TRANSF-<id>
-  // y se aprueban con el total, sin exigir el número ni ítems.
+  // El número es el que trae el comprobante (en una transferencia, el número de operación), nunca un ID del sistema.
+  // Una transferencia se aprueba con el total, sin ítems.
   const esTransferencia = /transferencia/i.test(String(comp.tipo_comprobante ?? ""));
   if (comp.estado === "BORRADOR") {
-    if (esTransferencia && String(comp.numero_comprobante).startsWith("BORRADOR-")) {
-      const fijar = await sb.from("comprobantes_compra").update({ numero_comprobante: `TRANSF-${idComp}` }).eq("id_comprobante", idComp);
-      if (fijar.error) return NextResponse.json({ error: fijar.error.message }, { status: 500 });
-    } else if (!esTransferencia && String(comp.numero_comprobante).startsWith("BORRADOR-")) {
-      return NextResponse.json({ error: "Completá el número del comprobante antes de aprobar" }, { status: 422 });
+    if (String(comp.numero_comprobante).startsWith("BORRADOR-") || /^TRANSF-/.test(String(comp.numero_comprobante))) {
+      return NextResponse.json({ error: esTransferencia ? "Completá el número de operación de la transferencia antes de aprobar" : "Completá el número del comprobante antes de aprobar" }, { status: 422 });
     }
     if (!(Number(comp.total_comprobante) > 0)) {
       return NextResponse.json({ error: "Completá el total del comprobante antes de aprobar" }, { status: 422 });
     }
     const aCargado = await sb.from("comprobantes_compra").update({ estado: "CARGADO" }).eq("id_comprobante", idComp);
     if (aCargado.error) return NextResponse.json({ error: aCargado.error.message }, { status: 500 });
+  }
+
+  // Paso 1 terminado: requeridos completos (proveedor, fecha, tipo, número, fecha del comprobante y total). Sin efectos.
+  if (body.paso === 1) {
+    const faltan = [
+      !comp.id_proveedor && "proveedor", !comp.tipo_comprobante && "tipo", !comp.fecha_comprobante && "fecha del comprobante",
+      (!comp.numero_comprobante || /^(BORRADOR|TRANSF)-/.test(String(comp.numero_comprobante))) && "número", !(Number(comp.total_comprobante) > 0) && "total",
+    ].filter(Boolean);
+    if (faltan.length) return NextResponse.json({ error: `Faltan requeridos: ${faltan.join(", ")}. No se puede avanzar.` }, { status: 422 });
+    await sb.from("auditoria").insert({ modulo: "COMPRAS", accion: "CONFIRMAR_DATOS", descripcion: `Comprobante ${comp.numero_comprobante} (id ${idComp}): datos confirmados (paso 1)`, usuario_responsable: (nombre || user.email || "admin").slice(0, 150) });
+    return NextResponse.json({ ok: true, paso: 1, estado: "CARGADO" });
+  }
+
+  // Cuadre: subtotal + IVA + percepciones = total (las transferencias no llevan desglose).
+  if (!esTransferencia) {
+    const calc = Number(comp.subtotal) + Number(comp.total_iva) + Number(comp.perc_iibb ?? 0) + Number(comp.perc_iva ?? 0);
+    if (Math.abs(calc - Number(comp.total_comprobante)) > 1) {
+      return NextResponse.json({ error: "No cuadra: subtotal + IVA + percepciones no es igual al total. Guardá los importes y revisalos." }, { status: 422 });
+    }
   }
 
   const { data: sinVincular } = await sb.from("items_compra").select("id_item")
@@ -74,14 +103,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   else if (comp.id_proveedor === EXCLUIDO_CTA) pasos.push({ paso: "cuenta_corriente", ok: true, detalle: "Proveedor excluido (3)." });
   else if (flags.cta_cte_aplicada_at) pasos.push({ paso: "cuenta_corriente", ok: true, detalle: "Ya imputado al aprobar." });
   else {
-    const sim = await sb.rpc("aplicar_cta_cte", { p_simular: true });
+    // Solo este comprobante: la simulación global contaba otros pendientes y nunca coincidía.
+    const sim = await sb.rpc("aplicar_cta_cte", { p_simular: true, p_id_comprobante: idComp });
     const r = (sim.data ?? {}) as { comprobantes?: number; ya_estaban?: number; deuda_neta?: number };
-    const esperado = String(flags.tipo_comprobante).startsWith("NOTA_CREDITO") ? -Number(flags.total_comprobante) : Number(flags.total_comprobante);
+    // El signo sale de la base (regla del proveedor o tipos_comprobante.movimiento): debe +1, haber -1.
+    const sg = await sb.rpc("signo_cta_cte_comprobante", { p_id_proveedor: comp.id_proveedor, p_tipo: flags.tipo_comprobante });
+    const esperado = Number(sg.data ?? 0) * Number(flags.total_comprobante);
     const coincide = Number(r.comprobantes) === 1 && Number(r.ya_estaban) === 0 && Math.abs(Number(r.deuda_neta) - esperado) <= 0.005;
     if (sim.error) pasos.push({ paso: "cuenta_corriente", ok: false, detalle: sim.error.message });
     else if (!coincide) pasos.push({ paso: "cuenta_corriente", ok: false, detalle: "No coincide la simulación: queda pendiente de aplicar." });
     else {
-      const real = await sb.rpc("aplicar_cta_cte", { p_simular: false });
+      const real = await sb.rpc("aplicar_cta_cte", { p_simular: false, p_id_comprobante: idComp });
       pasos.push({ paso: "cuenta_corriente", ok: !real.error, detalle: real.error?.message ?? "Imputado." });
     }
   }
@@ -109,7 +141,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { data: itemsProd } = await sb.from("items_compra").select("id_producto").eq("id_comprobante", idComp);
   const ids = [...new Set((itemsProd ?? []).map((i) => i.id_producto).filter((x): x is number => !!x))];
   if (String(flags?.tipo_comprobante).startsWith("NOTA_")) pasos.push({ paso: "costos", ok: true, detalle: "Las notas no actualizan costos." });
-  else if (body.aplicar_costos !== true) pasos.push({ paso: "costos", ok: true, detalle: "Costos no aplicados: falta confirmación explícita." });
+  else if (ids.length && await costoSoloComparar(sb, comp.id_proveedor, String(flags?.tipo_comprobante))) {
+    // Regla del proveedor "comparar": el costo no se aplica solo; se confirma en el panel renglón por renglón.
+    pasos.push({ paso: "costos", ok: true, detalle: `${ids.length} productos con costo para comparar y confirmar en el panel (botón Actualizar por renglón).` });
+  } else if (body.aplicar_costos !== true) pasos.push({ paso: "costos", ok: true, detalle: "Costos no aplicados: falta confirmación explícita." });
   else if (ids.length) {
     const r = await sb.rpc("aplicar_costos_comprobantes", { p_productos: ids });
     pasos.push({ paso: "costos", ok: !r.error, detalle: r.error?.message ?? `${r.data} costos actualizados de ${ids.length} productos.` });

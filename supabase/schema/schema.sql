@@ -711,8 +711,14 @@ begin
 end $function$
 ;
 
+-- funcion: signo_cta_cte_comprobante (20261124_signo_cta_cte_por_tipo.sql)
+CREATE OR REPLACE FUNCTION public.signo_cta_cte_comprobante(p_id_proveedor integer, p_tipo text)
+ RETURNS smallint
+ LANGUAGE sql
+AS $function$ select 0::smallint $function$;
+
 -- funcion: aplicar_cta_cte
-CREATE OR REPLACE FUNCTION public.aplicar_cta_cte(p_simular boolean DEFAULT true)
+CREATE OR REPLACE FUNCTION public.aplicar_cta_cte(p_simular boolean DEFAULT true, p_id_comprobante integer DEFAULT NULL::integer)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER

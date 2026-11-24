@@ -2,7 +2,7 @@
 // Las claves son estables: se guardan en `configuracion` (vistas_columnas_<tabla>).
 export type ColumnaDef = { key: string; label: string; grupo?: "calculada" | "actual" | "accion" };
 
-export const TABLAS = ["producto", "ingresos", "lista", "proveedor", "tienda", "panel"] as const;
+export const TABLAS = ["producto", "ingresos", "lista", "proveedor", "comprobantes", "tienda", "panel"] as const;
 export type Tabla = (typeof TABLAS)[number];
 
 export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
@@ -50,6 +50,7 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
     { key: "fecha_alta", label: "FechaAlta" },
     { key: "borrar_editar", label: "Borrar/Editar", grupo: "accion" },
     { key: "insumo", label: "Insumo" },
+    { key: "nombre_proveedor", label: "Nombre en el Proveedor" },
   ],
   ingresos: [
     { key: "id_ingreso", label: "IdIngreso" },
@@ -85,6 +86,10 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
   ],
   lista: [
     { key: "check", label: "☑ Marcar", grupo: "accion" },
+    { key: "proveedor", label: "Proveedor" },
+    { key: "tipo", label: "Tipo" },
+    { key: "fecha", label: "Fecha" },
+    { key: "numero", label: "Numero" },
     { key: "id_lista", label: "IdLista" },
     { key: "id_producto", label: "IdProducto" },
     { key: "producto", label: "Producto" },
@@ -94,21 +99,23 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
     { key: "piibb", label: "PIibb" },
     { key: "piva", label: "Piva" },
     { key: "unit_total", label: "UnitTotal" },
-    { key: "proveedor", label: "Proveedor" },
     { key: "lista", label: "Lista" },
-    { key: "fecha", label: "Fecha" },
     { key: "usuario", label: "Usuario" },
     { key: "fecha_u", label: "FechaU" },
     { key: "ean", label: "EAN" },
+    { key: "insumo", label: "Insumo" },
+    { key: "comparaciones", label: "Comparaciones", grupo: "calculada" },
+    { key: "id_proveedor", label: "IdProveedor", grupo: "actual" },
+    { key: "proveedor_act", label: "ProveedorAct", grupo: "actual" },
     { key: "unit_costo_act", label: "UnitCostoAct", grupo: "actual" },
     { key: "descuento_act", label: "DescuentoAct", grupo: "actual" },
     { key: "iva_act", label: "IvaAct", grupo: "actual" },
     { key: "piibb_act", label: "PIibbAct", grupo: "actual" },
     { key: "piva_act", label: "PivaAct", grupo: "actual" },
     { key: "unit_total_act", label: "UnitTotalAct", grupo: "actual" },
-    { key: "id_proveedor", label: "IdProveedor", grupo: "actual" },
-    { key: "insumo", label: "Insumo", grupo: "actual" },
     { key: "estado", label: "Estado" },
+    { key: "costo", label: "Costo (resultado)", grupo: "calculada" },
+    { key: "total", label: "Total (resultado)", grupo: "calculada" },
   ],
   proveedor: [
     { key: "id_proveedor", label: "IdProveedor" },
@@ -124,6 +131,28 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
     { key: "saldo", label: "Saldo" },
     { key: "fecha", label: "Fecha (del saldo)" },
     { key: "modificacion", label: "Modificacion" },
+    { key: "usuario", label: "Usuario" },
+  ],
+  comprobantes: [
+    { key: "id_comprobante", label: "IdComprobantes" },
+    { key: "fecha", label: "Fecha" },
+    { key: "fecha_comprobante", label: "Fecha Comprobante" },
+    { key: "tipo", label: "Tipo" },
+    { key: "numero", label: "Numero" },
+    { key: "proveedor", label: "Proveedor" },
+    { key: "cuit", label: "Cuit" },
+    { key: "subtotal", label: "Subtotal" },
+    { key: "descuento", label: "Descuento", grupo: "calculada" },
+    { key: "iva", label: "IVA" },
+    { key: "perc_iibb", label: "Perc. IIBB" },
+    { key: "perc_iva", label: "Perc. IVA" },
+    { key: "total", label: "Total" },
+    { key: "efecto_cta", label: "Efectos: Cta" },
+    { key: "efecto_sto", label: "Efectos: Sto" },
+    { key: "efecto_cto", label: "Efectos: Cto" },
+    { key: "nota", label: "Nota" },
+    { key: "estado", label: "Estado" },
+    { key: "fecha_modificacion", label: "Fecha Modificacion" },
     { key: "usuario", label: "Usuario" },
   ],
   tienda: [
@@ -160,6 +189,7 @@ export const CATALOGOS: Record<Tabla, ColumnaDef[]> = {
     { key: "vista_ingresos", label: "Ingresos (vista nueva)" },
     { key: "vista_lista", label: "Lista (vista nueva)" },
     { key: "vista_proveedor", label: "Proveedor (vista nueva)" },
+    { key: "vista_comprobantes", label: "Comprobantes (vista nueva)" },
   ],
 };
 

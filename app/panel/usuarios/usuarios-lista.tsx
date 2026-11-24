@@ -51,7 +51,7 @@ export default function Usuarios({ perfiles }: { perfiles: Perfil[] }) {
   const [mapa, setMapa] = useState<Record<string, string[]>>(() => Object.fromEntries(perfiles.map((p) => [p.id, p.permisos ?? []])));
   const [err, setErr] = useState("");
 
-  const [nombre, setNombre] = useState(""); const [email, setEmail] = useState(""); const [pass, setPass] = useState("");
+  const [nombre, setNombre] = useState(""); const [email, setEmail] = useState(""); const [pass, setPass] = useState(""); const [admin, setAdmin] = useState(false);
   const [nuevos, setNuevos] = useState<string[]>(INICIALES);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null); const [env, setEnv] = useState(false);
 
@@ -72,7 +72,7 @@ export default function Usuarios({ perfiles }: { perfiles: Perfil[] }) {
 
   async function alta(e: React.FormEvent) {
     e.preventDefault(); setEnv(true); setMsg(null);
-    const r = await altaVendedor({ nombre, email, password: pass, permisos: nuevos });
+    const r = await altaVendedor({ nombre, email, password: pass, permisos: nuevos, administrador: admin });
     setEnv(false); setMsg({ ok: r.ok, t: r.msg });
     if (r.ok) { setNombre(""); setEmail(""); setPass(""); setNuevos(INICIALES); router.refresh(); }
   }
@@ -102,6 +102,7 @@ export default function Usuarios({ perfiles }: { perfiles: Perfil[] }) {
           <input className={campo} placeholder="Nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} required />
           <input className={campo} type="email" placeholder="Correo" value={email} onChange={(e) => setEmail(e.target.value)} required />
           <input className={campo} type="text" placeholder="Contraseña inicial (mín. 6)" value={pass} onChange={(e) => setPass(e.target.value)} />
+          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="size-4 accent-[var(--accent)]" checked={admin} onChange={(e) => setAdmin(e.target.checked)} /> Crear como administrador (acceso total)</label>
         </div>
         <Casillas marcadas={nuevos} onToggle={(k) => setNuevos((c) => alternarLista(c, k))} />
         {msg && <p className={`text-sm ${msg.ok ? "" : "text-accent"}`}>{msg.t}</p>}

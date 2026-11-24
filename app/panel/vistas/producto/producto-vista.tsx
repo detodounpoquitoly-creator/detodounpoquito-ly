@@ -25,6 +25,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
   const cols = columnas.filter((c) => c.visibilidad !== "privada" || rol === "administrador");
   const [filas, setFilas] = useState<Prod[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [rev, setRev] = useState(0); // al guardar costos, imagen, fracciones o borrar, se vuelve a leer toda la tabla
   const [msg, setMsg] = useState("");
   const [q, setQ] = useState("");
   // Ly: editor de imagen compacto y casillas de fracciones (x1/x3/x5) en la grilla.
@@ -41,7 +42,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
         traerTodo<Prod>((a, b) => sb.from("precios").select("*").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("ofertas").select("id_producto,precio_oferta,activa,desde,hasta").range(a, b)),
         traerTodo<Prod>((a, b) => sb.from("v_compra_sugerida").select("id_producto,sugerido").range(a, b)),
-        traerTodo<Prod>((a, b) => sb.from("alias_producto_proveedor").select("id_producto,id_proveedor").range(a, b)),
+        traerTodo<Prod>((a, b) => sb.from("alias_producto_proveedor").select("id_alias,id_producto,id_proveedor,descripcion_original").order("id_alias").range(a, b)),
         sb.from("margenes_categoria").select("categoria,presentacion,margen"),
       ]);
       const margenes = (mg.data ?? []) as { categoria: string; presentacion: string; margen: number }[];
@@ -51,7 +52,14 @@ export default function ProductoVista({ rol }: { rol: string }) {
       const ofertas = new Map((of.data ?? []).filter((o) => !!o.activa).map((o) => [n(o.id_producto), n(o.precio_oferta)]));
       const comprar = new Map((sug.data ?? []).map((x) => [n(x.id_producto), n(x.sugerido)]));
       const prov = new Map<number, number>();
-      for (const a of (al.data ?? [])) if (a.id_producto && a.id_proveedor && !prov.has(n(a.id_producto))) prov.set(n(a.id_producto), n(a.id_proveedor));
+      // El proveedor del producto es el de su primer alias; "Nombre en el Proveedor" es la descripción de ese alias.
+      const nombreProv = new Map<number, string>();
+      const aliasId = new Map<number, number>();
+      for (const a of (al.data ?? [])) if (a.id_producto && a.id_proveedor && !prov.has(n(a.id_producto))) {
+        prov.set(n(a.id_producto), n(a.id_proveedor));
+        nombreProv.set(n(a.id_producto), String(a.descripcion_original ?? ""));
+        aliasId.set(n(a.id_producto), n(a.id_alias));
+      }
       const porId = new Map((p.data ?? []).map((x) => [n(x.id_producto), x]));
       setFilas((p.data ?? []).map((x) => {
         const id = n(x.id_producto);
@@ -87,6 +95,10 @@ export default function ProductoVista({ rol }: { rol: string }) {
           _precio_oferta: ofertas.get(id) ?? 0,
           _comprar: comprar.get(id) ?? 0,
           _id_proveedor: prov.get(id) ?? 0,
+          _nombre_proveedor: nombreProv.get(id) ?? "",
+          _alias_id: aliasId.get(id) ?? 0,
+          // MargOfe: margen de la oferta sobre el costo total (para crear ofertas).
+          _marg_ofe: (ofertas.get(id) ?? 0) > 0 && total > 0 ? Math.round(((ofertas.get(id) ?? 0) / total - 1) * 10000) / 100 : null,
           _costo: base,
           _iva_pct: iva,
           _imp_desc: calc?.impDesc ?? 0,
@@ -106,13 +118,17 @@ export default function ProductoVista({ rol }: { rol: string }) {
       setCargando(false);
     })();
     return () => { vivo = false; };
-  }, []);
+  }, [rev]);
 
   const defs = useMemo(() => new Map(CATALOGOS.producto.map((d) => [d.key, d])), []);
   const visibles = filas.filter((x) => !q || String(x.nombre ?? "").toLowerCase().includes(q.toLowerCase()) || String(x.codigo_interno ?? "").toLowerCase().includes(q.toLowerCase()));
 
   // Columnas editables: tabla/campo donde se guarda. Calculadas y auditoría nunca se editan.
-  const EDITABLE: Record<string, { tabla: "productos" | "precios"; campo: string; tipo?: "number" | "date" | "bool" }> = {
+  const EDITABLE: Record<string, { tabla: "productos" | "precios" | "alias"; campo: string; tipo?: "number" | "date" | "bool" }> = {
+    nombre_proveedor: { tabla: "alias", campo: "descripcion_original" },
+    id_marca: { tabla: "productos", campo: "marca" },
+    id_categoria: { tabla: "productos", campo: "categoria" },
+    id_unid_med: { tabla: "productos", campo: "tipo_fraccion" },
     sku: { tabla: "productos", campo: "codigo_interno" },
     producto: { tabla: "productos", campo: "nombre" },
     descripcion: { tabla: "productos", campo: "descripcion" },
@@ -137,10 +153,31 @@ export default function ProductoVista({ rol }: { rol: string }) {
   };
 
   // Ly: al editar X o cualquier porcentaje se recalcula TODO con la fórmula única y se escribe el Total en costo_unitario.
-  const COMPONENTES = ["costo", "descuento", "iva", "piibb", "piva", "precio_publico", "precio_reventa"] as const;
+  const COMPONENTES = ["costo", "descuento", "iva", "piibb", "piva"] as const;
   async function guardarCelda(x: Prod, cfg: ColumnaConfig, valor: string | boolean) {
     const ed = EDITABLE[cfg.key];
     if (!ed) return;
+    // Precio público / reventa: se guarda el precio que escribís (no se recalcula con el margen) y se actualiza su margen.
+    if (cfg.key === "precio_publico" || cfg.key === "precio_reventa") {
+      const precio = Number(String(valor).replace(",", "."));
+      if (!Number.isFinite(precio) || precio < 0 || String(valor).trim() === "") { setMsg("Precio inválido"); return; }
+      const id = n(x.id_producto);
+      const sb = supabaseBrowser();
+      const { data: pr } = await sb.from("precios").select("costo_unitario").eq("id_producto", id).maybeSingle();
+      const total = n(pr?.costo_unitario);
+      const esPub = cfg.key === "precio_publico";
+      const campos: Record<string, number | string> = esPub
+        ? { precio_publico: precio, ...(total > 0 && precio > 0 ? { margen_publico: Math.round((precio / total - 1) * 10000) / 100 } : {}) }
+        : { precio_reventa: precio, ...(total > 0 && precio > 0 ? { margen_reventa: Math.round((precio / total - 1) * 10000) / 100 } : {}) };
+      const q = pr
+        ? await sb.from("precios").update({ ...campos, fecha_actualizacion: new Date().toISOString() }).eq("id_producto", id).select("id_producto")
+        : await sb.from("precios").insert({ id_producto: id, ...campos }).select("id_producto");
+      if (q.error) { setMsg(q.error.message); return; }
+      if (!q.data?.length) { setMsg("No se pudo guardar el precio (sin permiso o producto inexistente)."); return; }
+      setFilas((fs) => fs.map((f) => n(f.id_producto) === id ? { ...f, [esPub ? "_precio_publico" : "_precio_reventa"]: precio } : f));
+      setMsg(`${String(x.nombre)} · ${esPub ? "precio público" : "precio de reventa"} guardado: ${money(precio)}`);
+      return;
+    }
     if ((COMPONENTES as readonly string[]).includes(cfg.key)) {
       const v = (k: string) => n(x[k] as number);
       const payload = {
@@ -158,7 +195,26 @@ export default function ProductoVista({ rol }: { rol: string }) {
       setMsg(r.ok
         ? `${String(x.nombre)} · Total ${money(j.total)} → costo actualizado · P. público ${money(j.publico ?? 0)}`
         : (j.error ?? "No se pudo recalcular"));
-      if (r.ok) router.refresh();
+      if (r.ok) setRev((v) => v + 1);
+      return;
+    }
+    // Nombre en el Proveedor: se guarda en el alias del producto con su proveedor (lo usa la búsqueda de listas).
+    if (cfg.key === "nombre_proveedor") {
+      const nombre = String(valor).trim();
+      const idProv = n(x._id_proveedor);
+      if (!idProv) { setMsg("El producto no tiene proveedor: elegilo primero."); return; }
+      if (!nombre) { setMsg("El nombre en el proveedor no puede quedar vacío."); return; }
+      const sb = supabaseBrowser();
+      const idAlias = n(x._alias_id);
+      // Se actualiza por el id del alias (no por su nombre anterior) y se confirma que una fila cambió de verdad.
+      const res = idAlias
+        ? await sb.from("alias_producto_proveedor").update({ descripcion_original: nombre }).eq("id_alias", idAlias).select("id_alias")
+        : await sb.from("alias_producto_proveedor").insert({ id_producto: n(x.id_producto), id_proveedor: idProv, descripcion_original: nombre, usuario_responsable: "vista producto" }).select("id_alias");
+      if (res.error) { setMsg(res.error.message); return; }
+      if (!res.data?.length) { setMsg("No se pudo guardar el nombre en el proveedor (sin permiso o alias inexistente)."); return; }
+      const nuevoId = n(res.data[0].id_alias);
+      setFilas((fs) => fs.map((f) => n(f.id_producto) === n(x.id_producto) ? { ...f, _nombre_proveedor: nombre, _alias_id: nuevoId } : f));
+      setMsg(`${String(x.nombre)} · nombre en el proveedor guardado`);
       return;
     }
     const v = ed.tipo === "number" ? Number(valor) : valor;
@@ -171,6 +227,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       setMsg(error ? error.message : `${String(x.nombre)} · stock confirmado`);
       return;
     }
+    if (ed.tabla === "alias") return;
     const { error } = await supabaseBrowser().from(ed.tabla).update({ [ed.campo]: v }).eq("id_producto", n(x.id_producto));
     setMsg(error ? error.message : `${String(x.nombre)} · guardado`);
   }
@@ -183,7 +240,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
     const r = await fetch("/api/admin/productos/imagen", { method: "POST", body: fd });
     const j = await r.json().catch(() => ({}));
     setMsg(r.ok ? "Imagen cargada." : (j.error ?? "No se pudo cargar"));
-    if (r.ok) { setImgEdit(null); router.refresh(); }
+    if (r.ok) { setImgEdit(null); setRev((v) => v + 1); }
   }
 
   const hijosPorPadre = useMemo(() => {
@@ -214,19 +271,25 @@ export default function ProductoVista({ rol }: { rol: string }) {
     });
     const j = await r.json().catch(() => ({}));
     setMsg(r.ok ? `Presentación x${cant} creada.` : (j.error ?? "No se pudo crear"));
-    if (r.ok) router.refresh();
+    if (r.ok) setRev((v) => v + 1);
   }
 
   function celdaEditable(x: Prod, cfg: ColumnaConfig): React.ReactNode {
     const ed = EDITABLE[cfg.key];
-    if (!ed) return <span className="text-xs text-muted" title="No se puede editar (calculada o de auditoría)">—</span>;
+    // Una columna calculada o de auditoría no se edita: se muestra su valor, no un guion.
+    if (!ed) return celda(cfg.key, x);
     const valor = x[cfg.key === "costo" ? "_costo" : cfg.key === "precio_publico" ? "_precio_publico" : cfg.key === "precio_reventa" ? "_precio_reventa" : ({
       sku: "codigo_interno", producto: "nombre", descripcion: "descripcion", ean: "codigo_ean", descuento: "descuento_pct",
       iva: "tiene_iva", piibb: "percepcion_pct", piva: "retencion_pct", stmin: "stock_minimo", stock: "_stock",
       vencimiento: "vencimiento", cantidad: "cantidad_fraccion", unid_factor: "cantidad_fraccion", web: "visible_web",
-      id_seccion: "_seccion", estado: "estado", insumo: "es_insumo", imagen: "imagen_url",
+      id_seccion: "_seccion", estado: "estado", insumo: "es_insumo", imagen: "imagen_url", nombre_proveedor: "_nombre_proveedor",
+      id_marca: "marca", id_categoria: "categoria", id_unid_med: "tipo_fraccion",
     } as Record<string, string>)[cfg.key] ?? cfg.key];
-    const inputCls = "w-full min-w-24 rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs";
+    // Los campos de texto largos (nombre, descripción…) necesitan lugar para leerse completos al editar.
+    const ANCHO: Record<string, string> = {
+      producto: "min-w-80", descripcion: "min-w-72", nombre_proveedor: "min-w-64", id_marca: "min-w-40", id_categoria: "min-w-40", ean: "min-w-40", sku: "min-w-28",
+    };
+    const inputCls = `w-full ${ANCHO[cfg.key] ?? "min-w-24"} rounded border border-line bg-panel px-1 py-0.5 font-mono text-xs`;
     if (cfg.key === "imagen") {
       const id = n(x.id_producto);
       const url = x._imagen ? String(x._imagen) : null;
@@ -271,8 +334,11 @@ export default function ProductoVista({ rol }: { rol: string }) {
         <option value="ACTIVO">Activo</option><option value="INACTIVO">Inactivo</option>
       </select>
     );
-    return <input key={`${n(x.id_producto)}-${cfg.key}`} type={ed.tipo === "number" ? "number" : ed.tipo === "date" ? "date" : "text"}
-      defaultValue={valor == null ? "" : String(valor).slice(0, 10)} onBlur={(e) => guardarCelda(x, cfg, e.target.value)}
+    // El texto se muestra COMPLETO (solo las fechas se cortan a AAAA-MM-DD) y solo se guarda si el valor cambió:
+    // antes un clic y salir del campo guardaba el texto cortado a 10 caracteres.
+    const base = valor == null ? "" : ed.tipo === "date" ? String(valor).slice(0, 10) : String(valor);
+    return <input key={`${n(x.id_producto)}-${cfg.key}-${base}`} type={ed.tipo === "number" ? "number" : ed.tipo === "date" ? "date" : "text"}
+      defaultValue={base} onBlur={(e) => { if (e.target.value !== base) guardarCelda(x, cfg, e.target.value); }}
       onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} className={inputCls} />;
   }
 
@@ -283,7 +349,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
     });
     const j = await r.json().catch(() => ({}));
     setMsg(r.ok ? "Producto borrado." : (j.error ?? "No se pudo borrar"));
-    if (r.ok) router.refresh();
+    if (r.ok) setRev((v) => v + 1);
   }
 
   // Las celdas son valores o JSX según la columna.
@@ -314,7 +380,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       case "id_categoria": return v("categoria") || "—";
       case "marg_pub": return `${n(v("_marg_pub"))}%`;
       case "marg_rev": return `${n(v("_marg_rev"))}%`;
-      case "margofe": return "—";
+      case "margofe": return v("_marg_ofe") != null ? `${n(v("_marg_ofe"))}%` : "—";
       case "cantidad": return n(v("cantidad_fraccion")) || "—";
       case "id_unid_med": return v("tipo_fraccion") || "—";
       case "id_fracciones": {
@@ -352,6 +418,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
         </span>
       );
       case "insumo": return v("es_insumo") ? "sí" : "no";
+      case "nombre_proveedor": return String(v("_nombre_proveedor") ?? "") || "—";
       default: return "—";
     }
   }

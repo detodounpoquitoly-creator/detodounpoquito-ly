@@ -363,8 +363,9 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     else {
       const r = (sim.data ?? {}) as Partial<Simulacion>;
       const s: Simulacion = { comprobantes: Number(r.comprobantes ?? 0), ya_estaban: Number(r.ya_estaban ?? 0), deuda_neta: Number(r.deuda_neta ?? 0) };
-      // aplicar_cta_cte resta las NOTA_CREDITO% y suma el resto.
-      const esperado = tipo.startsWith("NOTA_CREDITO") ? -d.total_comprobante : d.total_comprobante;
+      // El signo lo define la base: debe (+1) suma deuda; haber (-1: notas de crédito, transferencias, recibos) la resta.
+      const sg = await sb.rpc("signo_cta_cte_comprobante", { p_id_proveedor: d.id_proveedor, p_tipo: tipo });
+      const esperado = Number(sg.data ?? 0) * d.total_comprobante;
       const coincide = s.comprobantes === 1 && s.ya_estaban === 0 && Math.abs(s.deuda_neta - esperado) <= 0.005;
       if (coincide) {
         const real = await sb.rpc("aplicar_cta_cte", { p_simular: false });
