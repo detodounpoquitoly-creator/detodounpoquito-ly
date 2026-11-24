@@ -95,6 +95,17 @@ caso("químicos: el envase se suma al final del precio, sin margen extra y sin t
   assert.equal(con.precio % 100, 0);
   assert.ok(con.precio >= sin.precio + 363 && con.precio < sin.precio + 363 + 100);
 });
+caso("químicos: la reventa se calcula sobre el precio SIN envase y el envase se suma al final (sin margen), a la centena", () => {
+  const sin = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp });
+  const con = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp, envases });
+  assert.equal(con.reventa, R.aCentena(sin.reventa + 363)); // base de la reventa = precio sin envase
+  assert.notEqual(con.reventa, R.precioReventa(con.precio, R.pctReventa("QUÍMICOS"))); // no se calcula sobre el precio con envase
+  assert.equal(con.reventa % 100, 0);
+  // categoría sin envase: la reventa no cambia
+  const al = R.presentacionFraccion([{ categoria: "ALIMENTOS", presentacion: "x1", margen: 80 }], { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: imp, envases });
+  assert.equal(al.envase, 0);
+  assert.equal(al.reventa, R.precioReventa(al.precio, R.pctReventa("ALIMENTOS")));
+});
 caso("redondeo a la centena: hacia arriba, y un múltiplo exacto no sube", () => {
   assert.deepEqual([R.aCentena(2000), R.aCentena(2000.01), R.aCentena(2363), R.aCentena(2399.99)], [2000, 2100, 2400, 2400]);
 });
