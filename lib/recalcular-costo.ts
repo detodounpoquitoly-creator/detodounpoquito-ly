@@ -12,7 +12,12 @@ export async function recalcularCosto(sb: SupabaseClient, id: number, e: Entrada
   const res = calcular({ X: Number(e.X) || 0, descPct: Number(e.descPct) || 0, ivaPct, piibbPct: Number(e.piibbPct) || 0, pivaPct: Number(e.pivaPct) || 0 });
   const ahora = new Date().toISOString();
   let aviso = "";
-  const guardarBase = await sb.from("productos").update({ costo_base: Number(e.X) || 0, iva_pct: ivaPct }).eq("id_producto", id);
+  // Se guardan TODOS los componentes (costo base, descuento, IVA y percepciones): el Total se calcula con ellos y la vista
+  // muestra sus importes. Si no se guardaran, cada edición pisaría a la anterior y los importes quedarían en cero.
+  const guardarBase = await sb.from("productos").update({
+    costo_base: Number(e.X) || 0, iva_pct: ivaPct,
+    descuento_pct: Number(e.descPct) || 0, percepcion_pct: Number(e.piibbPct) || 0, retencion_pct: Number(e.pivaPct) || 0,
+  }).eq("id_producto", id);
   if (guardarBase.error?.code === "42703" || guardarBase.error?.code === "PGRST204") aviso = " (falta la migración costo_base/iva_pct)";
 
   const [{ data: prod }, { data: mg }, { data: pr }] = await Promise.all([
