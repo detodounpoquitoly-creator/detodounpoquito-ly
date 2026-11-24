@@ -82,9 +82,8 @@ export async function POST(req: NextRequest) {
     const envaseY = idEnvase ? Number((await sb.from("precios").select("costo_unitario").eq("id_producto", idEnvase).maybeSingle()).data?.costo_unitario) || 0 : 0;
     const precioSinEnvase = mh != null ? precioConMargen(costo, mh) : 0;
     const precioPublico = mh != null ? aCentena(precioSinEnvase + envaseY) : fraccion.precioPublico;
-    // La reventa sale del precio SIN envase; el envase se suma al final sin margen y se redondea a la centena.
-    const reventaSinEnvase = mh != null ? precioReventaCentena(precioSinEnvase, padre.categoria) : 0;
-    const precioReventa = mh != null ? (envaseY > 0 ? aCentena(reventaSinEnvase + envaseY) : reventaSinEnvase) : fraccion.precioReventa;
+    // La reventa NO suma el envase: sale solo del precio SIN envase.
+    const precioReventa = mh != null ? precioReventaCentena(precioSinEnvase, padre.categoria) : fraccion.precioReventa;
 
     const { data: frac, error: e1 } = await sb.from("productos").insert({
       codigo_interno: Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(""),

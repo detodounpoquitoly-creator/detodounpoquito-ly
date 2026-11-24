@@ -125,9 +125,8 @@ export function presentacionFraccion(margenes: MargenCategoria[], p: {
   const envase = envaseDe(p.categoria, p.n, p.envases);
   const precioSinEnvase = m != null ? precioPublico(costo, m) : 0;
   const precio = m != null ? aCentena(precioSinEnvase + envase) : 0; // redondeo a la centena DESPUÉS de sumar el envase
-  // La reventa se calcula sobre el precio SIN envase; el envase se suma al final (sin margen) y se redondea a la centena.
-  const reventaSinEnvase = precioSinEnvase > 0 ? precioReventa(precioSinEnvase, pctReventa(p.categoria)) : 0;
-  const reventa = reventaSinEnvase > 0 && envase > 0 ? aCentena(reventaSinEnvase + envase) : reventaSinEnvase;
+  // La reventa NO suma el envase: se calcula solo sobre el precio SIN envase.
+  const reventa = precioSinEnvase > 0 ? precioReventa(precioSinEnvase, pctReventa(p.categoria)) : 0;
   return { n: p.n, costo, envase, precio, reventa };
 }
 
