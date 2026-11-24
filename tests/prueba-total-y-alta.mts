@@ -38,5 +38,26 @@ caso("sin costo base devuelve el valor informado (no calcula)", () => {
   assert.equal(totalYAlta({ costo_base: 0, iva_pct: 21 }), 0);
 });
 
+// Presentaciones fraccionadas (x1/x3/x5) del formulario: su costo sale del Total Y de la bolsa, sin sumar impuestos dos veces.
+const { presentacionFraccion, costoFraccion } = await import(pathToFileURL(`${REPO}/lib/reglas-precios.ts`).href);
+const margenes = [{ categoria: "ALIMENTOS", presentacion: "x1", margen: 50 }];
+caso("fracción: costo = Y de la bolsa / contenido × n (IVA 21%, sin descuento)", () => {
+  const Y = totalYAlta({ costo_base: 1000, iva_pct: 21 });
+  const r = presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true, iva_pct: 21 } });
+  assert.equal(r.costo, costoFraccion(Y, 10, 1));
+  assert.equal(r.costo, 121);
+});
+caso("fracción: el precio usa el costo ya con impuestos (121 × 1,5 → 200)", () => {
+  const r = presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true, iva_pct: 21 } });
+  assert.equal(r.precio, 200);
+});
+caso("fracción: IVA No no suma IVA (100)", () => {
+  const r = presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: false, iva_pct: 0 } });
+  assert.equal(r.costo, 100);
+});
+caso("fracción: sin contenido o sin costo devuelve 0", () => {
+  assert.equal(presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 0, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true } }).costo, 0);
+});
+
 console.log(fallos === 0 ? `${ok}/${ok} casos OK` : `${fallos} caso(s) fallaron`);
 process.exit(fallos === 0 ? 0 : 1);
