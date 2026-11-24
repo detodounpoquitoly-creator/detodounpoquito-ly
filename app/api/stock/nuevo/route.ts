@@ -80,8 +80,10 @@ export async function POST(req: NextRequest) {
     // Químicos: al final del precio se suma el Total Y actual del envase (sin margen extra ni impuestos de nuevo). Solo altas nuevas.
     const idEnvase = esQuimico(padre.categoria) ? ENVASE_QUIMICO[fraccion.cantidad] : undefined;
     const envaseY = idEnvase ? Number((await sb.from("precios").select("costo_unitario").eq("id_producto", idEnvase).maybeSingle()).data?.costo_unitario) || 0 : 0;
-    const precioPublico = mh != null ? aCentena(precioConMargen(costo, mh) + envaseY) : fraccion.precioPublico;
-    const precioReventa = mh != null ? precioReventaCentena(precioPublico, padre.categoria) : fraccion.precioReventa;
+    const precioSinEnvase = mh != null ? precioConMargen(costo, mh) : 0;
+    const precioPublico = mh != null ? aCentena(precioSinEnvase + envaseY) : fraccion.precioPublico;
+    // La reventa NO suma el envase: sale solo del precio SIN envase.
+    const precioReventa = mh != null ? precioReventaCentena(precioSinEnvase, padre.categoria) : fraccion.precioReventa;
 
     const { data: frac, error: e1 } = await sb.from("productos").insert({
       codigo_interno: Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(""),

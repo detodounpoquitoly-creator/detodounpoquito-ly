@@ -123,8 +123,11 @@ export function presentacionFraccion(margenes: MargenCategoria[], p: {
   const m = ok && p.categoria ? margenSugerido(margenes, { categoria: p.categoria, es_fraccion: true, tipo_fraccion: p.tipo, cantidad_fraccion: p.n }) : null;
   // El envase se suma al final del precio (su Total Y, sin margen extra); el costo del hijo no lo incluye.
   const envase = envaseDe(p.categoria, p.n, p.envases);
-  const precio = m != null ? aCentena(precioPublico(costo, m) + envase) : 0; // redondeo a la centena DESPUÉS de sumar el envase
-  return { n: p.n, costo, envase, precio, reventa: precio > 0 ? precioReventa(precio, pctReventa(p.categoria)) : 0 };
+  const precioSinEnvase = m != null ? precioPublico(costo, m) : 0;
+  const precio = m != null ? aCentena(precioSinEnvase + envase) : 0; // redondeo a la centena DESPUÉS de sumar el envase
+  // La reventa NO suma el envase: se calcula solo sobre el precio SIN envase.
+  const reventa = precioSinEnvase > 0 ? precioReventa(precioSinEnvase, pctReventa(p.categoria)) : 0;
+  return { n: p.n, costo, envase, precio, reventa };
 }
 
 // Regla de Ly (20/11): el costo de una fracción sale del TOTAL del padre (ya con impuestos), no del X.
