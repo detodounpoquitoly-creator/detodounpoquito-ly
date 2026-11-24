@@ -91,7 +91,12 @@ caso("químicos: el envase se suma al final del precio, sin margen extra y sin t
   assert.equal(con.costo, sin.costo); // el envase no entra en el costo
   assert.equal(sin.envase, 0);
   assert.equal(con.envase, 363);
-  assert.equal(con.precio, Math.round((sin.precio + 363) * 100) / 100); // + Total Y del envase, una sola vez
+  assert.equal(con.precio, R.aCentena(sin.precio + 363)); // + Total Y del envase una sola vez, y después a la centena
+  assert.equal(con.precio % 100, 0);
+  assert.ok(con.precio >= sin.precio + 363 && con.precio < sin.precio + 363 + 100);
+});
+caso("redondeo a la centena: hacia arriba, y un múltiplo exacto no sube", () => {
+  assert.deepEqual([R.aCentena(2000), R.aCentena(2000.01), R.aCentena(2363), R.aCentena(2399.99)], [2000, 2100, 2400, 2400]);
 });
 caso("químicos: sin dato de envase o categoría que no es químicos no suma nada", () => {
   assert.equal(R.envaseDe("QUÍMICOS", 0.5, {}), 0);

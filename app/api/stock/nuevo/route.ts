@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { usuarioActual } from "@/lib/supabase/server";
 import { calcular, precioConMargen, ivaDeProducto, totalYAlta } from "@/lib/calculos-costos";
-import { ALICUOTAS_IVA, ENVASE_QUIMICO, esQuimico, costoFraccion, margenDe, margenSugerido, precioReventaCentena } from "@/lib/reglas-precios";
+import { ALICUOTAS_IVA, aCentena, ENVASE_QUIMICO, esQuimico, costoFraccion, margenDe, margenSugerido, precioReventaCentena } from "@/lib/reglas-precios";
 
 // POST /api/stock/nuevo — alta de productos del panel (components/panel/ProductoForm.tsx, vistas stock y gestión).
 // Modo 1 — producto: { producto, precios, id_item? }
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
     // Químicos: al final del precio se suma el Total Y actual del envase (sin margen extra ni impuestos de nuevo). Solo altas nuevas.
     const idEnvase = esQuimico(padre.categoria) ? ENVASE_QUIMICO[fraccion.cantidad] : undefined;
     const envaseY = idEnvase ? Number((await sb.from("precios").select("costo_unitario").eq("id_producto", idEnvase).maybeSingle()).data?.costo_unitario) || 0 : 0;
-    const precioPublico = mh != null ? Math.round((precioConMargen(costo, mh) + envaseY) * 100) / 100 : fraccion.precioPublico;
+    const precioPublico = mh != null ? aCentena(precioConMargen(costo, mh) + envaseY) : fraccion.precioPublico;
     const precioReventa = mh != null ? precioReventaCentena(precioPublico, padre.categoria) : fraccion.precioReventa;
 
     const { data: frac, error: e1 } = await sb.from("productos").insert({

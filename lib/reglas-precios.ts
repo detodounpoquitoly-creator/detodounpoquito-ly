@@ -24,6 +24,8 @@ export const norm = (t: string | null | undefined) => (t ?? "").normalize("NFD")
 // Margen sugerido según categoría. Fraccionado: primero la fila "x1"/"x3"/"x5" según la cantidad de la fracción,
 // después la de su tipo (kg, 250 cc…). Entero: la fila con presentación "No".
 // Texto de la fila de margenes_categoria de un químico según su cantidad en litros.
+// Redondeo hacia arriba a la centena (con 6 decimales de tolerancia, como precioPublico).
+export const aCentena = (n: number) => Math.ceil(Math.round(n * 1e6) / 1e6 / 100) * 100;
 export const presentacionQuimico = (litros: number) => (litros < 1 ? `${Math.round(litros * 1000)} cc` : litros === 1 ? "1 litro" : `${litros} litros`);
 export const esQuimico = (categoria: string | null | undefined) => norm(categoria).replace(/s$/, "") === "quimico";
 
@@ -121,7 +123,7 @@ export function presentacionFraccion(margenes: MargenCategoria[], p: {
   const m = ok && p.categoria ? margenSugerido(margenes, { categoria: p.categoria, es_fraccion: true, tipo_fraccion: p.tipo, cantidad_fraccion: p.n }) : null;
   // El envase se suma al final del precio (su Total Y, sin margen extra); el costo del hijo no lo incluye.
   const envase = envaseDe(p.categoria, p.n, p.envases);
-  const precio = m != null ? Math.round((precioPublico(costo, m) + envase) * 100) / 100 : 0;
+  const precio = m != null ? aCentena(precioPublico(costo, m) + envase) : 0; // redondeo a la centena DESPUÉS de sumar el envase
   return { n: p.n, costo, envase, precio, reventa: precio > 0 ? precioReventa(precio, pctReventa(p.categoria)) : 0 };
 }
 
