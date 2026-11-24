@@ -190,8 +190,10 @@ export default function ProveedorVista({ rol }: { rol: string }) {
                   <td className="p-2 font-mono">{r.tipo_comprobante}</td>
                   {(["accion_cta_cte", "accion_stock", "accion_costo"] as const).map((campo) => (
                     <td key={campo} className="p-2">
-                      <select value={r[campo] ?? "sin_accion"} onChange={(e) => guardarEfecto(r, campo, e.target.value)} className="rounded border border-line bg-panel px-1 py-0.5 text-xs">
-                        <option value="sin_accion">Sin acción</option><option value="suma">Suma</option><option value="resta">Resta</option>
+                      <select value={campo === "accion_costo" && r[campo] === "resta" ? "sin_accion" : (r[campo] ?? "sin_accion")} onChange={(e) => guardarEfecto(r, campo, e.target.value)} className="rounded border border-line bg-panel px-1 py-0.5 text-xs">
+                        {campo === "accion_costo"
+                          ? <><option value="sin_accion">No</option><option value="suma">Sí</option></>
+                          : <><option value="sin_accion">Sin acción</option><option value="suma">Suma</option><option value="resta">Resta</option></>}
                       </select>
                     </td>
                   ))}

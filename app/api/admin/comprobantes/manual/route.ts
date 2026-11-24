@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
     total_comprobante: Math.round((subtotal + iva + perc) * 100) / 100,
     items: Array.isArray(b.items) ? b.items : [],
     usuario_responsable: nombre || user.email || 'admin',
-  }, { aprobar: b.aprobar === true, actualizarCostos: b.actualizar_costos !== false,
+  }, { aprobar: b.aprobar === true, actualizarCostos: b.actualizar_costos === true,
     productosSinCosto: Array.isArray(b.costos_descartados) ? b.costos_descartados.map(Number) : [],
     lectorIngresos: supabaseAdmin() });
 

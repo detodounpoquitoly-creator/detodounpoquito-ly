@@ -49,7 +49,7 @@ Precio  = ceil((Y·(1+margen%)) / 100) · 100     (830→900, 940→1000)
 
 ## Reglas de negocio críticas
 
-- Efectos por proveedor × tipo: `regla_impacto_proveedor` (`accion_cta_cte|accion_stock|accion_costo` = `suma|resta|sin_accion`), vía `fijar_accion_proveedor_tipo` (7 args) desde `/api/revision/accion`.
+- Efectos por proveedor × tipo: `regla_impacto_proveedor` (`accion_cta_cte` y `accion_stock` = `suma|resta|sin_accion`; `accion_costo` es binario: `suma` = Sí aplica costo, `sin_accion` = No; el costo aplicado es el costo base limpio, sin descuento, IVA ni percepciones), vía `fijar_accion_proveedor_tipo` (7 args) desde `/api/revision/accion`.
 - `cuentas_proveedor.saldo_deuda` es la deuda (positivo); `movimientos_cuenta_proveedor.saldo_resultante` mezcla signos → no usar para saldos. `fecha_actualizacion` es la "Fecha del saldo".
 - Stock: toda modificación desde la web es **confirmación** → RPC `confirmar_stock_real(...)` (marca `stock_confirmado_at`), nunca update directo. Hijos muestran el stock del padre. "Solo fraccionados" es filtro y muestra padres e hijos.
 - PostgREST corta en 1000 filas: `lib/supabase/todo.ts` (`traerTodo`). Vistas con `security_invoker`+RLS pueden timeout (~8 s): leer en servidor.

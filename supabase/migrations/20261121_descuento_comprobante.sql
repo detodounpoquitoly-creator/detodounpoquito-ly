@@ -29,6 +29,11 @@ begin
   end if;
 end $$;
 
+-- >>> SECCIONES 1 y 2 DESACTIVADAS (backfill HISTÓRICO sobre items_compra, productos e historial_costos).
+-- >>> No se ejecutan sin confirmación explícita de Ly. Por defecto el descuento aplica a futuro
+-- >>> (resolver_comprobante / aplicar_costos_comprobantes ya guardan costo_base bruto y descuento_pct).
+-- >>> Para activarlas, quitar este bloque de comentario con esa confirmación.
+/*
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. Descuento por renglón derivado del importe (idempotente: solo llena los que están en 0
 --    y solo si el importe realmente está descontado). El descuento que ya venía del OCR
@@ -124,6 +129,8 @@ begin
 end $$;
 
 drop table if exists tmp_desc_renglon;
+
+*/
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 3. Avisos: comparar contra el costo EFECTIVO del producto.

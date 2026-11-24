@@ -33,7 +33,7 @@ export default function IngresosVista({ rol }: { rol: string }) {
       const [it, co, pr, pre, prov] = await Promise.all([
         traerTodo<Fila>((a, b) => sb.from("items_compra").select("*").order("id_item").range(a, b)),
         traerTodo<Fila>((a, b) => sb.from("comprobantes_compra").select("*").range(a, b)),
-        traerTodo<Fila>((a, b) => sb.from("productos").select("id_producto,nombre,codigo_ean,vencimiento,descuento_pct,tiene_iva,percepcion_pct,retencion_pct,es_insumo").range(a, b)),
+        traerTodo<Fila>((a, b) => sb.from("productos").select("id_producto,nombre,codigo_ean,vencimiento,descuento_pct,tiene_iva,iva_pct,costo_base,percepcion_pct,retencion_pct,es_insumo").range(a, b)),
         traerTodo<Fila>((a, b) => sb.from("precios").select("id_producto,costo_unitario").range(a, b)),
         traerTodo<Fila>((a, b) => sb.from("proveedores").select("id_proveedor,razon_social").range(a, b)),
       ]);
@@ -50,17 +50,26 @@ export default function IngresosVista({ rol }: { rol: string }) {
         const idp = n(i.id_producto);
         const p = prod.get(idp) ?? {};
         const unit = n(i.importe_total) / (n(i.cantidad) || 1);
+        // IVA del producto vigente (columna "actual"). El renglón se toma tal cual viene cargado, sin despejes automáticos.
+        const ivaProd = p.iva_pct == null || p.iva_pct === "" ? (p.tiene_iva ? IVA_DEFAULT : 0) : n(p.iva_pct);
+        const ivaUsado = n(i.iva_pct ?? IVA_DEFAULT);
+        const xLimpio = n(i.precio_unitario);
+        // perc_iibb / perc_iva del renglón son IMPORTES en pesos: se pasan a % de la base para no mezclar unidades.
+        const baseRenglon = xLimpio * (n(i.cantidad) || 0);
+        const pctDe = (importe: number) => (baseRenglon > 0 ? Math.round((importe / baseRenglon) * 10000) / 100 : 0);
+        const piibbPct = pctDe(n(i.perc_iibb));
+        const pivaPct = pctDe(n(i.perc_iva));
         return {
           ...i,
           _id_ingreso: n(i.id_item),
           _producto: p.nombre ?? i.descripcion_original,
           _icantidad: n(i.cantidad),
-          _unit_costo: n(i.precio_unitario),
+          _unit_costo: xLimpio,
           _descuento: n(i.descuento_pct),
-          _iva: n(i.iva_pct ?? 21),
-          _piibb: n(i.perc_iibb),
-          _piva: n(i.perc_iva),
-          _unit_total: calcular({ X: n(i.precio_unitario), descPct: n(i.descuento_pct), ivaPct: n(i.iva_pct ?? IVA_DEFAULT), piibbPct: n(i.perc_iibb), pivaPct: n(i.perc_iva) }).total,
+          _iva: ivaUsado,
+          _piibb: piibbPct,
+          _piva: pivaPct,
+          _unit_total: calcular({ X: xLimpio, descPct: n(i.descuento_pct), ivaPct: ivaUsado, piibbPct, pivaPct }).total,
           _vencimiento: p.vencimiento,
           _proveedor: provN.get(n(c.id_proveedor)) ?? "—",
           _comprobante: c.numero_comprobante,
@@ -68,9 +77,9 @@ export default function IngresosVista({ rol }: { rol: string }) {
           _usuario: c.usuario_responsable ?? c.aprobado_por,
           _fecha_u: c.fecha_aprobacion ?? c.fecha_registro,
           _ean: p.codigo_ean,
-          _act_unit_costo: prec.get(idp) ?? 0,
+          _act_unit_costo: n(p.costo_base ?? prec.get(idp)), // base limpia X, no el Total con IVA
           _act_descuento: n(p.descuento_pct),
-          _act_iva: p.tiene_iva ? 21 : 0,
+          _act_iva: ivaProd,
           _act_piibb: n(p.percepcion_pct),
           _act_piva: n(p.retencion_pct),
           _act_unit_total: calcular({

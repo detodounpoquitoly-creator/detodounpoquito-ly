@@ -30,7 +30,7 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
   const [f, setF] = useState({
     idProv: "", cuit: inicial?.cuit ?? "", razon_social: inicial?.razon_social ?? "", tipo: "FACTURA_A", numero: "", fecha: hoy(),
     conIva: true, iva: "", conPerc: false, perc: "", conRet: false, retTipo: "IIBB", ret: "",
-    aprobar: false, actualizarCostos: true,
+    aprobar: false, actualizarCostos: false,
     importe: "", medio: "Efectivo", referencia: "", obs: "",
   });
   const [lineas, setLineas] = useState<Linea[]>([nueva()]);
