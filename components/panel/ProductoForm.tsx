@@ -14,7 +14,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { totalYAlta } from "@/lib/calculos-costos";
 import {
   costoConDescuento, costoConImpuestos, costoSinImpuestos, ALICUOTAS_IVA, margenDe, margenSugerido, pctReventa,
-  precioPublico as calcPublico, precioReventa as calcReventa, presentacionFraccion, type MargenCategoria,
+  precioPublico as calcPublico, precioReventa as calcReventa, presentacionFraccion, opcionesPresentacion, nombreHijo, IDS_ENVASES, type MargenCategoria,
 } from "@/lib/reglas-precios";
 
 export type VistaProducto = "stock" | "gestion";
@@ -40,7 +40,7 @@ type Props = {
 type ProductoCreado = { id_producto: number; nombre: string; costo_unitario: number; cantidad_fraccion: number; tipo_fraccion: string };
 type Fraccion = { id: string; nombre: string; cantidad: string; costo: string; precioPublico: string; precioReventa: string; guardada: boolean; id_producto?: number };
 type Base = { tiene_iva: boolean; iva_pct: number; percepcion_pct: number; retencion_pct: number };
-type Sugerencia = Base & { costoBolsa: number; contenidoBolsa: number; categoria: string; tipoFraccion: string; margenes: MargenCategoria[] };
+type Sugerencia = Base & { envases: Record<number, number>; costoBolsa: number; contenidoBolsa: number; categoria: string; tipoFraccion: string; margenes: MargenCategoria[] };
 
 const label = "block text-xs font-medium text-muted mb-1";
 const inputCls = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
@@ -107,7 +107,7 @@ function FilaFraccion({ frac, idProductoPadre, sug, onGuardar, onEliminar }: {
     const nombre = `${frac.nombre.split(" — ")[0]} — ${v || "?"} ${sug.tipoFraccion}`;
     if (!(n > 0) || !(sug.costoBolsa > 0)) return setF((x) => ({ ...x, cantidad: v, nombre }));
     // Mismo criterio que las presentaciones x1/x3/x5 y que el servidor: costo = Total Y de la bolsa / contenido × n; el precio no suma impuestos otra vez.
-    const { costo: c, precio: pub } = presentacionFraccion(sug.margenes, { costoBolsa: sug.costoBolsa, contenidoBolsa: sug.contenidoBolsa, n, categoria: sug.categoria, tipo: sug.tipoFraccion, impuestos: sug });
+    const { costo: c, precio: pub } = presentacionFraccion(sug.margenes, { costoBolsa: sug.costoBolsa, contenidoBolsa: sug.contenidoBolsa, n, categoria: sug.categoria, tipo: sug.tipoFraccion, impuestos: sug, envases: sug.envases });
     setF((x) => ({ ...x, cantidad: v, nombre, costo: c.toFixed(2), precioPublico: pub ? String(pub) : x.precioPublico, precioReventa: pub ? String(calcReventa(pub, pctReventa(sug.categoria))) : x.precioReventa }));
   }
 
@@ -167,6 +167,12 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const base = impuestosDe(d);
   const costo = costoEfectivo(d);
   const [margenes, setMargenes] = useState<MargenCategoria[]>([]);
+  const [envases, setEnvases] = useState<Record<number, number>>({}); // Total Y actual de los envases de químicos (solo lectura)
+  useEffect(() => {
+    if (!verCostos) return;
+    supabaseBrowser().from("precios").select("id_producto,costo_unitario").in("id_producto", IDS_ENVASES)
+      .then((r) => setEnvases(Object.fromEntries((r.data ?? []).map((x) => [x.id_producto, Number(x.costo_unitario) || 0]))));
+  }, [verCostos]);
   useEffect(() => {
     if (!verCostos) return;
     supabaseBrowser().from("margenes_categoria").select("categoria,presentacion,margen")
@@ -203,9 +209,9 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const margenCategoria = d.categoria ? margenSugerido(margenes, { categoria: d.categoria, es_fraccion: false, tipo_fraccion: null }) : null;
   // Presentaciones x1, x3, x5 del producto principal: costo por unidad = costo ÷ contenido, y precio con el margen de
   // fracción de la categoría. Se recalculan en cada tecla (costo, contenido, categoría, nombre).
-  const presentaciones = [1, 3, 5].map((n) => ({
-    ...presentacionFraccion(margenes, { costoBolsa: costo, contenidoBolsa: Number(d.presentacion), n, categoria: d.categoria, tipo: d.tipoFraccion, impuestos: base }),
-    nombre: `${d.nombre.trim() || "Producto"} — x${n} ${d.tipoFraccion}`,
+  const presentaciones = opcionesPresentacion(d.categoria, null).map((n) => ({
+    ...presentacionFraccion(margenes, { costoBolsa: costo, contenidoBolsa: Number(d.presentacion), n, categoria: d.categoria, tipo: d.tipoFraccion, impuestos: base, envases }),
+    nombre: nombreHijo(d.nombre.trim() || "Producto", d.categoria, n, d.tipoFraccion),
   }));
 
   function salir(id?: number) {
@@ -263,7 +269,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
 
   if (creado) {
     const guardadas = fracciones.filter((f) => f.guardada).length;
-    const sug: Sugerencia = { ...base, costoBolsa: creado.costo_unitario, contenidoBolsa: creado.cantidad_fraccion, categoria: d.categoria, tipoFraccion: creado.tipo_fraccion, margenes };
+    const sug: Sugerencia = { ...base, envases, costoBolsa: creado.costo_unitario, contenidoBolsa: creado.cantidad_fraccion, categoria: d.categoria, tipoFraccion: creado.tipo_fraccion, margenes };
     return (
       <div className="max-w-2xl space-y-4">
         <div className="rounded-xl border border-green-200 bg-green-50 p-4">
