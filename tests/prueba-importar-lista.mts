@@ -199,6 +199,19 @@ await caso("descuento de lista válido (> 0) se propaga a futuro aunque el costo
   assert.equal(pr.costo_unitario, Math.round(1000 * (1 - 0.12 + 0.21 + 0.025 + 0.03) * 100) / 100); // Total Y con el descuento nuevo
 });
 
+await caso("lista con IVA incluido: el costo base usa la alícuota elegida (10,5 / 21 / 27); sin alícuota válida, 21; sin IVA incluido no divide", async () => {
+  const costo = async (extra: Record<string, unknown>) => {
+    const { sb } = clienteFalso(responder());
+    const r = await importarLista(sb, { ...entrada, ...extra });
+    return fila(r, 2).costo_nuevo;
+  };
+  assert.equal(await costo({}), 1100); // sin IVA incluido: precio de la lista
+  assert.equal(await costo({ lista_con_iva: true }), Math.round(1100 / 1.21 * 100) / 100);
+  assert.equal(await costo({ lista_con_iva: true, lista_iva_pct: 10.5 }), Math.round(1100 / 1.105 * 100) / 100);
+  assert.equal(await costo({ lista_con_iva: true, lista_iva_pct: 27 }), Math.round(1100 / 1.27 * 100) / 100);
+  assert.equal(await costo({ lista_con_iva: true, lista_iva_pct: 15 }), Math.round(1100 / 1.21 * 100) / 100); // alícuota no válida => 21
+});
+
 await caso("mapeo desde configuraciones_mapeo: debe ser del mismo proveedor y activo", async () => {
   const { sb } = clienteFalso(responder({ mapeoTabla: { ...MAPEO, id_mapeo: 1, id_proveedor: 9, activo: true } }));
   const r = await importarLista(sb, { ...entrada, mapeo: undefined, id_mapeo: 1 });

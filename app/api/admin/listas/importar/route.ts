@@ -51,6 +51,7 @@ export async function POST(request: NextRequest) {
     usuario: nombre || user.email || 'admin',
     vinculos_confirmados: vinculosDe(body.vinculos_confirmados),
     lista_con_iva: body.lista_con_iva === true,
+    lista_iva_pct: body.lista_con_iva === true ? Number(body.lista_iva_pct) || undefined : undefined,
   }, { aplicar: body.aplicar === true, registrar });
 
   const status = { invalido: 400, sin_permiso: 403 }[res.estado as string] ?? 200;

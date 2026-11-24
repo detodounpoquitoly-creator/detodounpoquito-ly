@@ -14,7 +14,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { calcular, IVA_DEFAULT, ivaDeProducto } from "@/lib/calculos-costos";
-import { IVA_PCT, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, TOLERANCIA_LISTA, type MargenCategoria } from "@/lib/reglas-precios";
+import { ALICUOTAS_IVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, TOLERANCIA_LISTA, type MargenCategoria } from "@/lib/reglas-precios";
 
 type Sb = SupabaseClient<Database>;
 type MapeoRow = Database["public"]["Tables"]["configuraciones_mapeo"]["Row"];
@@ -32,7 +32,12 @@ export type EntradaLista = {
   vinculos_confirmados?: Record<number, number>;
   // La lista trae precios finales con IVA (21%): el costo neto se obtiene dividiendo por 1,21.
   lista_con_iva?: boolean;
+  // Alícuota del IVA incluido en la lista (10,5 / 21 / 27). Sin valor válido: 21 (como antes).
+  lista_iva_pct?: number;
 };
+
+export const ivaDeLista = (e: { lista_iva_pct?: unknown }) =>
+  (ALICUOTAS_IVA as readonly number[]).includes(Number(e.lista_iva_pct)) ? Number(e.lista_iva_pct) : IVA_PCT;
 
 // baja: el costo de la lista es menor al actual. No se aplica: queda para confirmar en Productos (filtro "Costo bajó",
 // vista v_costos_bajaron), que lee el precio de la lista de historial_costos_producto.
@@ -372,7 +377,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     // Costo base LIMPIO (X): precio de lista sin descuento y, si la lista trae IVA, sin IVA. Se compara contra productos.costo_base
     // (no contra precios.costo_unitario, que es el Total Y). Sin costo_base previo => "sin costo previo" (0), no se inventa comparación.
     f.costo_anterior = Number(p.costo_base) > 0 ? Number(p.costo_base) : 0;
-    f.costo_nuevo = e.lista_con_iva ? Math.round((f.precio_lista! / (1 + IVA_PCT / 100)) * 100) / 100 : f.precio_lista!;
+    f.costo_nuevo = e.lista_con_iva ? Math.round((f.precio_lista! / (1 + ivaDeLista(e) / 100)) * 100) / 100 : f.precio_lista!;
     f.precio_publico_anterior = pr ? Number(pr.precio_publico) : 0;
     f.variacion_costo_pct = f.costo_anterior > 0 ? r2((f.costo_nuevo / f.costo_anterior - 1) * 100) : null;
     // Un descuento de lista válido (0 < D% <= 40) y distinto del del producto se propaga a futuro aunque el costo base no cambie.
@@ -409,7 +414,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
         .map((f) => ({
           // Precio de la lista SIN restarle el descuento (regla de Ly: el costo base no resta el descuento; el descuento va aparte).
           id_producto: f.id_producto!, id_proveedor: e.id_proveedor,
-          precio_unitario: e.lista_con_iva ? Math.round((f.precio_lista! / (1 + IVA_PCT / 100)) * 100) / 100 : f.precio_lista!,
+          precio_unitario: e.lista_con_iva ? Math.round((f.precio_lista! / (1 + ivaDeLista(e) / 100)) * 100) / 100 : f.precio_lista!,
           descuento_pct: f.descuento_pct,
           fecha_documento: e.fecha_lista, tipo_fuente: "lista", numero_documento: op.registrar!.id_lista.slice(0, 50), usuario_responsable: usuarioReg,
         }));
