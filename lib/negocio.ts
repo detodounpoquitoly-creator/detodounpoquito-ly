@@ -10,8 +10,8 @@ export const NEGOCIO = {
   razonSocial: "PINO LEE ANN",
   cuit: "23-93712391-4",
   // Teléfono fijo (para mostrar) y WhatsApp (internacional Argentina móvil: 54 9 + área + número).
-  telefono: "0341-3171330",
-  telefonoLink: "+543413171330",
+  telefono: "0341-3171337",
+  telefonoLink: "+543413171337",
   whatsapp: "5493415040620",
   whatsappVisible: "+54 9 341 504-0620",
   facebook: "https://www.facebook.com/detodounpoquitoforraje/",

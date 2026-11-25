@@ -33,7 +33,7 @@ function LoginForm() {
       <div className="absolute right-4 top-4"><ThemeToggle /></div>
       <form onSubmit={enviar} className="w-full max-w-sm space-y-3 rounded-2xl border border-line bg-panel p-6">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="De Todo Un Poquito" className="mx-auto h-24 w-auto dark:invert" />
+        <img src="/logo-sin-fondo.png" alt="De Todo Un Poquito" className="mx-auto h-24 w-auto dark:invert" />
         <h1 className="text-xl font-bold">{modo === "entrar" ? "Ingresar" : "Crear cuenta"}</h1>
         {modo === "registro" && destino !== "/" && <p className="text-sm text-muted">Creá tu cuenta de cliente para cargar tus mascotas.</p>}
         {modo === "registro" && <input className={input} placeholder="Nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} required />}

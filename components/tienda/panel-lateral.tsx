@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { X, Sparkles } from "lucide-react";
-import { SECCIONES_PANEL, SECCION_FRACCIONADOS } from "@/lib/secciones-tienda";
+import { SECCIONES_PANEL, SECCION_FRACCIONADOS, keysTiendaActivas } from "@/lib/secciones-tienda";
 import { useColumnas } from "@/lib/use-columnas";
 
 // Conteos por sección: "" = todos los productos; cada key de sección; SECCION_FRACCIONADOS.
@@ -40,9 +40,7 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
   const elegir = (key: string) => { onSeccion(key); onCerrarMovil(); };
   // Ly: el panel de secciones se arma en el Laboratorio (mismo mecanismo que las grillas).
   const { columnas } = useColumnas("tienda");
-  const activas = columnas.length
-    ? columnas.map((c) => c.key)
-    : ["todas", SECCION_FRACCIONADOS, ...SECCIONES_PANEL.flatMap((s) => [s.key, ...(s.subs ?? []).map((x) => x.key)])];
+  const activas = keysTiendaActivas(columnas.map((c) => c.key));
   const defs = new Map(SECCIONES_PANEL.flatMap((s) => [[s.key, s] as const, ...(s.subs ?? []).map((x) => [x.key, x] as const)]));
   const contenido = (
     <>
@@ -66,7 +64,6 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
           const sub = !!d.icono && (SECCIONES_PANEL.some((s) => s.subs?.some((x) => x.key === k)));
           return (
             <div key={k} className="flex flex-col gap-1">
-              {k === "alimentos" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Control comercial</p>}
               {k === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
               <Item activo={seccion === k} onClick={() => elegir(k)} icono={d.icono} nombre={d.nombre} n={conteos[k] ?? 0} sub={sub} />
             </div>

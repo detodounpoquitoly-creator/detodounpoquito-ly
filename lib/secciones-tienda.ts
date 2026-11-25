@@ -19,17 +19,39 @@ export const SECCIONES_TIENDA: SeccionTienda[] = [
 export const SECCION_FRACCIONADOS = "fraccionados";
 
 // Panel lateral de la tienda (en este orden). Una misma publicación puede estar en más de una sección.
+const ANIMALES = ["cachorros", "perros", "gatos", "gatitos", "otros"] as const;
+type Animal = (typeof ANIMALES)[number];
+
+// Claves compatibles: el armador guardó las secciones viejas (alimentos, perros, …).
+// Al leerlas, activamos también las nuevas claves animal-tipo para que no quede el menú vacío.
+export function keysTiendaActivas(keys: string[]): string[] {
+  const base = ["todas", SECCION_FRACCIONADOS, ...SECCIONES_PANEL.flatMap((s) => [s.key, ...(s.subs ?? []).map((x) => x.key)])];
+  if (!keys.length) return base;
+  const out = new Set(keys);
+  const mapa: Record<string, string[]> = {
+    alimentos: ANIMALES.flatMap((a) => [a, `${a}-alimentos`]),
+    accesorios: ANIMALES.flatMap((a) => [`${a}-accesorios`]),
+    cachorros: ["cachorros", "cachorros-alimentos", "cachorros-accesorios"],
+    perros: ["perros", "perros-alimentos", "perros-accesorios"],
+    gatos: ["gatos", "gatos-alimentos", "gatos-accesorios"],
+    gatitos: ["gatitos", "gatitos-alimentos", "gatitos-accesorios"],
+    otros: ["otros", "otros-alimentos", "otros-accesorios"],
+  };
+  for (const [vieja, nuevas] of Object.entries(mapa)) if (keys.includes(vieja)) nuevas.forEach((k) => out.add(k));
+  return base.filter((k) => out.has(k));
+}
+
 export const SECCIONES_PANEL: SeccionPanel[] = [
-  {
-    key: "alimentos", nombre: "Alimentos balanceados", icono: "🥣",
+  ...ANIMALES.map((a): SeccionPanel => ({
+    key: a,
+    nombre: a === "perros" ? "Perros Adultos" : a === "otros" ? "Otros animales" : a[0].toUpperCase() + a.slice(1),
+    icono: a === "cachorros" ? "🐶" : a === "perros" ? "🐕" : a === "gatos" ? "🐱" : a === "gatitos" ? "🐈" : "🐰",
     subs: [
-      { key: "cachorros", nombre: "Cachorros", icono: "🐶" },
-      { key: "perros", nombre: "Perros", icono: "🐕" },
-      { key: "gatos", nombre: "Gatos", icono: "🐱" },
-      { key: "gatitos", nombre: "Gatitos", icono: "🐈" },
-      { key: "otros", nombre: "Otros animales", icono: "🐰" },
+      { key: `${a}-alimentos`, nombre: "Alimentos", icono: "🥣" },
+      { key: `${a}-accesorios`, nombre: "Accesorios", icono: "🎀" },
     ],
-  },
+  })),
+  { key: "alimentos", nombre: "Alimentos balanceados", icono: "🥣" },
   { key: "accesorios", nombre: "Accesorios para mascotas", icono: "🎀" },
   { key: "hogar", nombre: "Artículos de limpieza", icono: "🧽" },
   { key: "jardin", nombre: "Artículos para el jardín", icono: "🌿" },
@@ -43,7 +65,7 @@ export function nombreSeccion(key: string): string | undefined {
   for (const s of SECCIONES_PANEL) {
     if (s.key === key) return s.nombre;
     const sub = s.subs?.find((x) => x.key === key);
-    if (sub) return sub.nombre;
+    if (sub) return sub.key.includes("-") ? `${s.nombre} · ${sub.nombre}` : sub.nombre;
   }
   return SECCIONES_TIENDA.find((s) => s.key === key)?.nombre;
 }
@@ -52,28 +74,30 @@ const norm = (t: string) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").t
 
 const ES_PILETA = /pileta|cloro|piscina|nataclor|alguicida/;
 const ES_JARDIN = /rastrillo|floracion|fertifox|hortal|coxan|sacahoja|bulla|semilla|maceta|fertiliz|jardin/;
-const ES_GATO = /\bgato|gatit|felin/;
-const ES_PERRO = /\bperr|cachorr|canin|\bdog|raza|talle/;
 const ES_ALIMENTO = /alimento|racion|croqueta|pedigree|premium|sabrositos|dr\.? perrot|mr\.? pet/;
-const ES_PRODUCTO_MASCOTA = /collar|correa|colchoneta|moises|pipeta|comprimido|antipulg|antipara|rascador|juguete|cana|shampoo|champ/;
-const ES_OTROS = /pajaro|loro|conejo|hamster|guinea|raton|tortuga|pez|roedor|bebenrat|viruta|jaula|pecera/;
 const ES_ACCESORIO = /talle|escoba|zocalo|cepillo|bebedero|comedero|cama|transportadora/;
 
-// Devuelve la key de sección o null (sin sección: solo aparece en "Todos").
+// La primera palabra animal del nombre gana: cachorro → gatito → gato → perro/adulto → otros.
+function animalDe(n: string): Animal | null {
+  if (/\bcachorros?\b/.test(n)) return "cachorros";
+  if (/\bgatitos?\b/.test(n)) return "gatitos";
+  if (/\bgatos?\b/.test(n) || /felin/.test(n)) return "gatos";
+  if (/\badultos?\b/.test(n) || /\bperros?\b/.test(n)) return "perros";
+  if (ES_OTROS_PALABRA.test(n) || /\bcereales?\b/.test(n)) return "otros";
+  return null;
+}
+
+// Regla acordada con Ly: con guion `-` es Alimentos; sin guion es Accesorios. No se renombra nada.
+const tipoDe = (n: string) => (n.includes("-") ? "alimentos" : "accesorios");
+
+// Devuelve la key de sección o null (sin sección: solo aparece en "Todos"). La usa el catálogo compartido.
 export function seccionDe(p: { nombre: string; categoria?: string | null }): string | null {
   const n = norm(p.nombre);
   if (ES_PILETA.test(n)) return "pileta";
   if (ES_JARDIN.test(n)) return "jardin";
-  const gato = ES_GATO.test(n);
-  const perro = ES_PERRO.test(n);
-  if (ES_OTROS.test(n) && !/escoba|cepillo/.test(n)) return "otros";
-  if (ES_ACCESORIO.test(n) && !gato) return "accesorios";
-  if (gato && (ES_ALIMENTO.test(n) || ES_PRODUCTO_MASCOTA.test(n))) return "gato";
-  if (perro && (ES_ALIMENTO.test(n) || ES_PRODUCTO_MASCOTA.test(n))) return "perro";
-  if (!gato && !perro && (p.categoria ?? "").toUpperCase().startsWith("ALIMENTO")) return null;
-  if (gato) return "gato";
-  if (perro) return "perro";
-  // Hogar: limpieza y artículos generales. Última regla: no pisa las secciones de mascotas ni jardín/pileta.
+  const animal = animalDe(n);
+  if (animal) return `${animal}-${tipoDe(n)}`;
+  if (ES_ACCESORIO.test(n)) return "accesorios";
   if (ES_HOGAR.test(n)) return "hogar";
   return null;
 }
@@ -84,26 +108,24 @@ const ES_ACCESORIO_MASCOTA = /bebedero|comedero|transportadora|\bcama\b|collar|c
 // Palabras de otros animales, como palabra completa.
 const ES_OTROS_PALABRA = /\b(pajaros?|loros?|conejos?|hamsters?|guinea|ratones?|raton|tortugas?|peces|pez|roedores?|viruta|jaula|pecera)\b/;
 
-// Pertenencia múltiple al panel lateral (alimentos, accesorios, limpieza, jardín, pileta, marcas).
+// Pertenencia al menú lateral: sección por animal + subsección por tipo, más las secciones especiales.
 export function seccionesDe(p: { nombre: string; marca?: string | null; categoria?: string | null }): string[] {
   const n = norm(p.nombre);
   const m = norm(p.marca ?? "");
   const out: string[] = [];
-  const alimento = (p.categoria ?? "").toUpperCase().startsWith("ALIMENTO") || ES_ALIMENTO.test(n);
-  if (alimento) out.push("alimentos");
-  // Palabra completa en el nombre (sin tildes): gatito no entra en gato, y un producto puede estar en varias secciones.
-  if (/\bcachorros?\b/.test(n)) out.push("cachorros");
-  if (/\bgatitos?\b/.test(n)) out.push("gatitos");
-  if (/\bgatos?\b/.test(n)) out.push("gatos");
-  if (/\bperros?\b/.test(n)) out.push("perros");
-  if (ES_OTROS_PALABRA.test(n)) out.push("otros");
-  if (!alimento && (ES_ACCESORIO_MASCOTA.test(n) || ES_OTROS_PALABRA.test(n))) out.push("accesorios");
+  const animal = animalDe(n);
+  if (animal) out.push(animal, `${animal}-${tipoDe(n)}`);
+  else {
+    const alimento = (p.categoria ?? "").toUpperCase().startsWith("ALIMENTO") || ES_ALIMENTO.test(n);
+    if (alimento) out.push("alimentos");
+    if (ES_ACCESORIO_MASCOTA.test(n)) out.push("accesorios");
+  }
   if (ES_HOGAR.test(n)) out.push("hogar");
   if (ES_JARDIN.test(n)) out.push("jardin");
   if (ES_PILETA.test(n)) out.push("pileta");
   if (/saphirus/.test(n) || /saphirus/.test(m)) out.push("saphirus");
   if (/walker/.test(n) || /walker/.test(m)) out.push("walker");
-  return out;
+  return [...new Set(out)];
 }
 
 const ES_HOGAR = /lavandina|detergente|\bcif\b|jabon|esponja|trapo|franela|mopa|balde|walker|harpic|\bvim\b|\bpoet\b|ayudin|limpia|mr musculo|virulana|\bvela|percha|saphirus|difusor|ambiental|aromatiz|sahumerio|fosforo|encendedor|naftalina|lampar|bolsas|papel higienico|raid|matamosca|fuyi|glade|lysoform|pulverizador|barrendero|secador|cubo|rejilla|sopapa|pinos/;

@@ -301,12 +301,12 @@ export default function ProductoVista({ rol }: { rol: string }) {
       if (imgEdit !== id) return (
         <button type="button" onClick={() => setImgEdit(id)} title="Cargar URL o subir imagen"
           className="rounded border border-line bg-panel p-0.5 hover:bg-hover">
-          <img src={url || "/logo.png"} alt="Imagen de producto" className="size-10 rounded object-contain" />
+          <img src={url || "/logo-sin-fondo.png"} alt="Imagen de producto" className="size-10 rounded object-contain" />
         </button>
       );
       return (
         <span className="flex flex-col gap-1" onClick={(e) => e.stopPropagation()}>
-          <img src={url || "/logo.png"} alt="" className="size-10 rounded object-contain" />
+          <img src={url || "/logo-sin-fondo.png"} alt="" className="size-10 rounded object-contain" />
           <input key={`url-${id}`} defaultValue={x.imagen_url ? String(x.imagen_url) : ""} placeholder="URL de imagen"
             className="w-44 rounded border border-line bg-panel px-1 py-0.5 text-[10px]"
             onBlur={(e) => guardarCelda(x, cfg, e.target.value)} />
@@ -405,7 +405,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       }
       case "unid_factor": return n(v("cantidad_fraccion")) || "—";
       case "web": return v("visible_web") ? "Sí" : "No";
-      case "imagen": return <img src={v("_imagen") ? String(v("_imagen")) : "/logo.png"} alt="" className="size-10 rounded object-contain" />;
+      case "imagen": return <img src={v("_imagen") ? String(v("_imagen")) : "/logo-sin-fondo.png"} alt="" className="size-10 rounded object-contain" />;
       case "id_seccion": return v("_seccion") || "—";
       case "descripcion": return <span className="max-w-48 truncate block" title={String(v("descripcion") ?? "")}>{String(v("descripcion") ?? "") || "—"}</span>;
       case "precio_publico": return <span title={`Calculado: ${money(n(v("_publico_calc")))}`}>{money(n(v("_precio_publico")))}</span>;

@@ -1,7 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { WA_NUMERO } from "@/lib/whatsapp";
 import { json, opciones } from "@/lib/catalogo-cors";
-import { SECCIONES_TIENDA, SECCIONES_PANEL, seccionDe, nombreSeccion } from "@/lib/secciones-tienda";
+import { SECCIONES_PANEL, seccionDe, nombreSeccion, keysTiendaActivas } from "@/lib/secciones-tienda";
 
 export const OPTIONS = opciones;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,7 +48,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   // Ly: el catálogo comparte las secciones que habilitó en el armador de la tienda.
   const { data: cfgSecciones } = await sb.from("configuracion").select("valor").eq("clave", "vistas_columnas_tienda").maybeSingle();
   let keysActivas: string[] | null = null;
-  try { const j = JSON.parse(cfgSecciones?.valor ?? "null"); if (Array.isArray(j) && j.length) keysActivas = j.map((x: unknown) => typeof x === "string" ? x : (x as { key?: string })?.key).filter((k): k is string => typeof k === "string" && k.length > 0); } catch { keysActivas = null; }
+  try { const j = JSON.parse(cfgSecciones?.valor ?? "null"); if (Array.isArray(j) && j.length) keysActivas = keysTiendaActivas(j.map((x: unknown) => typeof x === "string" ? x : (x as { key?: string })?.key).filter((k): k is string => typeof k === "string" && k.length > 0)); } catch { keysActivas = null; }
   const secciones = keysActivas
     ? seccionesCatalogo.filter((s) => keysActivas!.includes(s.key))
     : seccionesCatalogo;

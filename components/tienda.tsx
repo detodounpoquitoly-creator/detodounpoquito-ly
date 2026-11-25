@@ -8,7 +8,9 @@ const asistenteVistoServidor = () => true;
 import Link from "next/link";
 import { X, Trash2, Menu, Plus } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { esDe, Perrito, type Mascota } from "@/components/mascotas";
+import { esDe, type Mascota } from "@/components/mascotas";
+import CargaTienda from "@/components/carga-tienda";
+import type { ConfigCarga } from "@/lib/apariencia-carga";
 import ResumenCliente, { type Item } from "@/components/crecimiento/ResumenCliente";
 import CompartirReferido from "@/components/crecimiento/CompartirReferido";
 import BotonCompartirOferta from "@/components/crecimiento/BotonCompartirOferta";
@@ -36,14 +38,14 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
   return (
     <div className="mb-3 grid aspect-square place-items-center overflow-hidden rounded-xl bg-bg">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={logo ? "/logo.png" : url!} alt={logo ? "De Todo Un Poquito" : alt} loading="lazy"
+      <img src={logo ? "/logo-sin-fondo.png" : url!} alt={logo ? "De Todo Un Poquito" : alt} loading="lazy"
         onError={() => { if (!logo) setFalla(true); }}
         className={logo ? "size-1/2 object-contain opacity-60 dark:invert" : "size-full object-cover"} />
     </div>
   );
 }
 
-export default function Tienda({ productos, medios, logueado }: { productos:Prod[]; medios:Medio[]; logueado:boolean }) {
+export default function Tienda({ productos, medios, logueado, carga }: { productos:Prod[]; medios:Medio[]; logueado:boolean; carga:ConfigCarga }) {
   const [cat, setCat] = useState("Todas");
   const [seccion, setSeccion] = useState(""); // "" = todas las secciones (lib/secciones-tienda.ts)
   const [soloFraccionados, setSoloFraccionados] = useState(false); // Ly: Fraccionados es FILTRO, no sección
@@ -148,7 +150,9 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
           (!vistaPrincipal || tieneImagen(p)) &&
           (cat === "Todas" || p.categoria === cat) &&
           enSeccion(p) &&
-          (soloFraccionados ? (hijosDe.has(p.id_producto) || p.id_producto_padre != null) : true) &&
+          // Con Solo fraccionados se listan los padres (con sus presentaciones para elegir)
+          // y los hijos huérfanos; los hijos con padre visible van dentro de la tarjeta del padre.
+          (soloFraccionados ? (hijosDe.has(p.id_producto) || (p.id_producto_padre != null && !catalogoIds.has(p.id_producto_padre))) : true) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
@@ -342,7 +346,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       )}
       {visibles.length === 0 ? (
         <div className="dtup-aparecer mt-16 flex flex-col items-center gap-2 text-center text-muted">
-          <span className="mascota dtup-olfatear" data-activo><Perrito /></span>
+          <CargaTienda imagen={carga.imagen} animacion={carga.animacion} className="h-20" />
           <p>{productos.length === 0 ? "Todavía no hay productos publicados." : "Olfateamos todo y no encontramos productos con esos filtros."}</p>
           {hayFiltros && <button type="button" onClick={limpiarTodo} className="mt-2 rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent hover:bg-accent hover:text-accent-fg">Quitar filtros</button>}
         </div>
@@ -372,7 +376,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
                   {recien === p.id_producto ? "✓ Agregado" : <><Plus size={16} strokeWidth={2.5} aria-hidden />Agregar</>}
                 </button>
               </div>
-              {seccion === SECCION_FRACCIONADOS && hijosDe.get(p.id_producto) && (
+              {(soloFraccionados || seccion === SECCION_FRACCIONADOS) && hijosDe.get(p.id_producto) && (
                 <div className="mt-3 space-y-2 rounded-lg border border-line bg-panel p-2">
                   <p className="text-xs font-semibold text-muted">Fraccionados</p>
                   {/* Presentaciones de menor a mayor (1 kg, 3 kg, 5 kg) y al final el producto entero. Precio = total de esa presentación. */}
