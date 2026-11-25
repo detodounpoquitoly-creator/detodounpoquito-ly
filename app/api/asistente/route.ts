@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
 import { tablaAsistente } from "@/lib/asistente";
+import { HERRAMIENTAS, ejecutarHerramienta, type Cliente, type Propuesta } from "@/lib/asistente-tools";
 
 // Asistente del administrador. El proveedor de IA sale de IA_PROVEEDOR: groq (default) | grok | anthropic.
 // Si la llamada falla, se devuelve el error real (no hay respuestas predefinidas).
@@ -73,6 +74,39 @@ async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[],
   return bloques.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("\n");
 }
 
+// Tool calling (Groq / Grok, API compatible con OpenAI): el modelo pide herramientas, el servidor las ejecuta
+// y el modelo contesta con datos reales. Máximo 3 vueltas. Nada se escribe: preparar_venta solo propone.
+const SYSTEM_HERRAMIENTAS =
+  "Sos el asistente de un Pet Shop, hablás en español rioplatense y respondés corto y concreto. " +
+  "Para stock, precios, saldos de proveedores o ventas SIEMPRE usá las herramientas: nunca inventes datos. " +
+  "Si una herramienta no devuelve datos, decilo tal cual. Para vender usá preparar_venta (no registra nada; el administrador confirma).";
+
+async function responderConHerramientas(sb: unknown, url: string, key: string, modelo: string, messages: Mensaje[], extra: string): Promise<{ texto: string; propuesta?: Propuesta }> {
+  type Msg = Record<string, unknown>;
+  const conv: Msg[] = [{ role: "system", content: SYSTEM_HERRAMIENTAS + extra }, ...messages];
+  let propuesta: Propuesta | undefined;
+  for (let vuelta = 0; vuelta < 4; vuelta++) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: modelo, messages: conv, tools: HERRAMIENTAS, tool_choice: vuelta < 3 ? "auto" : "none", temperature: 0.1 }),
+    });
+    if (!res.ok) throw new Error(`${new URL(url).host} respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const msg = (await res.json())?.choices?.[0]?.message as { content?: string; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } | undefined;
+    const llamadas = msg?.tool_calls ?? [];
+    if (!llamadas.length) return { texto: String(msg?.content ?? "").trim() || "No tengo una respuesta para eso.", propuesta };
+    conv.push({ role: "assistant", content: msg?.content ?? "", tool_calls: llamadas });
+    for (const l of llamadas) {
+      let args: Record<string, unknown> = {};
+      try { args = JSON.parse(l.function.arguments || "{}"); } catch { /* argumentos inválidos: la herramienta pedirá los datos */ }
+      const r = await ejecutarHerramienta(sb as Cliente, l.function.name, args);
+      if (r.propuesta) propuesta = r.propuesta;
+      conv.push({ role: "tool", tool_call_id: l.id, content: JSON.stringify(r.resultado).slice(0, 3000) });
+    }
+  }
+  return { texto: "No pude completar la consulta.", propuesta };
+}
+
 async function consultarIA(messages: Mensaje[], system: string, imagen?: Imagen): Promise<Interpretacion> {
   // Leer imágenes solo lo hace Anthropic; sin imagen se respeta IA_PROVEEDOR.
   const proveedor = imagen ? "anthropic" : (process.env.IA_PROVEEDOR || "groq").trim().toLowerCase();
@@ -140,6 +174,14 @@ export async function POST(req: NextRequest) {
     const extra = await entrenamiento(sb).catch(() => "");
     const im = body?.imagen;
     const imagen: Imagen | undefined = im && TIPOS_IMAGEN.includes(im.tipo) && typeof im.datos === "string" && im.datos.length < 5_000_000 ? { tipo: im.tipo, datos: im.datos } : undefined;
+    // Sin imagen y con Groq/Grok: tool calling con datos reales.
+    const proveedor = (process.env.IA_PROVEEDOR || "groq").trim().toLowerCase();
+    if (!imagen && (proveedor === "groq" || proveedor === "grok")) {
+      const r = proveedor === "grok"
+        ? await responderConHerramientas(sb, "https://api.x.ai/v1/chat/completions", clave(["XAI_API_KEY", "GROK_API_KEY", "Grock_API_Key"]), process.env.XAI_MODEL || "grok-3-mini", messages, extra)
+        : await responderConHerramientas(sb, "https://api.groq.com/openai/v1/chat/completions", clave(["GROQ_API_KEY"]), process.env.GROQ_MODEL || "openai/gpt-oss-20b", messages, extra);
+      return NextResponse.json({ texto: r.texto, propuesta: r.propuesta });
+    }
     interpretacion = await consultarIA(messages, SYSTEM + extra, imagen);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

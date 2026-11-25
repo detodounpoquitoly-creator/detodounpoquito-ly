@@ -11,6 +11,7 @@ type Msg = {
   texto: string;
   enlace?: { href: string; label: string };
   opciones?: { label: string; cmd: string }[];
+  propuesta?: { id_producto: number; nombre: string; cantidad: number };
 };
 
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
@@ -234,7 +235,7 @@ export default function VoiceAssistant() {
         setImagen(null);
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error ?? "Error en el asistente.");
-        setMsgs([...nuevos, { rol: "model", texto: j.texto }]);
+        setMsgs([...nuevos, { rol: "model", texto: j.texto, propuesta: j.propuesta ?? undefined }]);
         setCargando(false);
         return;
       }
@@ -255,6 +256,17 @@ export default function VoiceAssistant() {
     } finally {
       setCargando(false);
     }
+  }
+
+  // Confirma una venta propuesta por el asistente: recién acá se registra.
+  async function confirmarVenta(i: number) {
+    const pr = msgs[i]?.propuesta;
+    if (!pr || cargando) return;
+    setCargando(true);
+    const { error: vErr } = await supabaseBrowser().rpc("crear_venta", { p_id_cliente: null, p_items: [{ id_producto: pr.id_producto, cantidad: pr.cantidad }], p_pagos: [] });
+    const texto = vErr ? `❌ No se pudo registrar: ${vErr.message}` : `✅ Registrada venta de ${pr.cantidad} ${pr.nombre}.`;
+    setMsgs((m) => [...m.map((x, k) => (k === i ? { ...x, propuesta: undefined } : x)), { rol: "model", texto }]);
+    setCargando(false);
   }
 
   function toggleEscuchar() {
@@ -294,6 +306,12 @@ export default function VoiceAssistant() {
               <b>{m.rol === "user" ? "Vos: " : "Asistente: "}</b>
               <span className="whitespace-pre-wrap">{m.texto}</span>
               {m.enlace && <> <Link href={m.enlace.href} className="text-accent underline">{m.enlace.label}</Link></>}
+              {m.propuesta && (
+                <span className="mt-1 flex gap-2">
+                  <button type="button" disabled={cargando} onClick={() => confirmarVenta(i)} className="rounded-md bg-accent px-3 py-1 text-xs font-semibold text-accent-fg disabled:opacity-50">Confirmar venta</button>
+                  <button type="button" onClick={() => setMsgs((ms) => ms.map((x, k) => (k === i ? { ...x, propuesta: undefined } : x)))} className="rounded-md border border-line px-3 py-1 text-xs">Cancelar</button>
+                </span>
+              )}
               {m.opciones && (
                 <span className="mt-1 flex gap-2">
                   {m.opciones.map((o) => (
