@@ -137,6 +137,8 @@ export default function ImportarHistorial() {
       producto: {
         codigo_interno: codNuevo(),
         nombre: f.nombre, categoria: f.categoria || "ARTÍCULOS", tiene_iva: true, iva_pct: 21,
+        // El costo del historial se carga como COSTO BASE (limpio); el servidor calcula el Total Y en precios.costo_unitario.
+        costo_base: f.costo && f.costo > 0 ? f.costo : null,
         codigo_ean: /^\d{6,14}$/.test(f.ean) ? f.ean : null,
         stock_actual: Math.max(0, Math.round(f.stock ?? 0)),
       },
