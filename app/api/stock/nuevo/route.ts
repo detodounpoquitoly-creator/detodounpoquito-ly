@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { usuarioActual } from "@/lib/supabase/server";
-import { calcular, precioConMargen, ivaDeProducto, totalYAlta } from "@/lib/calculos-costos";
+import { costosHijo, precioConMargen, ivaDeProducto, totalYAlta } from "@/lib/calculos-costos";
 import { ALICUOTAS_IVA, aCentena, IDS_ENVASES, envaseDe, esQuimico, costoFraccion, margenDe, margenSugerido, precioReventaCentena } from "@/lib/reglas-precios";
 
 // POST /api/stock/nuevo — alta de productos del panel (components/panel/ProductoForm.tsx, vistas stock y gestión).
@@ -68,16 +68,11 @@ export async function POST(req: NextRequest) {
     // Químicos: el contenido del padre y las presentaciones están en litros.
     if (esQuimico(padre.categoria) && !/litro/i.test(String(padre.tipo_fraccion ?? ""))) return err("Químicos: la unidad del producto padre debe ser litro (contenido en litros)");
 
-    // Regla de Ly: el costo de la fracción sale del TOTAL del padre (Y/contenido×n), no del X.
+    // Una sola definición para padres e hijos: costo_base = costo LIMPIO (sin descuento, IVA ni percepciones) y
+    // precios.costo_unitario = Total Y (costo base − descuento + IVA + percepciones). El hijo hereda las condiciones del padre:
+    //   costo_base del hijo = costo_base del padre / contenido × n  ·  Total Y del hijo = calcular() sobre ese costo base.
     const { data: mg } = await sb.from("margenes_categoria").select("categoria,presentacion,margen");
-    const Y = calcular({
-      X: Number(padre.costo_base) || 0,
-      descPct: Number(padre.descuento_pct) || 0,
-      ivaPct: ivaDeProducto(padre),
-      piibbPct: Number(padre.percepcion_pct) || 0,
-      pivaPct: Number(padre.retencion_pct) || 0,
-    }).total;
-    const costo = costoFraccion(Y, padre.cantidad_fraccion, fraccion.cantidad);
+    const { costo_base: xHijo, total: costo } = costosHijo(padre, padre.cantidad_fraccion, fraccion.cantidad);
     const mh = margenSugerido(mg ?? [], { categoria: padre.categoria, es_fraccion: true, tipo_fraccion: padre.tipo_fraccion, cantidad_fraccion: fraccion.cantidad });
     // Químicos: al final del precio se suma el Total Y actual del envase (sin margen extra ni impuestos de nuevo). Solo altas nuevas.
     // Presentación de 5 L: bidón; el resto: la botella más cara de 250 cc / 500 cc / 1 L (envaseDe).
@@ -96,9 +91,10 @@ export async function POST(req: NextRequest) {
       codigo_interno: Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(""),
       nombre: fraccion.nombre.trim(), marca: padre.marca, categoria: padre.categoria,
       es_fraccion: true, tipo_fraccion: padre.tipo_fraccion, cantidad_fraccion: fraccion.cantidad, id_producto_padre,
-      costo_base: costo,
+      costo_base: xHijo > 0 ? xHijo : null, // costo LIMPIO (nunca el Total Y)
       stock_minimo: 0, estado: padre.estado, visible_web: padre.visible_web,
-      tiene_iva: padre.tiene_iva, percepcion_pct: padre.percepcion_pct, retencion_pct: padre.retencion_pct,
+      tiene_iva: padre.tiene_iva, iva_pct: ivaDeProducto(padre), descuento_pct: Number(padre.descuento_pct) || 0,
+      percepcion_pct: padre.percepcion_pct, retencion_pct: padre.retencion_pct,
       imagen_url: padre.imagen_url ?? null, // la foto de la presentación es la del padre (se copia del servidor, no la sube el usuario)
       usuario_actualizacion: user.email,
     }).select("id_producto").single();
@@ -107,7 +103,7 @@ export async function POST(req: NextRequest) {
     const e2 = await guardarPrecios(sb, puede, frac.id_producto,
       { costo_unitario: costo, precio_publico: precioPublico, precio_reventa: precioReventa });
     if (e2) { await sb.from("productos").delete().eq("id_producto", frac.id_producto); return err(e2.message, 500); }
-    return NextResponse.json({ ok: true, id_producto: frac.id_producto, costo, totalPadre: Y });
+    return NextResponse.json({ ok: true, id_producto: frac.id_producto, costo, totalHijo: costo });
   }
 
   // ── Modo 1: producto ────────────────────────────────────────────────────────
