@@ -844,12 +844,15 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
             {CATEGORIAS.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
-        <label className="text-xs text-muted">Uso
-          <select className={selectCls + " ml-1"} value={uso} onChange={(e) => { setUso(e.target.value as "ctos" | "vtas"); setPagina(0); }} title="Ventas: vista simplificada para el uso común. Costos: grilla completa de administración.">
-            <option value="ctos">Costos (admin)</option>
-            <option value="vtas">Ventas (uso común)</option>
-          </select>
-        </label>
+        {/* La vista Costos es solo del administrador: el vendedor no ve ni el selector. */}
+        {esAdmin && (
+          <label className="text-xs text-muted">Uso
+            <select className={selectCls + " ml-1"} value={uso} onChange={(e) => { setUso(e.target.value as "ctos" | "vtas"); setPagina(0); }} title="Ventas: vista simplificada para el uso común. Costos: grilla completa de administración.">
+              <option value="ctos">Costos (admin)</option>
+              <option value="vtas">Ventas (uso común)</option>
+            </select>
+          </label>
+        )}
         <label className="text-xs text-muted">Filtro
           <select className={selectCls + " ml-1" + (filtro === "alza" ? " !border-red-500 font-semibold text-red-600" : "")} value={filtro}
             onChange={(e) => { setFiltro(e.target.value as Filtro); setPagina(0); setSel(new Set()); }}>
