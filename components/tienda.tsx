@@ -188,7 +188,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
   if (mascota) chips.push({ k:"masc", t: mascota === "perro" ? "Perros" : "Gatos", quitar:() => setMascota(null) });
   if (precioMin !== null || precioMax !== null) chips.push({ k:"precio", t:`Precio ${precioMin !== null ? "desde " + money(precioMin) : ""}${precioMin !== null && precioMax !== null ? " " : ""}${precioMax !== null ? "hasta " + money(precioMax) : ""}`, quitar:() => { setPrecioMin(null); setPrecioMax(null); } });
   const hayFiltros = chips.length > 0;
-  const limpiarTodo = () => { setCat("Todas"); setSeccion(""); setMascota(null); setPrecioMin(null); setPrecioMax(null); setSoloFraccionados(false); };
+  const limpiarTodo = () => { setQ(""); setCat("Todas"); setSeccion(""); setMascota(null); setPrecioMin(null); setPrecioMax(null); setSoloFraccionados(false); };
 
   const agregar = (p:Prod) => { setCart((c) => (c[p.id_producto] !== undefined ? c : { ...c, [p.id_producto]: "1" })); setAbierto(true); setMsg(null); setPedidoHecho(false); setRecien(p.id_producto); };
   // Varios productos de una vez (repetir pedido, reposición). Los que ya no se venden en la web quedan afuera.

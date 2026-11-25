@@ -47,7 +47,7 @@ export default function BannerOferta({ b }: { b: BannerOferta }) {
       <div className="p-3 sm:p-4">
         <p className="mb-1 inline-block rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-widest backdrop-blur-sm">¡Oferta!</p>
         <h3 className="line-clamp-2 text-sm font-bold leading-tight drop-shadow sm:text-base">{b.nombre}</h3>
-        <div className="mt-2 flex items-end justify-between gap-2">
+        <div className="mt-2 flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             {ahorro > 0 && <s className="block text-xs tabular-nums opacity-75">{money(antes!)}</s>}
             <span className="inline-block rounded-full bg-white px-3 py-1 text-base font-black tabular-nums text-accent shadow-md sm:text-lg">{money(b.precio_oferta)}</span>

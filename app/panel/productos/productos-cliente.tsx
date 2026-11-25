@@ -970,9 +970,9 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <td className="p-2 text-center">
                     {p.id_producto_padre ? <span className="text-xs text-muted" title="El stock es el del producto padre">padre</span> : (
                       <div className="flex items-center justify-center gap-1">
-                        <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, -1)} aria-label={`Restar uno a ${p.nombre}`}>−</button>
+                        <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" disabled={!can("productos.stock")} onClick={() => cambiarStockRapido(p, -1)} aria-label={`Restar uno a ${p.nombre}`}>−</button>
                         <input key={`stk-${p.id_producto}-${p.stock_actual}`} type="number" min={0} step="any" disabled={!can("productos.stock")} defaultValue={p.stock_actual} aria-label={`Stock de ${p.nombre}`} title="Stock: se guarda como conteo real" className={`w-16 rounded border border-line bg-panel px-1 py-0.5 text-center font-mono text-sm disabled:opacity-60 ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`} onBlur={(e) => contar(p, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
-                        <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)} aria-label={`Sumar uno a ${p.nombre}`}>+</button>
+                        <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" disabled={!can("productos.stock")} onClick={() => cambiarStockRapido(p, 1)} aria-label={`Sumar uno a ${p.nombre}`}>+</button>
                       </div>
                     )}
                   </td>
@@ -1146,9 +1146,9 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     <div className="text-center text-xs text-muted" title="El stock es el del producto padre">padre</div>
                   ) : (
                     <div className="flex items-center justify-center gap-2">
-                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, -1)} aria-label={`Restar uno a ${p.nombre}`}>-</button>
+                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" disabled={!can("productos.stock")} onClick={() => cambiarStockRapido(p, -1)} aria-label={`Restar uno a ${p.nombre}`}>-</button>
                       <span className={`w-10 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
-                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" onClick={() => cambiarStockRapido(p, 1)} aria-label={`Sumar uno a ${p.nombre}`}>+</button>
+                      <button className="size-6 rounded border border-line bg-panel hover:bg-hover" disabled={!can("productos.stock")} onClick={() => cambiarStockRapido(p, 1)} aria-label={`Sumar uno a ${p.nombre}`}>+</button>
                     </div>
                   )}
                 </td>
