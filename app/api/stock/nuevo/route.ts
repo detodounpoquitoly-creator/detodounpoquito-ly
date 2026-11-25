@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { usuarioActual } from "@/lib/supabase/server";
 import { costosHijo, precioConMargen, ivaDeProducto, totalYAlta } from "@/lib/calculos-costos";
-import { ALICUOTAS_IVA, aCentena, ENVASE_QUIMICO, esQuimico, costoFraccion, margenDe, margenSugerido, precioReventaCentena } from "@/lib/reglas-precios";
+import { ALICUOTAS_IVA, aCentena, IDS_ENVASES, envaseDe, esQuimico, costoFraccion, margenDe, margenSugerido, precioReventaCentena } from "@/lib/reglas-precios";
 
 // POST /api/stock/nuevo — alta de productos del panel (components/panel/ProductoForm.tsx, vistas stock y gestión).
 // Modo 1 — producto: { producto, precios, id_item? }
@@ -75,8 +75,12 @@ export async function POST(req: NextRequest) {
     const { costo_base: xHijo, total: costo } = costosHijo(padre, padre.cantidad_fraccion, fraccion.cantidad);
     const mh = margenSugerido(mg ?? [], { categoria: padre.categoria, es_fraccion: true, tipo_fraccion: padre.tipo_fraccion, cantidad_fraccion: fraccion.cantidad });
     // Químicos: al final del precio se suma el Total Y actual del envase (sin margen extra ni impuestos de nuevo). Solo altas nuevas.
-    const idEnvase = esQuimico(padre.categoria) ? ENVASE_QUIMICO[fraccion.cantidad] : undefined;
-    const envaseY = idEnvase ? Number((await sb.from("precios").select("costo_unitario").eq("id_producto", idEnvase).maybeSingle()).data?.costo_unitario) || 0 : 0;
+    // Presentación de 5 L: bidón; el resto: la botella más cara de 250 cc / 500 cc / 1 L (envaseDe).
+    let envaseY = 0;
+    if (esQuimico(padre.categoria)) {
+      const { data: pe } = await sb.from("precios").select("id_producto, costo_unitario").in("id_producto", IDS_ENVASES);
+      envaseY = envaseDe(padre.categoria, fraccion.cantidad, Object.fromEntries((pe ?? []).map((x) => [x.id_producto, Number(x.costo_unitario) || 0])));
+    }
     const precioSinEnvase = mh != null ? precioConMargen(costo, mh) : 0;
     // Un solo redondeo a la centena, solo del precio público: costo × (1 + margen) + envase, sin redondear antes.
     const precioPublico = mh != null ? (envaseY > 0 ? aCentena(costo * (1 + mh / 100) + envaseY) : precioSinEnvase) : fraccion.precioPublico;

@@ -492,6 +492,9 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     // Al cargar el costo real, el precio deja de ser "de referencia".
     if (can("productos.costos") && f.costo_unitario > 0) prod.precio_referencia = false;
     if (can("productos.costos")) Object.assign(prod, { percepcion_pct: f.percepcion_pct, retencion_pct: f.retencion_pct, descuento_pct: f.descuento_pct, costo_base: f.costo_unitario > 0 ? f.costo_unitario : null });
+    // Un producto sin precio no se puede mostrar en la tienda (después falla al venderse): igual que el publicado masivo.
+    if (can("productos.publicar") && f.visible_web && !(Number(f.precio_publico) > 0))
+      return setMsg("Cargá el precio público antes de dejarlo visible en la tienda.");
     if (can("productos.publicar")) { prod.estado = f.estado; prod.visible_web = f.visible_web; }
     const id = f.id_producto;
     const r = await sb.from("productos").update(prod).eq("id_producto", id);

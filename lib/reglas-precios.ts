@@ -34,8 +34,15 @@ export const esQuimico = (categoria: string | null | undefined) => norm(categori
 export const ENVASE_QUIMICO: Record<number, number> = { 0.25: 879, 0.5: 880, 1: 878, 5: 877 };
 export const IDS_ENVASES = Object.values(ENVASE_QUIMICO);
 // Costo del envase para una presentación: su Total Y actual (precios.costo_unitario, con su propio IVA), sin margen. 0 si no aplica o no hay dato.
-export const envaseDe = (categoria: string | null | undefined, n: number, envases?: Record<number, number> | null) =>
-  esQuimico(categoria) && ENVASE_QUIMICO[n] ? Math.max(0, Number(envases?.[ENVASE_QUIMICO[n]]) || 0) : 0;
+// Regla de Ly (25/11): la presentación de 5 L lleva el bidón (877); TODAS las demás presentaciones de químicos llevan botella,
+// y se toma la más cara de las tres (250 cc, 500 cc, 1 L = ids 879, 880, 878). La tapa no se suma: la botella ya la incluye.
+export const ENVASE_BIDON = 877;
+export const ENVASES_BOTELLA = [878, 879, 880];
+export const envaseDe = (categoria: string | null | undefined, n: number, envases?: Record<number, number> | null) => {
+  if (!esQuimico(categoria) || !(n > 0)) return 0;
+  const costo = (id: number) => Math.max(0, Number(envases?.[id]) || 0);
+  return n === 5 ? costo(ENVASE_BIDON) : Math.max(...ENVASES_BOTELLA.map(costo));
+};
 // Rótulo y nombre del hijo: químicos "250 cm³ / 500 cm³ / 1 L / 5 L"; el resto "xN".
 const ROTULO_QUIMICO: Record<number, string> = { 0.25: "250 cm³", 0.5: "500 cm³", 1: "1 L", 5: "5 L" };
 export const etiquetaPresentacion = (categoria: string | null | undefined, n: number) => (esQuimico(categoria) ? (ROTULO_QUIMICO[n] ?? `x${n}`) : `x${n}`);
