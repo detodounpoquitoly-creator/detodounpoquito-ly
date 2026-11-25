@@ -1,4 +1,5 @@
 import { usuarioActual } from "@/lib/supabase/server";
+import { ANIMACIONES_CARGA, IMAGEN_CARGA_DEFECTO, TEXTO_CARGA_DEFECTO, animacionCarga } from "@/lib/apariencia-carga";
 import { guardarApariencia } from "./acciones";
 
 const campo = "mt-1 w-full rounded-lg border border-line bg-transparent px-3 py-2";
@@ -12,7 +13,7 @@ export default async function Apariencia({ searchParams }: { searchParams: Promi
   return (
     <div className="max-w-2xl">
       <h1 className="text-2xl font-bold">Apariencia</h1>
-      <p className="mt-1 text-sm text-muted">Foto de portada de la tienda y links de redes.</p>
+      <p className="mt-1 text-sm text-muted">Foto de portada, imagen de carga y links de redes de la tienda.</p>
       {ok && <p className="mt-4 rounded-lg bg-green-100 px-4 py-2 text-sm text-green-900">{ok}</p>}
       {error && <p className="mt-4 rounded-lg bg-red-100 px-4 py-2 text-sm text-red-900">{error}</p>}
 
@@ -36,6 +37,29 @@ export default async function Apariencia({ searchParams }: { searchParams: Promi
         <label className="block text-sm font-semibold">Facebook
           <input name="facebook" defaultValue={v.facebook} placeholder="https://www.facebook.com/..." className={campo} />
         </label>
+
+        <div className="border-t border-line pt-5">
+          <h2 className="text-lg font-semibold">Imagen de carga de la tienda</h2>
+          <p className="mt-1 text-xs text-muted">Lo que se ve mientras cargan los productos. Por defecto, el logo del local con el nombre y una animación suave.</p>
+          <label className="mt-3 block text-sm font-semibold">URL de la imagen
+            <input name="cargando_url" defaultValue={v.cargando_imagen || IMAGEN_CARGA_DEFECTO} placeholder="/logo-sin-fondo.png o https://…" className={campo} />
+          </label>
+          <label className="mt-3 block text-sm font-semibold">O subir otra imagen
+            <span className="block text-xs font-normal text-muted">JPG, PNG o WebP · máx. 500 KB</span>
+            <input name="cargando_archivo" type="file" accept="image/jpeg,image/png,image/webp" className="mt-2 block w-full text-sm" />
+          </label>
+          <label className="mt-3 block text-sm font-semibold">Texto (vacío = no mostrarlo)
+            <input name="cargando_texto" defaultValue={v.cargando_texto ?? TEXTO_CARGA_DEFECTO} maxLength={80} className={campo} />
+          </label>
+          <label className="mt-3 block text-sm font-semibold">Animación
+            <select name="cargando_animacion" defaultValue={animacionCarga(v.cargando_animacion)} className={campo}>
+              {ANIMACIONES_CARGA.map((a) => <option key={a} value={a}>{a === "ninguna" ? "Sin animación" : a[0].toUpperCase() + a.slice(1)}</option>)}
+            </select>
+          </label>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={v.cargando_imagen || IMAGEN_CARGA_DEFECTO} alt="Imagen de carga actual" className="mt-3 max-h-32 w-auto rounded-lg border border-line" />
+        </div>
+
         <button className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-fg">Guardar</button>
       </form>
     </div>

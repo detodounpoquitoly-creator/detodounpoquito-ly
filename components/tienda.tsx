@@ -8,7 +8,9 @@ const asistenteVistoServidor = () => true;
 import Link from "next/link";
 import { X, Trash2, Menu, Plus } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { esDe, Perrito, type Mascota } from "@/components/mascotas";
+import { esDe, type Mascota } from "@/components/mascotas";
+import CargaTienda from "@/components/carga-tienda";
+import type { ConfigCarga } from "@/lib/apariencia-carga";
 import ResumenCliente, { type Item } from "@/components/crecimiento/ResumenCliente";
 import CompartirReferido from "@/components/crecimiento/CompartirReferido";
 import BotonCompartirOferta from "@/components/crecimiento/BotonCompartirOferta";
@@ -43,7 +45,7 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
   );
 }
 
-export default function Tienda({ productos, medios, logueado }: { productos:Prod[]; medios:Medio[]; logueado:boolean }) {
+export default function Tienda({ productos, medios, logueado, carga }: { productos:Prod[]; medios:Medio[]; logueado:boolean; carga:ConfigCarga }) {
   const [cat, setCat] = useState("Todas");
   const [seccion, setSeccion] = useState(""); // "" = todas las secciones (lib/secciones-tienda.ts)
   const [soloFraccionados, setSoloFraccionados] = useState(false); // Ly: Fraccionados es FILTRO, no sección
@@ -342,7 +344,7 @@ export default function Tienda({ productos, medios, logueado }: { productos:Prod
       )}
       {visibles.length === 0 ? (
         <div className="dtup-aparecer mt-16 flex flex-col items-center gap-2 text-center text-muted">
-          <span className="mascota dtup-olfatear" data-activo><Perrito /></span>
+          <CargaTienda imagen={carga.imagen} animacion={carga.animacion} className="h-20" />
           <p>{productos.length === 0 ? "Todavía no hay productos publicados." : "Olfateamos todo y no encontramos productos con esos filtros."}</p>
           {hayFiltros && <button type="button" onClick={limpiarTodo} className="mt-2 rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent hover:bg-accent hover:text-accent-fg">Quitar filtros</button>}
         </div>
