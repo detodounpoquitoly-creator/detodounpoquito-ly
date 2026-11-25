@@ -1,3 +1,4 @@
+import { supabaseCatalogo } from "@/lib/supabase/publico";
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { puede } from "@/lib/permisos";
@@ -16,7 +17,7 @@ export async function POST(req: Request) {
   const sb = supabaseAdmin();
   const { data: of } = await sb.from("ofertas").select("id_producto,precio_oferta").eq("id_oferta", id_oferta).maybeSingle();
   if (!of) return Response.json({ error: "Oferta no encontrada" }, { status: 404 });
-  const { data: prod } = await sb.from("catalogo_web").select("nombre").eq("id_producto", of.id_producto).maybeSingle();
+  const { data: prod } = await supabaseCatalogo().from("catalogo_web").select("nombre").eq("id_producto", of.id_producto).maybeSingle();
 
   const res = await avisarATodos({
     titulo: "Nueva oferta en De Todo Un Poquito",

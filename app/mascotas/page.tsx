@@ -1,3 +1,4 @@
+import { supabaseCatalogo } from "@/lib/supabase/publico";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
@@ -10,7 +11,7 @@ export const metadata = { title: "Mis mascotas | De Todo Un Poquito" };
 export default async function Mascotas() {
   const { sb, user } = await usuarioActual();
   if (!user) redirect("/login");
-  const { data } = await traerTodo((a, b) => sb.from("catalogo_web").select("id_producto,nombre,categoria")
+  const { data } = await traerTodo((a, b) => supabaseCatalogo().from("catalogo_web").select("id_producto,nombre,categoria")
     .order("nombre").order("id_producto").range(a, b));
   return (
     <div className="mx-auto max-w-3xl px-4 pb-16">
