@@ -81,6 +81,12 @@ caso("químicos: opciones de presentación en litros", () => {
   assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", null), [0.25, 0.5, 1, 5]);
   assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", null), [1, 3, 5]);
 });
+caso("presentaciones: no se ofrece la igual al contenido de la bolsa (bidón de 5 L no ofrece 5 L)", () => {
+  assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", 5), [0.25, 0.5, 1]);
+  assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", 20), [0.25, 0.5, 1, 5]);
+  assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", 1), [3, 5]);
+  assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", NaN), [1, 3, 5]); // sin contenido cargado: todas
+});
 caso("químicos: envases verificados por id (250cc 879, 500cc 880, 1L 878, 5L 877)", () => {
   assert.deepEqual(R.ENVASE_QUIMICO, { 0.25: 879, 0.5: 880, 1: 878, 5: 877 });
   assert.deepEqual([...R.IDS_ENVASES].sort(), [877, 878, 879, 880]);
