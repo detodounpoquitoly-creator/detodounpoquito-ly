@@ -10,9 +10,10 @@ import { recalcularCosto } from "@/lib/recalcular-costo";
 // Si el producto tiene hijos (id_producto_padre), los recalcula desde el Total del padre (Y/contenido×fracción).
 // La fórmula vive en lib/recalcular-costo.ts (la usa también la confirmación de listas).
 export async function POST(req: Request) {
-  const { user, rol } = await usuarioActual();
+  const { user, rol, permisos } = await usuarioActual();
   if (!user) return Response.json({ error: "No autenticado" }, { status: 401 });
-  if (rol !== "administrador") return Response.json({ error: "No autorizado" }, { status: 403 });
+  // Administrador, o vendedor con el permiso de costos (la grilla de Productos ya exige productos.costos para editar el costo).
+  if (rol !== "administrador" && !(rol === "vendedor" && permisos.includes("productos.costos"))) return Response.json({ error: "No autorizado" }, { status: 403 });
   const b = await req.json().catch(() => null) as Record<string, unknown> | null;
   if (!b) return Response.json({ error: "JSON inválido" }, { status: 400 });
   const id = Number(b.id_producto);

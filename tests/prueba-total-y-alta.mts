@@ -91,6 +91,17 @@ caso("hijo fraccionado: misma definición que el padre (costo_base limpio y Tota
   assert.deepEqual(H({ ...padre, costo_base: null }, 10, 1), { costo_base: 0, total: 0 }); // sin costo base del padre no se inventa nada
   assert.deepEqual(H(padre, 0, 1), { costo_base: 0, total: 0 }); // sin contenido tampoco
 });
+const { cuerpoCosto } = await import(pathToFileURL(`${REPO}/lib/costo-cliente.ts`).href);
+caso("escritura de costos desde pantallas: se manda el costo BASE con las condiciones del producto (0% = 0, nunca un descuento inventado)", () => {
+  assert.deepEqual(cuerpoCosto(7, 1000, { descuento_pct: 0, iva_pct: 21, percepcion_pct: 0, retencion_pct: 0 }),
+    { id_producto: 7, X: 1000, descPct: 0, ivaPct: 21, piibbPct: 0, pivaPct: 0 });
+  assert.deepEqual(cuerpoCosto(7, "800" as unknown as number, { descuento_pct: "", iva_pct: null, tiene_iva: false }),
+    { id_producto: 7, X: 800, descPct: 0, ivaPct: 0, piibbPct: 0, pivaPct: 0 }); // sin IVA: 0; descuento vacío: 0
+  assert.deepEqual(cuerpoCosto(7, 1000, { descuento_pct: 10, iva_pct: 10.5, percepcion_pct: 3, retencion_pct: 1 }),
+    { id_producto: 7, X: 1000, descPct: 10, ivaPct: 10.5, piibbPct: 3, pivaPct: 1 });
+  // El Total Y que calcula el servidor con ese cuerpo: 1000 − 100 + 105 + 30 + 10 = 1045
+  assert.equal(calcular({ X: 1000, descPct: 10, ivaPct: 10.5, piibbPct: 3, pivaPct: 1 }).total, 1045);
+});
 caso("recetas: porcentaje O cantidad del costo base del producto base (Lavandina 75 %, Lavavajillas 60 %, R2 = 0,025)", () => {
   const { costoReceta } = CC;
   assert.equal(costoReceta(657.6, { pct: 75 }), 493.2); // Lavandina x1 = 75 % del Cloro x1

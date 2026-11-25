@@ -2,6 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
 import { labelTipoComprobante, movimientoDeTipo } from '@/lib/tipos-comprobante';
+import { recalcularCosto } from '@/lib/recalcular-costo';
+import { ivaDeProducto } from '@/lib/calculos-costos';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -157,13 +159,15 @@ export async function POST(request: NextRequest) {
 
         const precio_anterior = precioActual?.costo_unitario ?? null;
 
-        // Upsert precios
-        await supabase
-          .from('precios')
-          .upsert(
-            { id_producto: it.id_producto, costo_unitario: it.precio_unitario, fecha_actualizacion: new Date().toISOString() },
-            { onConflict: 'id_producto' }
-          );
+        // Costo: el precio unitario del ítem es el COSTO BASE (limpio). Se escribe por la vía única: productos.costo_base y el Total Y en
+        // precios.costo_unitario con las condiciones del producto (descuento, IVA, percepciones); nunca el costo base en costo_unitario.
+        const { data: cond } = await supabase.from('productos')
+          .select('descuento_pct, iva_pct, tiene_iva, percepcion_pct, retencion_pct').eq('id_producto', it.id_producto).single();
+        const rc = await recalcularCosto(supabase, it.id_producto, {
+          X: Number(it.precio_unitario) || 0, descPct: Number(cond?.descuento_pct) || 0, ivaPct: ivaDeProducto(cond ?? {}),
+          piibbPct: Number(cond?.percepcion_pct) || 0, pivaPct: Number(cond?.retencion_pct) || 0,
+        }, user.email ?? user.id);
+        if ('error' in rc) throw new Error(rc.error);
 
         // Historial
         await supabase.from('historial_costos_producto').insert({

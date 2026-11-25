@@ -8,6 +8,8 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
 import { opcionesPresentacion, costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA, IDS_ENVASES, etiquetaPresentacion, nombreHijo, costoBolsaLimpio } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
+import { aplicarCostoBase } from "@/lib/costo-cliente";
+import { totalYAlta } from "@/lib/calculos-costos";
 import { traerTodo } from "@/lib/supabase/todo";
 import { mensajeError } from "@/lib/mensaje-error";
 
@@ -217,7 +219,9 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
         ...x,
         marca: x.marca ?? "", descripcion: x.descripcion ?? "",
         imagen_url: x.imagen_url ?? "", tipo_fraccion: x.tipo_fraccion ?? "",
-        costo_unitario: Number(precios.get(x.id_producto)?.costo_unitario ?? 0),
+        // "Costo" de la grilla = COSTO BASE limpio (sin descuento, IVA ni percepciones); los impuestos se suman al calcular precios y márgenes.
+        // Sin costo base cargado se usa el valor guardado en precios (compatibilidad).
+        costo_unitario: Number(x.costo_base) > 0 ? Number(x.costo_base) : Number(precios.get(x.id_producto)?.costo_unitario ?? 0),
         precio_publico: Number(precios.get(x.id_producto)?.precio_publico ?? 0),
         precio_reventa: Number(precios.get(x.id_producto)?.precio_reventa ?? 0),
         margen_publico: Number(precios.get(x.id_producto)?.margen_publico ?? 0),
@@ -403,8 +407,11 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       const pub = margenP != null ? precioPublico(base, margenP) : p.precio_publico;
       const rev = p.precio_reventa > 0 ? precioReventa(pub, pctReventa(p.categoria)) : p.precio_reventa;
       if (!window.confirm(`${p.nombre}\nCosto: $${p.costo_unitario.toLocaleString("es-AR")} → $${b.costo.toLocaleString("es-AR")}\nPrecio público: $${p.precio_publico.toLocaleString("es-AR")} → $${pub.toLocaleString("es-AR")}\n¿Aplicar?`)) return;
+      // El costo se escribe por la vía única (costo base → Total Y en el servidor); después se fija el precio confirmado en el diálogo.
+      const rc = await aplicarCostoBase(p.id_producto!, b.costo, p);
+      if (!rc.ok) return setMsg(`No se pudo ajustar: ${rc.error}`);
       const r = await sb.from("precios").update({
-        costo_unitario: b.costo, precio_publico: pub, precio_reventa: rev, fecha_actualizacion: new Date().toISOString(),
+        precio_publico: pub, precio_reventa: rev, fecha_actualizacion: new Date().toISOString(),
         ...(pub > 0 ? { margen_publico: Math.round(margenDe(pub, base) * 100) / 100 } : {}),
         ...(rev > 0 ? { margen_reventa: Math.round(margenDe(rev, base) * 100) / 100 } : {}),
       }).eq("id_producto", p.id_producto!);
@@ -442,8 +449,11 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     const usuario = (yo || "panel").slice(0, 100);
     if (decision === "APLICADA") {
       const base = costoConImpuestos(b.costo, p);
+      // El costo se escribe por la vía única (costo base → Total Y en el servidor). El precio público no cambia: solo se recalculan los márgenes.
+      const rc = await aplicarCostoBase(p.id_producto!, b.costo, p);
+      if (!rc.ok) return setMsg(`No se pudo bajar el costo: ${rc.error}`);
       const r = await sb.from("precios").update({
-        costo_unitario: b.costo, fecha_actualizacion: new Date().toISOString(),
+        precio_publico: p.precio_publico, precio_reventa: p.precio_reventa, fecha_actualizacion: new Date().toISOString(),
         ...(p.precio_publico > 0 ? { margen_publico: Math.round(margenDe(p.precio_publico, base) * 100) / 100 } : {}),
         ...(p.precio_reventa > 0 ? { margen_reventa: Math.round(margenDe(p.precio_reventa, base) * 100) / 100 } : {}),
       }).eq("id_producto", p.id_producto!);
@@ -481,7 +491,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     if (can("productos.stock")) prod.stock_minimo = f.stock_minimo;
     // Al cargar el costo real, el precio deja de ser "de referencia".
     if (can("productos.costos") && f.costo_unitario > 0) prod.precio_referencia = false;
-    if (can("productos.costos")) Object.assign(prod, { percepcion_pct: f.percepcion_pct, retencion_pct: f.retencion_pct, descuento_pct: f.descuento_pct });
+    if (can("productos.costos")) Object.assign(prod, { percepcion_pct: f.percepcion_pct, retencion_pct: f.retencion_pct, descuento_pct: f.descuento_pct, costo_base: f.costo_unitario > 0 ? f.costo_unitario : null });
     // Un producto sin precio no se puede mostrar en la tienda (después falla al venderse): igual que el publicado masivo.
     if (can("productos.publicar") && f.visible_web && !(Number(f.precio_publico) > 0))
       return setMsg("Cargá el precio público antes de dejarlo visible en la tienda.");
@@ -493,7 +503,8 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     const margen = (v: number) => margenDe(v, costoConImpuestos(f.costo_unitario, f));
     if (can("productos.costos")) {
       const precio: Record<string, unknown> = {
-        id_producto: id, costo_unitario: f.costo_unitario,
+        // costo_unitario = Total Y calculado con la fórmula única desde el costo base del formulario (que también se guarda en productos).
+        id_producto: id, costo_unitario: totalYAlta({ costo_base: f.costo_unitario, descuento_pct: f.descuento_pct, iva_pct: f.iva_pct, tiene_iva: f.tiene_iva, percepcion_pct: f.percepcion_pct, retencion_pct: f.retencion_pct }, f.costo_unitario),
         margen_publico: margen(f.precio_publico), margen_reventa: margen(f.precio_reventa),
         fecha_actualizacion: new Date().toISOString(),
       };
@@ -587,17 +598,10 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     const c = Number(v.replace(",", "."));
     if (v.trim() === "" || c === p.costo_unitario) return;
     if (!Number.isFinite(c) || c < 0) return setMsg(`${p.nombre}: costo inválido.`);
-    const base = costoConImpuestos(c, p);
-    const precio = {
-      costo_unitario: c, fecha_actualizacion: new Date().toISOString(),
-      margen_publico: p.precio_publico > 0 ? Math.round(margenDe(p.precio_publico, base) * 100) / 100 : 0,
-      margen_reventa: p.precio_reventa > 0 ? Math.round(margenDe(p.precio_reventa, base) * 100) / 100 : 0,
-    };
-    const ex = await sb.from("precios").select("id_precio").eq("id_producto", p.id_producto!).limit(1);
-    const r = ex.data?.length
-      ? await sb.from("precios").update(precio).eq("id_producto", p.id_producto!)
-      : await sb.from("precios").insert({ ...precio, id_producto: p.id_producto! });
-    if (r.error) return setMsg(`${p.nombre}: ${r.error.message}`);
+    // Una sola vía: se escribe el costo BASE y el servidor calcula el Total Y, recalcula precios y propaga a hijos y recetas.
+    const r = await aplicarCostoBase(p.id_producto!, c, p);
+    if (!r.ok) return setMsg(`${p.nombre}: ${r.error}`);
+    const precio = { costo_unitario: c, precio_publico: r.publico ?? p.precio_publico, precio_reventa: r.reventa ?? p.precio_reventa };
     await sb.from("historial_costos").insert({
       id_producto: p.id_producto!, costo_anterior: p.costo_unitario, costo_nuevo: c, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
     });
@@ -623,11 +627,30 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     // precios no tiene usuario_actualizacion (solo productos): el update de precios lleva solo la fecha.
     const updatesPrec: Record<string, unknown> = { fecha_actualizacion: new Date().toISOString() };
 
-    if (campo === "costo_unitario") updatesPrec.costo_unitario = valor;
-    else if (campo === "tiene_iva") { updatesProd.tiene_iva = valor; updatesProd.iva_pct = valor ? 21 : 0; }
-    else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
-    else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
-    else if (campo === "precio_publico") updatesPrec.precio_publico = Number(valor);
+    // Costo, IVA, percepciones y descuento: UNA sola vía. Se manda el costo BASE con las condiciones nuevas y el servidor guarda todo
+    // (costo base, descuento, IVA, percepciones), calcula el Total Y y recalcula precios, hijos y recetas. Nunca se escribe costo_unitario acá.
+    if (["costo_unitario", "tiene_iva", "percepcion_pct", "retencion_pct", "descuento_pct"].includes(campo)) {
+      const cond = { descuento_pct: p.descuento_pct, iva_pct: p.iva_pct, tiene_iva: p.tiene_iva, percepcion_pct: p.percepcion_pct, retencion_pct: p.retencion_pct };
+      let X = p.costo_unitario;
+      if (campo === "costo_unitario") X = Number(valor);
+      else if (campo === "tiene_iva") { cond.tiene_iva = Boolean(valor); cond.iva_pct = valor ? 21 : 0; }
+      else if (campo === "percepcion_pct") cond.percepcion_pct = Number(valor);
+      else if (campo === "retencion_pct") cond.retencion_pct = Number(valor);
+      else { // el descuento NO cambia el costo base (limpio): solo cambia el Total Y
+        const pct = Number(valor);
+        if (!Number.isFinite(pct) || pct < 0 || pct > 100) return setMsg(`${p.nombre}: el descuento tiene que estar entre 0 y 100 %.`);
+        cond.descuento_pct = pct;
+      }
+      if (!Number.isFinite(X) || X < 0) return setMsg(`${p.nombre}: costo inválido.`);
+      const r = await aplicarCostoBase(id, X, cond);
+      if (!r.ok) return setMsg(`Error actualizando costo de ${p.nombre}: ${r.error}`);
+      if (campo === "costo_unitario" && X !== p.costo_unitario) await sb.from("historial_costos").insert({
+        id_producto: id, costo_anterior: p.costo_unitario, costo_nuevo: X, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
+      });
+      cargar();
+      return;
+    }
+    if (campo === "precio_publico") updatesPrec.precio_publico = Number(valor);
     else if (campo === "precio_reventa") updatesPrec.precio_reventa = Number(valor);
     else if (campo === "es_insumo") updatesProd.es_insumo = Boolean(valor);
     else if (campo === "nombre") updatesProd.nombre = String(valor).trim();
@@ -636,17 +659,6 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     else if (campo === "descripcion") updatesProd.descripcion = String(valor);
     else if (campo === "stock_minimo") updatesProd.stock_minimo = Number(valor) || 0;
     else if (campo === "visible_web") updatesProd.visible_web = Boolean(valor);
-    else if (campo === "descuento_pct") {
-      const pct = Number(valor);
-      if (!Number.isFinite(pct) || pct < 0 || pct > 100) return setMsg(`${p.nombre}: el descuento tiene que estar entre 0 y 100 %.`);
-      // El costo se recalcula sobre el último precio de lista (sin descuento). Sin lista no hay base: solo se guarda el %.
-      const lista = listas.get(id)?.precio;
-      updatesProd.descuento_pct = pct;
-      if (lista && lista > 0) {
-        const nuevo = costoConDescuento(lista, pct);
-        if (nuevo !== p.costo_unitario) updatesPrec.costo_unitario = nuevo;
-      } else setMsg(`${p.nombre}: sin precio de lista cargado; el descuento se guardó pero el costo no cambió.`);
-    }
     else return;
 
     try {
@@ -654,9 +666,6 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
       if (Object.keys(updatesPrec).length > 1) {
         const rPrec = await sb.from("precios").update(updatesPrec).eq("id_producto", id);
         if (rPrec.error) return setMsg(`Error actualizando costo de ${p.nombre}: ${rPrec.error.message}`);
-        if (campo === "descuento_pct" && updatesPrec.costo_unitario !== undefined) await sb.from("historial_costos").insert({
-          id_producto: id, costo_anterior: p.costo_unitario, costo_nuevo: updatesPrec.costo_unitario, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
-        });
       }
       cargar();
     } catch (e) {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { normalizarFrase } from "@/lib/asistente";
+import { aplicarCostoBase } from "@/lib/costo-cliente";
 
 type Msg = {
   rol: "user" | "model";
@@ -148,21 +149,19 @@ export default function VoiceAssistant() {
 
         const { data: prod, error: pErr } = await supabaseBrowser()
           .from("productos")
-          .select("id_producto, nombre")
+          .select("id_producto, nombre, descuento_pct, iva_pct, tiene_iva, percepcion_pct, retencion_pct")
           .ilike("nombre", `%${productoNombre}%`)
           .limit(1)
           .single();
 
         if (pErr || !prod) throw new Error(`No encontré el producto "${productoNombre}"`);
 
-        const { error: uErr } = await supabaseBrowser()
-          .from("precios")
-          .update({ costo_unitario: precio, fecha_actualizacion: new Date().toISOString() })
-          .eq("id_producto", prod.id_producto);
-
-        if (uErr) throw uErr;
+        // El costo que se escribe es el COSTO BASE (limpio); el Total Y, los precios y los hijos los calcula el servidor. Pide confirmación.
+        if (!window.confirm(`¿Aplicar el costo base $${precio} a "${prod.nombre}"? Se recalculan el Total, los precios y los productos que dependen de este.`)) throw new Error("Cancelado: no se cambió ningún costo.");
+        const r = await aplicarCostoBase(prod.id_producto, Number(precio), prod);
+        if (!r.ok) throw new Error(r.error);
         accionRealizada = "ACTUALIZAR_COSTO";
-        resultadoTexto = `✅ Costo de ${prod.nombre} actualizado a $${precio}.`;
+        resultadoTexto = `✅ Costo base de ${prod.nombre} actualizado a $${precio} (Total $${r.total ?? "—"}).`;
       }
       // 4. "Buscar [producto]": nombre, stock y precio, con link a Productos
       else if (!imagen && /^buscar\s+(.+)/.test(normalizarFrase(comando))) {
