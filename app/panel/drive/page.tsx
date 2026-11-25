@@ -174,7 +174,7 @@ export default async function DrivePage({
         <div className="flex flex-wrap items-center gap-2">
           {rol === "administrador" && <Link href="/panel/mapeo" className={btnCls}>Mapeo de ítems</Link>}
           {rol === "administrador" && <Link href="/panel/revision" className={btnCls}>Revisión de comprobantes</Link>}
-          <ActualizarDrive />
+          {rol === "administrador" && <ActualizarDrive />}
         </div>
       </div>
 
