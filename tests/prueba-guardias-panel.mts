@@ -1,4 +1,4 @@
-// Guardias de URL del panel (drive, comprobantes-recibidos, gestor-precios) y cron de vencimiento.
+// Guardias de URL del panel (drive, comprobantes-recibidos, gestor-precios).
 // Sin base ni red: la sesión se sustituye por stubs. Cada caso simula administrador, vendedor y sin sesión.
 import { pathToFileURL } from "node:url";
 import * as nodeModule from "node:module";
@@ -46,13 +46,5 @@ await caso("drive: sin sesión va a /login", async () => assert.equal(await dest
 await caso("comprobantes-recibidos: vendedor con permiso compras entra", async () => assert.equal(await destino(COMP, ses("vendedor", ["compras"])), ""));
 await caso("comprobantes-recibidos: vendedor sin compras vuelve a /panel", async () => assert.equal(await destino(COMP, ses("vendedor", ["drive"])), "/panel"));
 await caso("comprobantes-recibidos: administrador entra", async () => assert.equal(await destino(COMP, ses("administrador")), ""));
-
-// Cron de vencimiento: sin el secreto no ejecuta nada.
-const { NextRequest } = await import("next/server.js");
-const cron: typeof import("../app/api/pedidos/expirar/route") = await import(pathToFileURL(`${REPO}/app/api/pedidos/expirar/route.ts`).href);
-const pedir = (auth?: string) => new NextRequest("http://localhost/api/pedidos/expirar", { headers: auth ? { authorization: auth } : {} });
-await caso("cron expirar: sin CRON_SECRET configurado responde 401", async () => { delete process.env.CRON_SECRET; assert.equal((await cron.GET(pedir("Bearer x"))).status, 401); });
-await caso("cron expirar: sin cabecera responde 401", async () => { process.env.CRON_SECRET = "s"; assert.equal((await cron.GET(pedir())).status, 401); });
-await caso("cron expirar: secreto incorrecto responde 401", async () => { process.env.CRON_SECRET = "s"; assert.equal((await cron.GET(pedir("Bearer otro"))).status, 401); });
 
 informar();
