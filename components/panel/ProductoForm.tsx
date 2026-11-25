@@ -229,7 +229,8 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
       : verCostos && siPerc && !(Number(d.percepcion) > 0) ? "Percepción en Sí: indicá el porcentaje (mayor a 0) o elegí No"
       : verCostos && siRet && !(Number(d.retencion) > 0) ? "Retención en Sí: indicá el porcentaje (mayor a 0) o elegí No"
       : verCostos && !(costo > 0) ? "Cargá el costo neto (sin IVA) o el costo con impuestos"
-      : d.fraccionado && !(Number(d.presentacion) > 0) ? "Indicá la cantidad de la presentación" : "";
+      : d.fraccionado && !(Number(d.presentacion) > 0) ? "Indicá la cantidad de la presentación"
+      : d.visibleWeb && !(Number(d.precioPublico) > 0) ? "Cargá el precio público antes de dejarlo visible en la tienda" : "";
     if (falta) return setError(falta);
     setGuardando(true); setError("");
     const res = await fetch("/api/stock/nuevo", {
