@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { REPO } from "./apoyo.mts";
 
-const { totalYAlta, calcular } = await import(pathToFileURL(`${REPO}/lib/calculos-costos.ts`).href);
+const { totalYAlta, calcular, costosHijo: H } = await import(pathToFileURL(`${REPO}/lib/calculos-costos.ts`).href);
 
 let ok = 0, fallos = 0;
 function caso(nombre: string, f: () => void) {
@@ -80,6 +80,14 @@ caso("químicos: margen por cantidad en litros (0,25 → 250 cc, 0,5 → 500 cc,
 caso("químicos: opciones de presentación en litros", () => {
   assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", null), [0.25, 0.5, 1, 5]);
   assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", null), [1, 3, 5]);
+});
+caso("hijo fraccionado: misma definición que el padre (costo_base limpio y Total Y calculado por separado)", () => {
+  const padre = { costo_base: 1000, descuento_pct: 0, iva_pct: 21, percepcion_pct: 0, retencion_pct: 0 };
+  assert.deepEqual(H(padre, 10, 1), { costo_base: 100, total: 121 }); // X = 1000/10×1 (sin IVA) · Y = 100 + 21%
+  assert.deepEqual(H({ ...padre, descuento_pct: 10 }, 10, 3), { costo_base: 300, total: 333 }); // 300 − 30 (10%) + 63 (21% del costo base)
+  assert.deepEqual(H({ ...padre, iva_pct: 10.5, percepcion_pct: 3 }, 10, 1), { costo_base: 100, total: 113.5 });
+  assert.deepEqual(H({ ...padre, costo_base: null }, 10, 1), { costo_base: 0, total: 0 }); // sin costo base del padre no se inventa nada
+  assert.deepEqual(H(padre, 0, 1), { costo_base: 0, total: 0 }); // sin contenido tampoco
 });
 caso("costo de la bolsa desde la grilla: parte del costo limpio, aplica descuento solo si existe y deja el IVA para después (sin doble IVA)", () => {
   assert.equal(R.costoBolsaLimpio({ costo_base: 1000, costo_unitario: 1210, descuento_pct: 0 }), 1000); // 0% = 0, y no usa el Total Y

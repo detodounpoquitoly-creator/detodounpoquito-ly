@@ -42,6 +42,17 @@ export function totalYAlta(p: { costo_base?: unknown; descuento_pct?: unknown; i
   return calcular({ X, descPct: Number(p.descuento_pct) || 0, ivaPct: ivaDeProducto(p), piibbPct: Number(p.percepcion_pct) || 0, pivaPct: Number(p.retencion_pct) || 0 }).total;
 }
 
+// Hijo fraccionado: MISMA definición que el padre. costo_base = costo limpio del padre / contenido × n (sin descuento, IVA ni
+// percepciones) y Total Y = calcular() sobre ese costo base con las condiciones heredadas del padre.
+export function costosHijo(padre: { costo_base?: unknown; descuento_pct?: unknown; iva_pct?: unknown; tiene_iva?: boolean | null; percepcion_pct?: unknown; retencion_pct?: unknown },
+  contenido: unknown, n: unknown): { costo_base: number; total: number } {
+  const c = Number(contenido), q = Number(n), X = Number(padre.costo_base) || 0;
+  const costo_base = c > 0 && q > 0 && X > 0 ? r2((X / c) * q) : 0;
+  const total = calcular({ X: costo_base, descPct: Number(padre.descuento_pct) || 0, ivaPct: ivaDeProducto(padre),
+    piibbPct: Number(padre.percepcion_pct) || 0, pivaPct: Number(padre.retencion_pct) || 0 }).total;
+  return { costo_base, total };
+}
+
 // 830 -> 900 · 940 -> 1000 (Ly)
 export function precioConMargen(total: number, margenPct: number): number {
   const v = Number(total) * (1 + (Number(margenPct) || 0) / 100);
