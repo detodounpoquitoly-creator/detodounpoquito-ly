@@ -66,13 +66,16 @@ export function seccionDe(p: { nombre: string; categoria?: string | null }): str
   if (ES_JARDIN.test(n)) return "jardin";
   const gato = ES_GATO.test(n);
   const perro = ES_PERRO.test(n);
+  // «Adulto» es alimento para perro, salvo que el nombre diga gato/gatito.
+  const adulto = /\badultos?\b/.test(n) && !gato;
   if (ES_OTROS.test(n) && !/escoba|cepillo/.test(n)) return "otros";
+  if (/\bcereales?\b/.test(n) && !gato && !perro && !adulto) return "otros";
   if (ES_ACCESORIO.test(n) && !gato) return "accesorios";
   if (gato && (ES_ALIMENTO.test(n) || ES_PRODUCTO_MASCOTA.test(n))) return "gato";
-  if (perro && (ES_ALIMENTO.test(n) || ES_PRODUCTO_MASCOTA.test(n))) return "perro";
-  if (!gato && !perro && (p.categoria ?? "").toUpperCase().startsWith("ALIMENTO")) return null;
+  if ((perro || adulto) && (ES_ALIMENTO.test(n) || ES_PRODUCTO_MASCOTA.test(n))) return "perro";
+  if (!gato && !perro && !adulto && (p.categoria ?? "").toUpperCase().startsWith("ALIMENTO")) return null;
   if (gato) return "gato";
-  if (perro) return "perro";
+  if (perro || adulto) return "perro";
   // Hogar: limpieza y artículos generales. Última regla: no pisa las secciones de mascotas ni jardín/pileta.
   if (ES_HOGAR.test(n)) return "hogar";
   return null;
@@ -96,7 +99,12 @@ export function seccionesDe(p: { nombre: string; marca?: string | null; categori
   if (/\bgatitos?\b/.test(n)) out.push("gatitos");
   if (/\bgatos?\b/.test(n)) out.push("gatos");
   if (/\bperros?\b/.test(n)) out.push("perros");
+  // «Adulto» manda a Perros, salvo en nombres de gato. Gana sobre «Cereales».
+  if (/\badultos?\b/.test(n) && !/\bgatitos?\b/.test(n) && !/\bgatos?\b/.test(n) && !out.includes("perros")) out.push("perros");
   if (ES_OTROS_PALABRA.test(n)) out.push("otros");
+  // «Cereales» manda a Otros animales, salvo que el nombre ya indique un animal (Adulto incluido).
+  const animalExplicito = /\b(cachorros?|gatitos?|gatos?|perros?|adultos?)\b/.test(n) || ES_OTROS_PALABRA.test(n);
+  if (/\bcereales?\b/.test(n) && !animalExplicito && !out.includes("otros")) out.push("otros");
   if (!alimento && (ES_ACCESORIO_MASCOTA.test(n) || ES_OTROS_PALABRA.test(n))) out.push("accesorios");
   if (ES_HOGAR.test(n)) out.push("hogar");
   if (ES_JARDIN.test(n)) out.push("jardin");
