@@ -37,6 +37,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     { key: "vista_ingresos", href: "/panel/vistas/ingresos", label: "Ingresos (vista nueva)", icon: Truck, show: admin },
     { key: "vista_lista", href: "/panel/vistas/lista", label: "Lista (vista nueva)", icon: ClipboardList, show: admin },
     { key: "vista_proveedor", href: "/panel/vistas/proveedor", label: "Proveedor (vista nueva)", icon: Building2, show: admin },
+    { key: "vista_comprobantes", href: "/panel/vistas/comprobantes", label: "Comprobantes (vista nueva)", icon: FileText, show: admin },
   ];
   // Ly: el menú se arma en el Laboratorio (mismo mecanismo que las grillas).
   const { data: cfgMenu } = await supabaseAdmin().from("configuracion").select("valor").eq("clave", "vistas_columnas_panel").maybeSingle();

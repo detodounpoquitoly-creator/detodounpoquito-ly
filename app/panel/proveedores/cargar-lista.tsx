@@ -4,6 +4,7 @@
 // Si no hay vínculo exacto, se sugieren productos parecidos y la persona confirma o elige otro en la fila.
 import { useState, useEffect } from "react";
 import type { FilaLista, ResultadoLista } from "@/lib/scripts/importar-lista";
+import { ALICUOTAS_IVA } from "@/lib/reglas-precios";
 import { Aviso, Modal, btn, btnPrimary, etiqueta, hoy, inputCls, money } from "./ui";
 
 const SEPARADORES: [string, string][] = [["auto", "Detectar"], [";", "Punto y coma"], [",", "Coma"], ["\t", "Tabulación"], ["|", "Barra |"], ["espacios", "2 o más espacios"]];
@@ -89,15 +90,24 @@ function BuscarProducto({ sugeridas, catalogo, valorActual, disabled, onElegir }
   );
 }
 
-export default function CargarLista({ proveedor, onCerrar, onListo }: {
+export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial, ivaInicial, fechaInicial }: {
   proveedor: { id_proveedor: number; razon_social: string }; onCerrar: () => void; onListo: () => void;
+  // Texto "descripcion;precio;codigo" leído del documento: llega cargado y listo para simular.
+  textoInicial?: string;
+  // Si la lectura detectó que los precios de la lista incluyen IVA.
+  ivaInicial?: boolean | null;
+  // Fecha de la lista leída del documento (AAAA-MM-DD): con ella se arman el Nro y el IdLista.
+  fechaInicial?: string | null;
 }) {
-  const [texto, setTexto] = useState("");
+  const [texto, setTexto] = useState(textoInicial ?? "");
+  // El costo base es neto: si la lista trae IVA incluido, el costo es precio ÷ 1,21.
+  const [conIva, setConIva] = useState(ivaInicial === true);
+  const [ivaLista, setIvaLista] = useState("21"); // alícuota requerida cuando la lista trae IVA incluido (Sí)
   const [nombre, setNombre] = useState(`Lista ${proveedor.razon_social} ${hoy()}`);
-  const [fecha, setFecha] = useState(hoy());
-  const [sep, setSep] = useState("auto");
+  const [fecha, setFecha] = useState(fechaInicial || hoy());
+  const [sep, setSep] = useState(textoInicial ? ";" : "auto");
   const [cab, setCab] = useState(false);
-  const [col, setCol] = useState({ descripcion: "1", precio: "2", codigo: "", descuento: "" });
+  const [col, setCol] = useState({ descripcion: "1", precio: "2", codigo: textoInicial ? "3" : "", descuento: "" });
   const [res, setRes] = useState<ResultadoLista | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,7 +140,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
     enviar(false, nuevo);
   }
 
-  async function enviar(aplicar: boolean, vin: Record<number, number> = vinculos) {
+  async function enviar(aplicar: boolean, vin: Record<number, number> = vinculos, registrar = false) {
     setBusy(true); setError(null);
     const s = sep === "auto" ? detectar(texto) : sep;
     // "2 o más espacios": se pasa a tabulaciones para el lector CSV.
@@ -143,7 +153,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
     try {
       const r = await fetch("/api/admin/listas/importar", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar, vinculos_confirmados: vin }),
+        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar, registrar, vinculos_confirmados: vin, lista_con_iva: conIva, lista_iva_pct: conIva ? Number(ivaLista) : undefined }),
       });
       const j = await r.json();
       if (!r.ok) setError(j.errores?.join(" · ") || j.error || `Error ${r.status}`);
@@ -197,6 +207,18 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="sm:col-span-2"><span className={etiqueta}>Nombre de la lista</span><input className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
           <label><span className={etiqueta}>Fecha de la lista</span><input type="date" className={inputCls} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
+          <div className="flex flex-wrap items-center gap-2 text-sm sm:col-span-3">
+            <span>La lista trae precios con IVA incluido:</span>
+            <select className={inputCls + " max-w-[90px]"} value={conIva ? "si" : "no"} onChange={(e) => { setConIva(e.target.value === "si"); setRes(null); }}>
+              <option value="no">No</option><option value="si">Sí</option>
+            </select>
+            {conIva && (
+              <select className={inputCls + " max-w-[110px]"} aria-label="Alícuota del IVA incluido" value={ivaLista} onChange={(e) => { setIvaLista(e.target.value); setRes(null); }}>
+                {ALICUOTAS_IVA.map((a) => <option key={a} value={a}>{String(a).replace(".", ",")}%</option>)}
+              </select>
+            )}
+            <span className="text-xs text-muted">{conIva ? `El costo base es precio ÷ ${(1 + Number(ivaLista) / 100).toLocaleString("es-AR", { maximumFractionDigits: 3 })}.` : "El costo base es el precio de la lista."}</span>
+          </div>
         </div>
         <textarea rows={8} className={inputCls + " font-mono text-xs"} value={texto} onChange={(e) => { setTexto(e.target.value); setRes(null); setVinculos({}); }}
           placeholder={"Cat Chow Adulto Carne 15kg;45000\nDog Chow Cachorro 21kg;52300,50"} />
@@ -271,6 +293,8 @@ export default function CargarLista({ proveedor, onCerrar, onListo }: {
         <div className="flex gap-2">
           <button onClick={onCerrar} className={btn + " flex-1"}>Cerrar</button>
           <button onClick={() => enviar(false)} disabled={!texto.trim() || busy} className={btn + " flex-1"}>{busy ? "Procesando…" : "Simular"}</button>
+          <button onClick={() => enviar(false, vinculos, true)} disabled={!texto.trim() || busy} className={btn + " flex-1"}
+            title="Deja la lista cargada con sus productos y la comparación; no cambia costos ni precios">Cargar lista (pendiente de confirmar)</button>
           <button onClick={() => enviar(true)} disabled={!res || res.estado !== "simulado" || !aAplicar || busy} className={btnPrimary + " flex-1"}>
             Aplicar {aAplicar ? `(${aAplicar})` : ""}
           </button>

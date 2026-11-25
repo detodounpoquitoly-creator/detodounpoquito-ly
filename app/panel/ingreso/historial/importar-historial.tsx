@@ -136,7 +136,7 @@ export default function ImportarHistorial() {
     const payload = {
       producto: {
         codigo_interno: codNuevo(),
-        nombre: f.nombre, categoria: f.categoria || "ARTÍCULOS", tiene_iva: true,
+        nombre: f.nombre, categoria: f.categoria || "ARTÍCULOS", tiene_iva: true, iva_pct: 21,
         codigo_ean: /^\d{6,14}$/.test(f.ean) ? f.ean : null,
         stock_actual: Math.max(0, Math.round(f.stock ?? 0)),
       },

@@ -648,6 +648,7 @@ export type Database = {
           numero_documento: string | null
           precio_unitario: number
           tipo_fuente: string
+          usuario_responsable: string | null
         }
         Insert: {
           cantidad_unitaria?: number | null
@@ -660,6 +661,7 @@ export type Database = {
           numero_documento?: string | null
           precio_unitario: number
           tipo_fuente: string
+          usuario_responsable?: string | null
         }
         Update: {
           cantidad_unitaria?: number | null
@@ -672,6 +674,7 @@ export type Database = {
           numero_documento?: string | null
           precio_unitario?: number
           tipo_fuente?: string
+          usuario_responsable?: string | null
         }
         Relationships: [
           {
@@ -1953,7 +1956,11 @@ export type Database = {
       v_costos_comprobante: {
         Row: {
           costo_actual: number | null
+          costo_actual_efectivo: number | null
+          costo_base: number | null
           costo_comprobante: number | null
+          costo_comprobante_bruto: number | null
+          descuento_pct: number | null
           fecha_comprobante: string | null
           id_comprobante: number | null
           id_item: number | null
@@ -2005,7 +2012,8 @@ export type Database = {
         Args: { p_productos: number[] }
         Returns: number
       }
-      aplicar_cta_cte: { Args: { p_simular?: boolean }; Returns: Json }
+      aplicar_cta_cte: { Args: { p_simular?: boolean; p_id_comprobante?: number }; Returns: Json }
+      signo_cta_cte_comprobante: { Args: { p_id_proveedor: number; p_tipo: string }; Returns: number }
       cambiar_estado_pedido: {
         Args: { p_estado: string; p_id_venta: number; p_motivo?: string }
         Returns: undefined
@@ -2158,6 +2166,7 @@ export type Database = {
         | {
             Args: {
               p_accion: string
+              p_costo?: boolean
               p_cta_cte?: boolean
               p_id: number
               p_nota?: string

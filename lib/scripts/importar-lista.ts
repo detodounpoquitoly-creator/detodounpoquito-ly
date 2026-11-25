@@ -13,7 +13,8 @@
 // Requiere el cliente con sesión de administrador (las políticas de precios/productos exigen es_admin).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
-import { costoConDescuento, costoConImpuestos, IVA_PCT, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, TOLERANCIA_LISTA, type MargenCategoria } from "@/lib/reglas-precios";
+import { calcular, IVA_DEFAULT, ivaDeProducto } from "@/lib/calculos-costos";
+import { ALICUOTAS_IVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, TOLERANCIA_LISTA, type MargenCategoria } from "@/lib/reglas-precios";
 
 type Sb = SupabaseClient<Database>;
 type MapeoRow = Database["public"]["Tables"]["configuraciones_mapeo"]["Row"];
@@ -31,7 +32,12 @@ export type EntradaLista = {
   vinculos_confirmados?: Record<number, number>;
   // La lista trae precios finales con IVA (21%): el costo neto se obtiene dividiendo por 1,21.
   lista_con_iva?: boolean;
+  // Alícuota del IVA incluido en la lista (10,5 / 21 / 27). Sin valor válido: 21 (como antes).
+  lista_iva_pct?: number;
 };
+
+export const ivaDeLista = (e: { lista_iva_pct?: unknown }) =>
+  (ALICUOTAS_IVA as readonly number[]).includes(Number(e.lista_iva_pct)) ? Number(e.lista_iva_pct) : IVA_PCT;
 
 // baja: el costo de la lista es menor al actual. No se aplica: queda para confirmar en Productos (filtro "Costo bajó",
 // vista v_costos_bajaron), que lee el precio de la lista de historial_costos_producto.
@@ -146,6 +152,15 @@ export function sugerir(descripcion: string, candidatos: { id_producto: number; 
   return [...mejor.values()].sort((x, y) => y.score - x.score).slice(0, max);
 }
 
+// Descuento de lista que se propaga al producto: solo si 0 < D% <= 40 (mismo tope que resolver_comprobante). 0 o vacío = 0%: no se toca.
+const descuentoPropagable = (d: number) => (Number(d) > 0 && Number(d) <= 40 ? Number(d) : null);
+// Total Y = X − X·D% + X·IVA% + X·IB% + X·PI% (misma regla única de lib/calculos-costos.ts).
+const totalY = (x: number, d: number, p: { iva_pct?: unknown; tiene_iva?: boolean; percepcion_pct?: unknown; retencion_pct?: unknown }) =>
+  calcular({
+    X: x, descPct: d,
+    ivaPct: ivaDeProducto(p),
+    piibbPct: Number(p.percepcion_pct) || 0, pivaPct: Number(p.retencion_pct) || 0,
+  }).total;
 export const UMBRAL_SOSPECHOSA = 50; // % de cambio de costo (mismo criterio que CostosComprobantes)
 const MAX_FILAS = 5000;
 const LOTE = 200;
@@ -221,7 +236,8 @@ async function enLotes<T>(ids: number[], f: (lote: number[]) => PromiseLike<{ da
   return out;
 }
 
-export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op: { aplicar?: boolean } = {}): Promise<ResultadoLista> {
+// registrar: deja la lista cargada (un renglón por producto nuestro, con su IdLista) sin aplicar costos ni precios.
+export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op: { aplicar?: boolean; registrar?: { id_lista: string } } = {}): Promise<ResultadoLista> {
   const sb = cliente as unknown as Sb;
   const fin = (estado: ResultadoLista["estado"], filas: FilaLista[] = [], errores: string[] = []): ResultadoLista => {
     const resumen: ResultadoLista["resumen"] = {};
@@ -358,12 +374,17 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (!p) { f.estado = "invalida"; f.detalle = "El producto vinculado no existe"; continue; }
     const pr = precioPorId.get(p.id_producto);
     f.producto = p.nombre;
-    f.costo_anterior = pr ? Number(pr.costo_unitario) : 0;
-    const netoLista = costoConDescuento(f.precio_lista!, f.descuento_pct);
-    f.costo_nuevo = e.lista_con_iva ? Math.round((netoLista / (1 + IVA_PCT / 100)) * 100) / 100 : netoLista;
+    // Costo base LIMPIO (X): precio de lista sin descuento y, si la lista trae IVA, sin IVA. Se compara contra productos.costo_base
+    // (no contra precios.costo_unitario, que es el Total Y). Sin costo_base previo => "sin costo previo" (0), no se inventa comparación.
+    f.costo_anterior = Number(p.costo_base) > 0 ? Number(p.costo_base) : 0;
+    f.costo_nuevo = e.lista_con_iva ? Math.round((f.precio_lista! / (1 + ivaDeLista(e) / 100)) * 100) / 100 : f.precio_lista!;
     f.precio_publico_anterior = pr ? Number(pr.precio_publico) : 0;
     f.variacion_costo_pct = f.costo_anterior > 0 ? r2((f.costo_nuevo / f.costo_anterior - 1) * 100) : null;
-    if (f.costo_anterior > 0 && Math.abs(f.costo_nuevo - f.costo_anterior) < 0.005) { f.estado = "sin_cambio"; f.detalle = "El costo ya coincide"; continue; }
+    // Un descuento de lista válido (0 < D% <= 40) y distinto del del producto se propaga a futuro aunque el costo base no cambie.
+    // 0 o vacío = 0%: no se inventa ni se borra ningún descuento existente.
+    const dNuevo = descuentoPropagable(f.descuento_pct);
+    const soloDescuento = dNuevo != null && Math.abs(dNuevo - (Number(p.descuento_pct) || 0)) > 0.005;
+    if (f.costo_anterior > 0 && Math.abs(f.costo_nuevo - f.costo_anterior) < 0.005 && !soloDescuento) { f.estado = "sin_cambio"; f.detalle = "El costo ya coincide"; continue; }
     if (f.costo_anterior > 0 && f.costo_nuevo < f.costo_anterior * (1 - TOLERANCIA_LISTA)) {
       f.estado = "baja";
       f.detalle = `El costo baja ${f.variacion_costo_pct}% (${f.costo_anterior} → ${f.costo_nuevo}): no se aplica, ` +
@@ -378,13 +399,30 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     f.margen = actual > 0 ? actual : sug;
     f.margen_origen = actual > 0 ? "actual" : sug !== null ? "categoria" : null;
     if (f.margen === null || f.margen <= 0) { f.estado = "sin_margen"; f.detalle = `Sin margen en el producto ni en margenes_categoria para ${p.categoria}${p.es_fraccion ? ` / ${p.tipo_fraccion}` : ""}`; continue; }
-    f.precio_publico_nuevo = precioPublico(costoConImpuestos(f.costo_nuevo, p), f.margen);
+    f.precio_publico_nuevo = precioPublico(totalY(f.costo_nuevo, descuentoPropagable(f.descuento_pct) ?? (Number(p.descuento_pct) || 0), p), f.margen);
     f.precio_reventa_nuevo = precioReventa(f.precio_publico_nuevo, pctReventa(p.categoria));
     f.tipo_cambio = f.precio_publico_nuevo > f.precio_publico_anterior ? "AUMENTO_GENERAL" : f.precio_publico_nuevo < f.precio_publico_anterior ? "DESCUENTO" : null;
     f.detalle = `Costo ${f.costo_anterior} → ${f.costo_nuevo}; público ${f.precio_publico_anterior} → ${f.precio_publico_nuevo} (margen ${f.margen}% ${f.margen_origen === "actual" ? "del producto" : "de la categoría"})`;
   }
 
   if (!op.aplicar) {
+    // Cargar la lista: solo los productos nuestros (con alias de este proveedor); lo demás se ignora.
+    if (op.registrar) {
+      const usuarioReg = (e.usuario?.trim() || "importador-listas").slice(0, 150);
+      const reg = filas
+        .filter((f) => f.id_producto && f.precio_lista != null && conAlias.has(f.id_producto) && ["aplicar", "sin_cambio", "baja", "sospechosa", "sin_margen"].includes(f.estado))
+        .map((f) => ({
+          // Precio de la lista SIN restarle el descuento (regla de Ly: el costo base no resta el descuento; el descuento va aparte).
+          id_producto: f.id_producto!, id_proveedor: e.id_proveedor,
+          precio_unitario: e.lista_con_iva ? Math.round((f.precio_lista! / (1 + ivaDeLista(e) / 100)) * 100) / 100 : f.precio_lista!,
+          descuento_pct: f.descuento_pct,
+          fecha_documento: e.fecha_lista, tipo_fuente: "lista", numero_documento: op.registrar!.id_lista.slice(0, 50), usuario_responsable: usuarioReg,
+        }));
+      if (reg.length) {
+        const h = await sb.from("historial_costos_producto").upsert(reg, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true });
+        if (h.error) return fin("invalido", filas, ["historial_costos_producto: " + h.error.message]);
+      }
+    }
     const pendientes = filas.some((f) => f.estado === "sugerida" || f.estado === "sin_vincular");
     return { ...fin("simulado", filas), catalogo: pendientes ? catalogo : undefined };
   }
@@ -400,7 +438,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     if (f.estado === "baja" && conAlias.has(f.id_producto!)) {
       const h = await sb.from("historial_costos_producto").upsert({
         id_producto: f.id_producto!, id_proveedor: e.id_proveedor, precio_unitario: f.costo_nuevo!, descuento_pct: f.descuento_pct, fecha_documento: e.fecha_lista,
-        tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
+        tipo_fuente: "lista", numero_documento: nombre.slice(0, 50), usuario_responsable: usuario,
       }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true });
       if (h.error) { f.estado = "error"; f.detalle = "historial_costos_producto: " + h.error.message; fallas++; }
       continue;
@@ -415,9 +453,10 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
       conAlias.add(id);
     }
     const pr = precioPorId.get(id);
-    const base = costoConImpuestos(costo, prodPorId.get(id)!);
+    const dProp = descuentoPropagable(f.descuento_pct);
+    const base = totalY(costo, dProp ?? (Number(prodPorId.get(id)!.descuento_pct) || 0), prodPorId.get(id)!); // Total Y: lo que va a precios.costo_unitario
     const valores = {
-      costo_unitario: costo, margen_publico: r2(margenDe(pub, base)), precio_publico: pub,
+      costo_unitario: r2(base), margen_publico: r2(margenDe(pub, base)), precio_publico: pub,
       margen_reventa: r2(margenDe(rev, base)), precio_reventa: rev, fecha_actualizacion: ahora,
     };
     const w = pr
@@ -430,8 +469,11 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     const eanNuevo = f.codigo && /^\d{12,14}$/.test(f.codigo) && !prodPorId.get(id)!.codigo_ean && !porEan.has(f.codigo) && !eanAsignados.has(f.codigo) ? f.codigo : null;
     if (eanNuevo) { eanAsignados.add(eanNuevo); porEan.set(eanNuevo, id); }
     const pasos = await Promise.all([
-      sb.from("productos").update({ precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario, ...(eanNuevo ? { codigo_ean: eanNuevo } : {}) }).eq("id_producto", id),
-      sb.from("historial_costos").insert({ id_producto: id, costo_anterior: f.costo_anterior ?? 0, costo_nuevo: costo, origen_cambio: `LISTA ${nombre}`.slice(0, 50), usuario_responsable: usuario }),
+      sb.from("productos").update({ costo_base: costo, ...(dProp != null ? { descuento_pct: dProp } : {}), precio_referencia: false, fecha_actualizacion: ahora, usuario_actualizacion: usuario, ...(eanNuevo ? { codigo_ean: eanNuevo } : {}) }).eq("id_producto", id),
+      // Si solo cambió el descuento (el costo base es el mismo) no se registra un cambio de costo inexistente.
+      (f.costo_anterior ?? 0) > 0 && Math.abs(costo - (f.costo_anterior ?? 0)) < 0.005
+        ? Promise.resolve({ error: null })
+        : sb.from("historial_costos").insert({ id_producto: id, costo_anterior: f.costo_anterior ?? 0, costo_nuevo: costo, origen_cambio: `LISTA ${nombre}`.slice(0, 50), usuario_responsable: usuario }),
       f.tipo_cambio
         ? sb.from("historial_precios").insert({
             id_producto: id, precio_anterior: f.precio_publico_anterior || null, precio_nuevo: pub, tipo_cambio: f.tipo_cambio,
@@ -443,7 +485,7 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
       conAlias.has(id)
         ? sb.from("historial_costos_producto").upsert({
             id_producto: id, id_proveedor: e.id_proveedor, precio_unitario: costo, descuento_pct: f.descuento_pct, fecha_documento: e.fecha_lista,
-            tipo_fuente: "lista", numero_documento: nombre.slice(0, 50),
+            tipo_fuente: "lista", numero_documento: nombre.slice(0, 50), usuario_responsable: usuario,
           }, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true })
         : Promise.resolve({ error: null }),
     ]);

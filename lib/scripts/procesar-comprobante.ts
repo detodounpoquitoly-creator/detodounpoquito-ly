@@ -4,7 +4,7 @@
 //   auth.uid() (es_admin / tiene_permiso): el cliente DEBE tener la sesión de un administrador. Con service_role
 //   auth.uid() es null y las RPCs responden "No autorizado".
 // - aplicar_cta_cte y v_costos_comprobante solo toman comprobantes en estado APROBADO.
-// - aplicar_cta_cte no recibe comprobante: aplica TODOS los APROBADO pendientes (salvo id_proveedor 3).
+// - aplicar_cta_cte no recibe comprobante: aplica TODOS los APROBADO pendientes (sin exclusión por proveedor).
 // - ingresar_mercaderia no es idempotente: suma cada vez que se llama.
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -85,7 +85,6 @@ export type Conciliacion = {
   pendientes_otros_proveedores: number;
 };
 
-const PROVEEDOR_EXCLUIDO_CTA_CTE = 3; // aplicar_cta_cte lo excluye (c.id_proveedor <> 3)
 const MUESTRA_HUECOS = 20;
 
 const partesNumero = (n: string) => {
@@ -343,7 +342,7 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   }
 
   // 7. Aprobación: requisito de aplicar_cta_cte y de v_costos_comprobante.
-  const apr = await sb.rpc("resolver_comprobante", { p_id: idComp, p_accion: "APROBAR", p_nota: "Aprobado por proceso automático", ...imputa });
+  const apr = await sb.rpc("resolver_comprobante", { p_id: idComp, p_accion: "APROBAR", p_nota: "Aprobado por proceso automático", ...imputa, p_costo: op.actualizarCostos === true });
   if (apr.error) { paso("aprobar", false, apr.error.message); return { estado: "error", id_comprobante: idComp, pasos }; }
   const flags = await sb.from("comprobantes_compra").select("imputa_cta_cte, imputa_stock, cta_cte_aplicada_at").eq("id_comprobante", idComp).single();
   if (flags.error) { paso("aprobar", false, flags.error.message); return { estado: "error", id_comprobante: idComp, pasos }; }
@@ -353,7 +352,6 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   // (aplicar_cta_cte es global). Si no coincide no se frena: se audita la numeración, se registra la
   // conciliación y el flujo sigue con stock y costos.
   if (!flags.data.imputa_cta_cte) paso("aplicar_cta_cte", true, "No imputa a cuenta corriente.");
-  else if (d.id_proveedor === PROVEEDOR_EXCLUIDO_CTA_CTE) paso("aplicar_cta_cte", true, "aplicar_cta_cte excluye al proveedor 3.");
   // En algunas bases resolver_comprobante(APROBAR) ya imputa el asiento y marca cta_cte_aplicada_at (con las
   // mismas reglas). Ahí la simulación ve 0 pendientes y antes se guardaba una conciliación falsa: se saltea.
   else if (flags.data.cta_cte_aplicada_at) paso("aplicar_cta_cte", true, "Ya imputado a cuenta corriente al aprobar.");
@@ -363,8 +361,9 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     else {
       const r = (sim.data ?? {}) as Partial<Simulacion>;
       const s: Simulacion = { comprobantes: Number(r.comprobantes ?? 0), ya_estaban: Number(r.ya_estaban ?? 0), deuda_neta: Number(r.deuda_neta ?? 0) };
-      // aplicar_cta_cte resta las NOTA_CREDITO% y suma el resto.
-      const esperado = tipo.startsWith("NOTA_CREDITO") ? -d.total_comprobante : d.total_comprobante;
+      // El signo lo define la base: debe (+1) suma deuda; haber (-1: notas de crédito, transferencias, recibos) la resta.
+      const sg = await sb.rpc("signo_cta_cte_comprobante", { p_id_proveedor: d.id_proveedor, p_tipo: tipo });
+      const esperado = Number(sg.data ?? 0) * d.total_comprobante;
       const coincide = s.comprobantes === 1 && s.ya_estaban === 0 && Math.abs(s.deuda_neta - esperado) <= 0.005;
       if (coincide) {
         const real = await sb.rpc("aplicar_cta_cte", { p_simular: false });
@@ -402,7 +401,8 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
 
   // 10. Costos: v_costos_comprobante excluye NOTA_%; toma el último comprobante APROBADO de cada producto.
   if (tipo.startsWith("NOTA_")) paso("aplicar_costos_comprobantes", true, "Las notas no actualizan costos.");
-  else if (op.actualizarCostos === false) paso("aplicar_costos_comprobantes", true, "Costos no actualizados (tilde desactivada).");
+  // Costos: solo con confirmación previa explícita (actualizarCostos === true). Por defecto NO se aplican.
+  else if (op.actualizarCostos !== true) paso("aplicar_costos_comprobantes", true, "Costos no actualizados (falta confirmación explícita).");
   else {
     const descartados = new Set(op.productosSinCosto ?? []);
     const ids = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => !!x && !descartados.has(x)))];

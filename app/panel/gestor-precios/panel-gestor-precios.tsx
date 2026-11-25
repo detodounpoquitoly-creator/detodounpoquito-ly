@@ -92,16 +92,32 @@ export default function GestorPreciosPage() {
       setAumentoError("Ingresa un porcentaje");
       return;
     }
+    // Confirmación previa: el aumento REEMPLAZA precios de venta vigentes (solo a futuro; el historial anterior no se toca).
     setAumentoLoading(true);
     setAumentoError(null);
     try {
-      const res = await fetch("/api/admin/precios/aplicar-aumento", {
+      // 1) Vista previa: el servidor no escribe sin `confirmado: true` y devuelve el resumen de impacto.
+      const previa = await fetch("/api/admin/precios/aplicar-aumento", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(aumentoForm),
       });
-      if (!res.ok) throw new Error(`Error ${res.status}`);
-      await res.json();
+      if (!previa.ok) throw new Error(`Error ${previa.status}`);
+      const resumen = await previa.json();
+      if (resumen.requiere_confirmacion) {
+        const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
+        const ok = window.confirm(
+          `Aumento de ${resumen.porcentaje_aumento}% sobre 1 producto:\nPrecio actual: ${money(resumen.precio_anterior)} → nuevo: ${money(resumen.precio_nuevo)}\n\nReemplaza el precio de venta vigente (solo a futuro; queda registro en el historial de precios).\n¿Es a propósito o fue sin querer? Aceptar = aplicar · Cancelar = no tocar nada.`);
+        if (!ok) { setAumentoLoading(false); return; }
+        // 2) Confirmación explícita.
+        const res = await fetch("/api/admin/precios/aplicar-aumento", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...aumentoForm, confirmado: true }),
+        });
+        if (!res.ok) throw new Error(`Error ${res.status}`);
+        await res.json();
+      }
       setShowAumentoModal(false);
       setAumentoForm({ id_producto: 0, porcentaje_aumento: 0, motivo: "" });
       cargarProductos();

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
-import { opcionesPresentacion, costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA } from "@/lib/reglas-precios";
+import { opcionesPresentacion, costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA, IDS_ENVASES, etiquetaPresentacion, nombreHijo, costoBolsaLimpio } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
 import { traerTodo } from "@/lib/supabase/todo";
 import { mensajeError } from "@/lib/mensaje-error";
@@ -26,6 +26,8 @@ type Form = {
   percepcion_pct: number;
   retencion_pct: number;
   descuento_pct: number;
+  costo_base?: number | null;
+  iva_pct?: number | null;
   comprar: number;
   es_insumo: boolean;
   seccion?: string;
@@ -96,10 +98,7 @@ const SECCIONES = [
   "Saphirus",
   "Walker",
 ] as const;
-// Rótulo de una presentación: químicos muestran volumen (250 cm³, 500 cm³, 1 L, 5 L); el resto, xN.
-const ROTULO_QUIMICO: Record<number, string> = { 250: "250 cm³", 500: "500 cm³", 1: "1 L", 5: "5 L" };
-const etiquetaPresentacion = (categoria: string | null | undefined, n: number) =>
-  String(categoria ?? "").trim().toUpperCase() === "QUÍMICOS" ? (ROTULO_QUIMICO[n] ?? `x${n}`) : `x${n}`;
+// Rótulo y nombre de las presentaciones: ver etiquetaPresentacion / nombreHijo en lib/reglas-precios.ts.
 
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const btn = "rounded-md border border-line px-3 py-2 text-sm hover:bg-hover";
@@ -154,11 +153,11 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     const { p, n } = vistaPrevia;
     setVistaPrevia(null);
     if (!(p.cantidad_fraccion && p.cantidad_fraccion > 0)) return;
-    const pr = presentacionFraccion(margenes, { costoBolsa: p.costo_unitario, contenidoBolsa: p.cantidad_fraccion, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p });
+    const pr = presentacionFraccion(margenes, { costoBolsa: costoBolsaLimpio(p), contenidoBolsa: p.cantidad_fraccion, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p, envases });
     try {
       const res = await fetch("/api/stock/nuevo", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fraccion: { nombre: `${p.nombre.trim()} — x${n}${p.tipo_fraccion ? " " + p.tipo_fraccion : ""}`, cantidad: n, costo: pr.costo, precioPublico: pr.precio, precioReventa: pr.reventa }, id_producto_padre: p.id_producto }),
+        body: JSON.stringify({ fraccion: { nombre: nombreHijo(p.nombre, p.categoria, n, p.tipo_fraccion), cantidad: n, costo: pr.costo, precioPublico: pr.precio, precioReventa: pr.reventa }, id_producto_padre: p.id_producto }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
       setMsg(`Creada x${n} de ${p.nombre} (con la foto del padre).`);
@@ -176,6 +175,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
   const [msg, setMsg] = useState("");
   const [acc, setAcc] = useState<{ rol: string; permisos: string[] } | null>(null);
   const [margenes, setMargenes] = useState<{ categoria: string; presentacion: string; margen: number }[]>([]);
+  const [envases, setEnvases] = useState<Record<number, number>>({}); // Total Y actual de los envases de químicos (solo lectura)
   // Último precio de lista por producto (historial_costos_producto, tipo_fuente 'lista').
   const [listas, setListas] = useState<Map<number, { precio: number; fecha: string }>>(new Map());
   // Bajas de costo sin decidir (v_costos_bajaron): no se aplican solas.
@@ -276,6 +276,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       .then((r) => { const m = new Map<number, { precio: number; fecha: string }>(); for (const x of r.data ?? []) if (!m.has(x.id_producto)) m.set(x.id_producto, { precio: Number(x.precio_unitario), fecha: x.fecha_documento }); setListas(m); });
     if (can("productos.costos")) { cargarBajas(); cargarAlzas(); cargarCambios(); }
     cargarProveedores();
+    if (can("productos.costos")) sb.from("precios").select("id_producto,costo_unitario").in("id_producto", IDS_ENVASES).then((r) => setEnvases(Object.fromEntries((r.data ?? []).map((x: { id_producto: number; costo_unitario: number | string | null }) => [x.id_producto, Number(x.costo_unitario) || 0]))));
     if (can("productos.costos")) sb.from("margenes_categoria").select("categoria,presentacion,margen").then((r) => setMargenes((r.data ?? []).map((m: { categoria: string; presentacion: string; margen: number | string }) => ({ ...m, margen: Number(m.margen) }))));
   }, [acc]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -473,7 +474,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     const prod: Record<string, unknown> = sello();
     if (can("productos.datos")) Object.assign(prod, {
       codigo_interno: f.codigo_interno, nombre: f.nombre, categoria: f.categoria,
-      marca: f.marca || null, descripcion: f.descripcion || null, tiene_iva: f.tiene_iva,
+      marca: f.marca || null, descripcion: f.descripcion || null, tiene_iva: f.tiene_iva, iva_pct: f.tiene_iva ? 21 : 0,
       es_fraccion: f.es_fraccion, tipo_fraccion: f.tipo_fraccion || null, cantidad_fraccion: f.cantidad_fraccion || null,
     });
     if (can("productos.imagen")) prod.imagen_url = f.imagen_url || null;
@@ -514,10 +515,10 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     if (f.cantidad_fraccion && f.cantidad_fraccion > 0 && !f.id_producto_padre && can("productos.datos")) {
       const nuevas = opcionesPresentacion(f.categoria, f.cantidad_fraccion).filter((n) => presSel.includes(n) && !items.some((i) => i.id_producto_padre === id && i.cantidad_fraccion === n));
       for (const n of nuevas) {
-        const pr = presentacionFraccion(margenes, { costoBolsa: f.costo_unitario, contenidoBolsa: f.cantidad_fraccion, n, categoria: f.categoria, tipo: f.tipo_fraccion || null, impuestos: f });
+        const pr = presentacionFraccion(margenes, { costoBolsa: costoBolsaLimpio(f), contenidoBolsa: f.cantidad_fraccion, n, categoria: f.categoria, tipo: f.tipo_fraccion || null, impuestos: f, envases });
         const res = await fetch("/api/stock/nuevo", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fraccion: { nombre: `${f.nombre.trim()} — x${n} ${f.tipo_fraccion}`, cantidad: n, costo: pr.costo, precioPublico: pr.precio, precioReventa: pr.reventa }, id_producto_padre: id }),
+          body: JSON.stringify({ fraccion: { nombre: nombreHijo(f.nombre, f.categoria, n, f.tipo_fraccion), cantidad: n, costo: pr.costo, precioPublico: pr.precio, precioReventa: pr.reventa }, id_producto_padre: id }),
         });
         if (!res.ok) hijas.push(`x${n}: ${(await res.json().catch(() => ({}))).error ?? res.status}`);
       }
@@ -620,7 +621,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     const updatesPrec: Record<string, unknown> = { fecha_actualizacion: new Date().toISOString() };
 
     if (campo === "costo_unitario") updatesPrec.costo_unitario = valor;
-    else if (campo === "tiene_iva") updatesProd.tiene_iva = valor;
+    else if (campo === "tiene_iva") { updatesProd.tiene_iva = valor; updatesProd.iva_pct = valor ? 21 : 0; }
     else if (campo === "percepcion_pct") updatesProd.percepcion_pct = valor;
     else if (campo === "retencion_pct") updatesProd.retencion_pct = valor;
     else if (campo === "precio_publico") updatesPrec.precio_publico = Number(valor);
@@ -1179,7 +1180,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
       {vistaPrevia && (() => {
         const { p, n } = vistaPrevia;
         const cant = Number(p.cantidad_fraccion);
-        const pr = presentacionFraccion(margenes, { costoBolsa: p.costo_unitario, contenidoBolsa: cant, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p });
+        const pr = presentacionFraccion(margenes, { costoBolsa: costoBolsaLimpio(p), contenidoBolsa: cant, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p, envases });
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
             <div className="w-full max-w-lg space-y-3 rounded-lg border border-line bg-panel p-4">
@@ -1188,7 +1189,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
               <div className="space-y-1 rounded-md border border-line p-3 text-sm">
                 <div className="flex justify-between"><span>Cant. (cantidad base)</span><b className="font-mono">{cant}</b></div>
                 <div className="flex justify-between"><span>Presentación a crear</span><b className="font-mono">{etiquetaPresentacion(p.categoria, n)}</b></div>
-                <div className="flex justify-between"><span>Nombre del hijo</span><b className="truncate pl-3">{`${p.nombre.trim()} — x${n}${p.tipo_fraccion ? " " + p.tipo_fraccion : ""}`}</b></div>
+                <div className="flex justify-between"><span>Nombre del hijo</span><b className="truncate pl-3">{nombreHijo(p.nombre, p.categoria, n, p.tipo_fraccion)}</b></div>
                 {can("productos.costos") && (
                   <div className="flex justify-between"><span>Costo del hijo</span><b className="font-mono">{pr.costo > 0 ? "$" + pr.costo.toLocaleString("es-AR") : "—"}</b></div>
                 )}
@@ -1267,13 +1268,13 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <div className="space-y-1">
                     {opcionesPresentacion(form.categoria, form.cantidad_fraccion).map((n) => {
                       const existe = items.find((i) => i.id_producto_padre === form.id_producto && i.cantidad_fraccion === n);
-                      const pr = presentacionFraccion(margenes, { costoBolsa: form.costo_unitario, contenidoBolsa: form.cantidad_fraccion ?? 0, n, categoria: form.categoria, tipo: form.tipo_fraccion || null, impuestos: form });
+                      const pr = presentacionFraccion(margenes, { costoBolsa: costoBolsaLimpio(form), contenidoBolsa: form.cantidad_fraccion ?? 0, n, categoria: form.categoria, tipo: form.tipo_fraccion || null, impuestos: form, envases });
                       return (
                         <label key={n} className="grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-3 text-xs">
                           <input type="checkbox" className="accent-accent" disabled={!!existe || !can("productos.datos")}
                             checked={!!existe || presSel.includes(n)}
                             onChange={(e) => setPresSel((s) => (e.target.checked ? [...s, n] : s.filter((x) => x !== n)))} />
-                          <span className="truncate font-medium">{existe ? `✓ ${existe.nombre}` : `${form.nombre.trim() || "Producto"} — x${n} ${form.tipo_fraccion}`}</span>
+                          <span className="truncate font-medium">{existe ? `✓ ${existe.nombre}` : nombreHijo(form.nombre || "Producto", form.categoria, n, form.tipo_fraccion)}</span>
                           <span className="font-mono text-muted">
                             {existe ? "guardada" : `${can("productos.costos") ? `costo ${pr.costo > 0 ? "$" + pr.costo.toLocaleString("es-AR") : "—"}` : ""}${can("productos.precios") ? ` · ${pr.precio > 0 ? "$" + pr.precio.toLocaleString("es-AR") : "sin precio"}` : ""}`}
                           </span>

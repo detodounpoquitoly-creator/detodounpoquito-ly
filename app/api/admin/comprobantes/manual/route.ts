@@ -11,7 +11,7 @@ import { procesarComprobante, type ItemComprobante } from '@/lib/scripts/procesa
 //        iva?: number|null, percepciones?: number|null, retencion?: { tipo, importe } | null, items: ItemComprobante[], aprobar? }
 // - El proveedor se busca por CUIT y, si no existe, se crea.
 // - Los ítems se vinculan por alias y pasan por procesarComprobante (duplicados, cuadre, revisión).
-// - La retención no tiene columna en comprobantes_compra y no integra el total de la factura: queda en nota_revision.
+// - La retención no integra el total de la factura: el importe se guarda en comprobantes_compra.retenciones y la nota_revision conserva el tipo.
 // Pagos: tipo_comprobante PAGO o TRANSFERENCIA + { importe, medio?, referencia?, observaciones? }. Van por
 // registrar_movimiento_proveedor (resta la deuda, registra pagos_proveedor y auditoría) y salen en el Haber de la cuenta.
 const TIPOS_PAGO = ['PAGO', 'TRANSFERENCIA'] as const;
@@ -72,16 +72,20 @@ export async function POST(request: NextRequest) {
     total_comprobante: Math.round((subtotal + iva + perc) * 100) / 100,
     items: Array.isArray(b.items) ? b.items : [],
     usuario_responsable: nombre || user.email || 'admin',
-  }, { aprobar: b.aprobar === true, actualizarCostos: b.actualizar_costos !== false,
+  }, { aprobar: b.aprobar === true, actualizarCostos: b.actualizar_costos === true,
     productosSinCosto: Array.isArray(b.costos_descartados) ? b.costos_descartados.map(Number) : [],
     lectorIngresos: supabaseAdmin() });
 
   if (ret && res.id_comprobante && !['duplicado', 'invalido', 'sin_permiso', 'error'].includes(res.estado)) {
     const nota = `Retención ${ret.tipo}: $${ret.importe.toFixed(2)} (no incluida en el total)`;
     const actual = await sb.from('comprobantes_compra').select('nota_revision').eq('id_comprobante', res.id_comprobante).single();
-    const up = await sb.from('comprobantes_compra')
-      .update({ nota_revision: [actual.data?.nota_revision, nota].filter(Boolean).join(' · ') })
-      .eq('id_comprobante', res.id_comprobante);
+    const notaFinal = [actual.data?.nota_revision, nota].filter(Boolean).join(' · ');
+    // El importe va a la columna `retenciones` (a futuro, solo de este comprobante nuevo); la nota conserva el tipo (IIBB/IVA…),
+    // que la columna no guarda. Si la columna no existe en otro entorno, se guarda solo la nota.
+    let up = await sb.from('comprobantes_compra').update({ nota_revision: notaFinal, retenciones: ret.importe }).eq('id_comprobante', res.id_comprobante);
+    if (up.error && (up.error.code === '42703' || up.error.code === 'PGRST204')) {
+      up = await sb.from('comprobantes_compra').update({ nota_revision: notaFinal }).eq('id_comprobante', res.id_comprobante);
+    }
     res.pasos.push({ paso: 'retencion', ok: !up.error, detalle: up.error?.message ?? nota });
   }
 

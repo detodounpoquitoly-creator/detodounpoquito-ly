@@ -1,0 +1,142 @@
+// Total Y de las altas nuevas (precios.costo_unitario, criterio b): costo base − descuento + IVA + percepciones.
+// Función pura, sin base de datos: no escribe en producción.
+import { pathToFileURL } from "node:url";
+import assert from "node:assert/strict";
+import { REPO } from "./apoyo.mts";
+
+const { totalYAlta, calcular } = await import(pathToFileURL(`${REPO}/lib/calculos-costos.ts`).href);
+
+let ok = 0, fallos = 0;
+function caso(nombre: string, f: () => void) {
+  try { f(); ok++; console.log("OK   ", nombre); } catch (e) { fallos++; console.log("FALLO", nombre, (e as Error).message); }
+}
+
+caso("sin descuento (0 o vacío) no inventa descuento: 1000 + IVA 21% = 1210", () => {
+  assert.equal(totalYAlta({ costo_base: 1000, descuento_pct: 0, iva_pct: 21 }), 1210);
+  assert.equal(totalYAlta({ costo_base: 1000, descuento_pct: "", iva_pct: 21 }), 1210);
+  assert.equal(totalYAlta({ costo_base: 1000, iva_pct: 21 }), 1210);
+});
+caso("con descuento 10% e IVA 21%: 1000 − 100 + 210 = 1110", () => {
+  assert.equal(totalYAlta({ costo_base: 1000, descuento_pct: 10, iva_pct: 21 }), 1110);
+});
+caso("IVA 10,5 y 27 usan su alícuota", () => {
+  assert.equal(totalYAlta({ costo_base: 1000, iva_pct: 10.5 }), 1105);
+  assert.equal(totalYAlta({ costo_base: 1000, iva_pct: 27 }), 1270);
+});
+caso("IVA No (iva_pct 0) no suma IVA", () => {
+  assert.equal(totalYAlta({ costo_base: 1000, iva_pct: 0, tiene_iva: false }), 1000);
+});
+caso("percepciones suman sobre el costo base: 1000 + 21% + 3% + 1% = 1250", () => {
+  assert.equal(totalYAlta({ costo_base: 1000, iva_pct: 21, percepcion_pct: 3, retencion_pct: 1 }), 1250);
+});
+caso("misma fórmula que calcular() (importar-lista)", () => {
+  const y = calcular({ X: 837.5, descPct: 7, ivaPct: 21, piibbPct: 2, pivaPct: 1 }).total;
+  assert.equal(totalYAlta({ costo_base: 837.5, descuento_pct: 7, iva_pct: 21, percepcion_pct: 2, retencion_pct: 1 }), y);
+});
+caso("sin costo base devuelve el valor informado (no calcula)", () => {
+  assert.equal(totalYAlta({ costo_base: null, iva_pct: 21 }, 500), 500);
+  assert.equal(totalYAlta({ costo_base: 0, iva_pct: 21 }), 0);
+});
+
+// Presentaciones fraccionadas (x1/x3/x5) del formulario: su costo sale del Total Y de la bolsa, sin sumar impuestos dos veces.
+const { presentacionFraccion, costoFraccion } = await import(pathToFileURL(`${REPO}/lib/reglas-precios.ts`).href);
+const margenes = [{ categoria: "ALIMENTOS", presentacion: "x1", margen: 50 }];
+caso("fracción: costo = Y de la bolsa / contenido × n (IVA 21%, sin descuento)", () => {
+  const Y = totalYAlta({ costo_base: 1000, iva_pct: 21 });
+  const r = presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true, iva_pct: 21 } });
+  assert.equal(r.costo, costoFraccion(Y, 10, 1));
+  assert.equal(r.costo, 121);
+});
+caso("fracción: el precio usa el costo ya con impuestos (121 × 1,5 → 200)", () => {
+  const r = presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true, iva_pct: 21 } });
+  assert.equal(r.precio, 200);
+});
+caso("fracción: IVA No no suma IVA (100)", () => {
+  const r = presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: false, iva_pct: 0 } });
+  assert.equal(r.costo, 100);
+});
+caso("sugerencia posterior al alta: n=3 con IVA 10,5 = Y de la bolsa / contenido × 3 (sin sumar impuestos dos veces)", () => {
+  const Y = totalYAlta({ costo_base: 1000, iva_pct: 10.5 });
+  const r = presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 10, n: 3, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true, iva_pct: 10.5 } });
+  assert.equal(r.costo, costoFraccion(Y, 10, 3));
+  assert.equal(r.costo, 331.5);
+});
+caso("fracción: sin contenido o sin costo devuelve 0", () => {
+  assert.equal(presentacionFraccion(margenes, { costoBolsa: 1000, contenidoBolsa: 0, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: { tiene_iva: true } }).costo, 0);
+});
+
+// Químicos: presentaciones en litros (0,25 / 0,5 / 1 / 5) y envase al final del precio (su Total Y, sin margen extra).
+const R = await import(pathToFileURL(`${REPO}/lib/reglas-precios.ts`).href);
+const margQ = [
+  { categoria: "QUIMICOS", presentacion: "250 cc", margen: 55 }, { categoria: "QUIMICOS", presentacion: "500 cc", margen: 45 },
+  { categoria: "QUIMICOS", presentacion: "1 litro", margen: 35 }, { categoria: "QUIMICOS", presentacion: "5 litros", margen: 25 },
+];
+const envases = { 879: 307.34, 880: 308.55, 878: 363, 877: 1047.86 };
+const imp = { tiene_iva: true, iva_pct: 21 };
+caso("químicos: margen por cantidad en litros (0,25 → 250 cc, 0,5 → 500 cc, 1 → 1 litro, 5 → 5 litros)", () => {
+  const m = (c: number) => R.margenSugerido(margQ, { categoria: "QUÍMICOS", es_fraccion: true, tipo_fraccion: "litros", cantidad_fraccion: c });
+  assert.deepEqual([m(0.25), m(0.5), m(1), m(5)], [55, 45, 35, 25]);
+});
+caso("químicos: opciones de presentación en litros", () => {
+  assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", null), [0.25, 0.5, 1, 5]);
+  assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", null), [1, 3, 5]);
+});
+caso("costo de la bolsa desde la grilla: parte del costo limpio, aplica descuento solo si existe y deja el IVA para después (sin doble IVA)", () => {
+  assert.equal(R.costoBolsaLimpio({ costo_base: 1000, costo_unitario: 1210, descuento_pct: 0 }), 1000); // 0% = 0, y no usa el Total Y
+  assert.equal(R.costoBolsaLimpio({ costo_base: 1000, descuento_pct: 10 }), 900);
+  assert.equal(R.costoBolsaLimpio({ costo_base: null, costo_unitario: 800, descuento_pct: "" }), 800); // sin costo_base: costo de la grilla, sin inventar descuento
+  const r = R.presentacionFraccion(margQ, { costoBolsa: R.costoBolsaLimpio({ costo_base: 1000, descuento_pct: 0 }), contenidoBolsa: 10, n: 1, categoria: "QUÍMICOS", tipo: "litro", impuestos: imp });
+  assert.equal(r.costo, 121); // 1000 × 1,21 ÷ 10: el IVA se suma una sola vez
+});
+caso("presentaciones: no se ofrece la igual al contenido de la bolsa (bidón de 5 L no ofrece 5 L)", () => {
+  assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", 5), [0.25, 0.5, 1]);
+  assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", 20), [0.25, 0.5, 1, 5]);
+  assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", 1), [3, 5]);
+  assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", NaN), [1, 3, 5]); // sin contenido cargado: todas
+});
+caso("químicos: envases verificados por id (250cc 879, 500cc 880, 1L 878, 5L 877)", () => {
+  assert.deepEqual(R.ENVASE_QUIMICO, { 0.25: 879, 0.5: 880, 1: 878, 5: 877 });
+  assert.deepEqual([...R.IDS_ENVASES].sort(), [877, 878, 879, 880]);
+});
+caso("químicos: el envase se suma al final del precio, sin margen extra y sin tocar el costo del hijo", () => {
+  const sin = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp });
+  const con = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp, envases });
+  assert.equal(con.costo, sin.costo); // el envase no entra en el costo
+  assert.equal(sin.envase, 0);
+  assert.equal(con.envase, 363);
+  // Un solo redondeo: costo × (1 + margen) + Total Y del envase, y recién ahí a la centena (el precio sin envase no se redondea antes).
+  assert.equal(con.precio, R.aCentena(con.costo * 1.55 + 363));
+  assert.equal(con.precio % 100, 0);
+  assert.ok(con.precio <= sin.precio + 363 + 100);
+  assert.equal(R.aCentena(1810 + 363), 2200); // y no 1810 → 1900 → +363 → 2300
+});
+caso("químicos: la reventa NO suma el envase: sale solo del precio SIN envase", () => {
+  const sin = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp });
+  const con = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp, envases });
+  assert.equal(con.reventa, sin.reventa); // con envase o sin envase, la reventa es la misma
+  assert.ok(con.precio > sin.precio); // el envase sí suma al precio público
+  assert.notEqual(con.reventa, R.precioReventaCentena(con.precio, "QUÍMICOS")); // no se calcula sobre el precio con envase
+  assert.equal(con.reventa, R.precioReventaCentena(sin.precio, "QUÍMICOS")); // igual que el servidor: centena sobre el precio sin envase
+  assert.equal(con.reventa % 100, 0);
+  // categoría sin envase: la reventa no cambia
+  const al = R.presentacionFraccion([{ categoria: "ALIMENTOS", presentacion: "x1", margen: 80 }], { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: imp, envases });
+  assert.equal(al.envase, 0);
+  assert.equal(al.reventa, R.precioReventaCentena(al.precio, "ALIMENTOS")); // todas las categorías: reventa a la centena como el servidor
+  assert.equal(al.reventa % 100, 0);
+});
+caso("redondeo a la centena: hacia arriba, y un múltiplo exacto no sube", () => {
+  assert.deepEqual([R.aCentena(2000), R.aCentena(2000.01), R.aCentena(2363), R.aCentena(2399.99)], [2000, 2100, 2400, 2400]);
+});
+caso("químicos: sin dato de envase o categoría que no es químicos no suma nada", () => {
+  assert.equal(R.envaseDe("QUÍMICOS", 0.5, {}), 0);
+  assert.equal(R.envaseDe("ALIMENTOS", 1, envases), 0);
+  assert.equal(R.envaseDe("QUÍMICOS", 3, envases), 0);
+});
+caso("rótulos y nombre del hijo: químicos en cm³/L; el resto xN", () => {
+  assert.equal(R.etiquetaPresentacion("QUÍMICOS", 0.25), "250 cm³");
+  assert.equal(R.nombreHijo("Detergente", "QUÍMICOS", 0.5, "litros"), "Detergente — 500 cm³");
+  assert.equal(R.nombreHijo("Alimento", "ALIMENTOS", 3, "kg"), "Alimento — x3 kg");
+});
+
+console.log(fallos === 0 ? `${ok}/${ok} casos OK` : `${fallos} caso(s) fallaron`);
+process.exit(fallos === 0 ? 0 : 1);

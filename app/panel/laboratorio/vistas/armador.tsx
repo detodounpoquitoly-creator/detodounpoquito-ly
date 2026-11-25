@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CATALOGOS, TABLAS, type ColumnaConfig, type Tabla, type Visibilidad } from "@/lib/vistas-columnas";
 
-const NOMBRES: Record<Tabla, string> = { producto: "Producto", ingresos: "Ingresos", lista: "Lista", proveedor: "Proveedor", tienda: "Tienda · Secciones", panel: "Panel · Menú" };
+const NOMBRES: Record<Tabla, string> = { producto: "Producto", ingresos: "Ingresos", lista: "Lista", proveedor: "Proveedor", comprobantes: "Comprobantes", tienda: "Tienda · Secciones", panel: "Panel · Menú" };
 
 export default function ArmadorVistas() {
   const router = useRouter();
@@ -88,6 +88,7 @@ export default function ArmadorVistas() {
           {tabla === "ingresos" && <Link href="/panel/vistas/ingresos" className="text-sm font-semibold underline">Ver vista Ingresos →</Link>}
           {tabla === "lista" && <Link href="/panel/vistas/lista" className="text-sm font-semibold underline">Ver vista Lista →</Link>}
           {tabla === "proveedor" && <Link href="/panel/vistas/proveedor" className="text-sm font-semibold underline">Ver vista Proveedor →</Link>}
+          {tabla === "comprobantes" && <Link href="/panel/vistas/comprobantes" className="text-sm font-semibold underline">Ver vista Comprobantes →</Link>}
           {tabla === "tienda" && <Link href="/" className="text-sm font-semibold underline">Ver tienda →</Link>}
           {tabla === "panel" && <Link href="/panel" className="text-sm font-semibold underline">Ver panel →</Link>}
         </span>

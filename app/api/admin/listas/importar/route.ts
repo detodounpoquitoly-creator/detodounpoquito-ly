@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
   if (rol !== 'administrador') return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
 
-  let body: Partial<EntradaLista> & { aplicar?: unknown };
+  let body: Partial<EntradaLista> & { aplicar?: unknown; registrar?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -28,6 +28,17 @@ export async function POST(request: NextRequest) {
   }
   if (typeof body.contenido !== 'string' || body.contenido.length > 5_000_000) {
     return NextResponse.json({ error: 'Falta el contenido del CSV (máximo 5 MB)' }, { status: 400 });
+  }
+
+  // Cargar la lista: Nro = fecha de la lista sin barras (26/10/2026 → 26102026); IdLista = proveedor sin espacios + Nro.
+  // Son automáticos, solo identifican y no se recalculan.
+  let registrar: { id_lista: string } | undefined;
+  if (body.registrar === true) {
+    const { data: prov } = await sb.from('proveedores').select('razon_social').eq('id_proveedor', Number(body.id_proveedor)).maybeSingle();
+    const f = String(body.fecha_lista ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!prov || !f) return NextResponse.json({ error: 'Para cargar la lista hacen falta el proveedor y la fecha de la lista (AAAA-MM-DD)' }, { status: 400 });
+    const nro = `${f[3]}${f[2]}${f[1]}`;
+    registrar = { id_lista: `${String(prov.razon_social).replace(/[^A-Za-z0-9]/g, '')}${nro}` };
   }
 
   const res = await importarLista(sb, {
@@ -40,7 +51,8 @@ export async function POST(request: NextRequest) {
     usuario: nombre || user.email || 'admin',
     vinculos_confirmados: vinculosDe(body.vinculos_confirmados),
     lista_con_iva: body.lista_con_iva === true,
-  }, { aplicar: body.aplicar === true });
+    lista_iva_pct: body.lista_con_iva === true ? Number(body.lista_iva_pct) || undefined : undefined,
+  }, { aplicar: body.aplicar === true, registrar });
 
   const status = { invalido: 400, sin_permiso: 403 }[res.estado as string] ?? 200;
   return NextResponse.json(res, { status });

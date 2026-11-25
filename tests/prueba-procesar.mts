@@ -34,6 +34,8 @@ function responderPara(e: Escenario): Responder {
       case "es_admin": return { data: e.es_admin ?? true, error: null };
       case "resolver_comprobante": return { data: l.args!.p_accion === "APROBAR" ? "APROBADO" : "REVISAR", error: null };
       case "aplicar_cta_cte": return { data: { simulacion: l.args!.p_simular, comprobantes: e.pendientesCta ?? 1, ya_estaban: 0, deuda_neta: e.deudaNeta ?? 1210 }, error: null };
+      // Réplica de signo_cta_cte_comprobante (tipos_comprobante.movimiento): haber = -1, debe = +1.
+      case "signo_cta_cte_comprobante": return { data: /^(NOTA_CREDITO|RECIBO)/.test(String(l.args!.p_tipo)) || ["TRANSFERENCIA", "PAGO"].includes(String(l.args!.p_tipo)) ? -1 : 1, error: null };
       case "ingresar_mercaderia": return { data: 50, error: null };
       case "aplicar_costos_comprobantes": return { data: 2, error: null };
     }
@@ -70,11 +72,11 @@ await caso("normalizarNumero rellena ceros", async () => {
 
 await caso("camino completo con aprobar=true", async () => {
   const { sb, log } = clienteFalso(responderPara({}));
-  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true, actualizarCostos: true });
   validarContraEsquema(log);
   assert.equal(r.estado, "aplicado", JSON.stringify(r.pasos));
   assert.equal(r.id_comprobante, 999);
-  assert.deepEqual(rpcs(log), ["es_admin", "resolver_comprobante", "aplicar_cta_cte", "aplicar_cta_cte", "ingresar_mercaderia", "ingresar_mercaderia", "aplicar_costos_comprobantes"]);
+  assert.deepEqual(rpcs(log), ["es_admin", "resolver_comprobante", "aplicar_cta_cte", "signo_cta_cte_comprobante", "aplicar_cta_cte", "ingresar_mercaderia", "ingresar_mercaderia", "aplicar_costos_comprobantes"]);
   const ins = log.find((l) => l.nombre === "comprobantes_compra" && l.op === "insert")!.datos as Record<string, unknown>;
   assert.equal(ins.numero_comprobante, "0002-00000345"); assert.equal(ins.tipo_comprobante, "FACTURA_A"); assert.equal(ins.estado, "CARGADO");
   const items = log.find((l) => l.nombre === "items_compra" && l.op === "insert")!.datos as Record<string, unknown>[];
@@ -84,6 +86,22 @@ await caso("camino completo con aprobar=true", async () => {
   const ing = log.filter((l) => l.nombre === "ingresar_mercaderia").map((l) => l.args);
   assert.deepEqual(ing, [{ p_id_producto: 11, p_cantidad: 2, p_nota: "comprobante:999:item:1" }, { p_id_producto: 22, p_cantidad: 4, p_nota: "comprobante:999:item:2" }]);
   assert.deepEqual(log.find((l) => l.nombre === "aplicar_costos_comprobantes")!.args, { p_productos: [11, 22] });
+});
+
+await caso("aprobar sin confirmar costos: no aplica costos y resolver_comprobante recibe p_costo = false", async () => {
+  const { sb, log } = clienteFalso(responderPara({}));
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  validarContraEsquema(log);
+  assert.ok(!rpcs(log).includes("aplicar_costos_comprobantes"), "sin confirmación explícita no se aplican costos");
+  assert.equal(log.find((l) => l.nombre === "resolver_comprobante" && l.args?.p_accion === "APROBAR")!.args!.p_costo, false);
+  assert.ok(r.pasos.some((p) => p.paso === "aplicar_costos_comprobantes" && /confirmación/.test(p.detalle)));
+});
+
+await caso("aprobar con costos confirmados: resolver_comprobante recibe p_costo = true", async () => {
+  const { sb, log } = clienteFalso(responderPara({}));
+  await procesarComprobante(sb, structuredClone(base), { aprobar: true, actualizarCostos: true });
+  validarContraEsquema(log);
+  assert.equal(log.find((l) => l.nombre === "resolver_comprobante" && l.args?.p_accion === "APROBAR")!.args!.p_costo, true);
 });
 
 await caso("sin aprobar: queda CARGADO y no corre la cadena", async () => {
@@ -153,7 +171,7 @@ await caso("no cuadra: REVISAR con nota y sin cadena", async () => {
 await caso("otros pendientes en cuenta corriente: no imputa, sigue el resto", async () => {
   const pendiente: CompProveedor = { id_comprobante: 950, tipo_comprobante: "FACTURA_A", numero_comprobante: "0002-00000340", estado: "APROBADO", imputa_cta_cte: true, cta_cte_aplicada_at: null };
   const { sb, log } = clienteFalso(responderPara({ pendientesCta: 3, deudaNeta: 3000, comprobantesProveedor: [pendiente] }));
-  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true });
+  const r = await procesarComprobante(sb, structuredClone(base), { aprobar: true, actualizarCostos: true });
   validarContraEsquema(log);
   assert.equal(r.estado, "aplicado_con_desajuste", JSON.stringify(r.pasos));
   assert.deepEqual(log.filter((l) => l.nombre === "aplicar_cta_cte").map((l) => l.args!.p_simular), [true], "no aplica de verdad");
@@ -224,6 +242,23 @@ await caso("nota de crédito que coincide (deuda negativa): imputa sin conciliar
   assert.deepEqual(log.filter((l) => l.nombre === "aplicar_cta_cte").map((l) => l.args!.p_simular), [true, false]);
   assert.ok(!log.some((l) => l.op === "update"), "no hay desajuste que registrar");
   assert.equal(r.estado, "aplicado");
+});
+
+await caso("transferencia (haber): la simulación esperada resta y se imputa", async () => {
+  const { sb, log } = clienteFalso(responderPara({ deudaNeta: -1210, tipoComprobante: "TRANSFERENCIA" }));
+  const d = structuredClone(base); d.tipo_comprobante = "TRANSFERENCIA";
+  const r = await procesarComprobante(sb, d, { aprobar: true });
+  validarContraEsquema(log);
+  assert.ok(log.some((l) => l.nombre === "signo_cta_cte_comprobante" && l.args!.p_tipo === "TRANSFERENCIA"), "pide el signo a la base");
+  assert.deepEqual(log.filter((l) => l.nombre === "aplicar_cta_cte").map((l) => l.args!.p_simular), [true, false]);
+  assert.equal(r.estado, "aplicado");
+});
+
+await caso("transferencia que la base simula como suma: no imputa", async () => {
+  const { sb, log } = clienteFalso(responderPara({ deudaNeta: 1210, tipoComprobante: "TRANSFERENCIA" }));
+  const d = structuredClone(base); d.tipo_comprobante = "TRANSFERENCIA";
+  await procesarComprobante(sb, d, { aprobar: true });
+  assert.deepEqual(log.filter((l) => l.nombre === "aplicar_cta_cte").map((l) => l.args!.p_simular), [true], "solo simula");
 });
 
 await caso("ingreso en espera (solo visible con lectorIngresos): no lo repite", async () => {
