@@ -1,6 +1,51 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { calcular, IVA_DEFAULT, precioConMargen } from "@/lib/calculos-costos";
-import { costoFraccion, margenSugerido, precioReventaCentena } from "@/lib/reglas-precios";
+import { calcular, costoReceta, costosHijo, ivaDeProducto, IVA_DEFAULT, precioConMargen } from "@/lib/calculos-costos";
+import { aCentena, envaseDe, esQuimico, IDS_ENVASES, margenSugerido, precioReventaCentena, type MargenCategoria } from "@/lib/reglas-precios";
+
+// Precio público y reventa de un producto con su Total Y. Químicos fraccionados: el envase (bidón en 5 L, botella más cara en el
+// resto) se suma al final del público, sin margen extra y a la centena; la reventa sale del precio SIN envase.
+export function preciosDe(total: number, margen: number | null, categoria: string | null | undefined, esFraccion: boolean, cantidad: number | null | undefined, envases: Record<number, number>) {
+  if (margen == null) return null;
+  const sinEnvase = precioConMargen(total, margen);
+  const envase = esFraccion && esQuimico(categoria) ? envaseDe(categoria, Number(cantidad), envases) : 0;
+  const publico = envase > 0 ? aCentena(total * (1 + margen / 100) + envase) : sinEnvase;
+  return { publico, reventa: precioReventaCentena(sinEnvase, categoria) };
+}
+
+// Propaga el costo de `idBase` a sus dependientes, con UNA sola definición (costo base limpio en productos.costo_base y Total Y en
+// precios.costo_unitario): hijos (padre → costo base del padre ÷ contenido × cantidad) y recetas (receta_id_producto → un porcentaje
+// O una cantidad del costo base del producto base). Cada dependiente usa sus propias condiciones (descuento, IVA, percepciones).
+export async function propagarCosto(sb: SupabaseClient, idBase: number, ahora: string, margenes: MargenCategoria[], envases: Record<number, number>, nivel = 0): Promise<number> {
+  if (nivel > 3) return 0;
+  const { data: base } = await sb.from("productos").select("costo_base,cantidad_fraccion").eq("id_producto", idBase).single();
+  if (!base || !(Number(base.costo_base) > 0)) return 0;
+  const cols = "id_producto,categoria,es_fraccion,tipo_fraccion,cantidad_fraccion,descuento_pct,iva_pct,tiene_iva,percepcion_pct,retencion_pct";
+  const { data: hijosDb } = await sb.from("productos").select(cols).eq("id_producto_padre", idBase);
+  // Recetas: columnas de la migración 20261125_receta_costo.sql; si todavía no existe, no hay recetas que propagar.
+  const rec = await sb.from("productos").select(cols + ",receta_pct,receta_cantidad").eq("receta_id_producto", idBase);
+  const hijos = (hijosDb ?? []) as unknown as Record<string, unknown>[];
+  const recetas = (rec.error ? [] : (rec.data ?? [])) as unknown as Record<string, unknown>[];
+  type Fila = Record<string, unknown>;
+  let n = 0;
+  for (const [h, porReceta] of [...hijos.map((x): [Fila, boolean] => [x, false]), ...recetas.map((x): [Fila, boolean] => [x, true])]) {
+    let x = 0;
+    if (porReceta) {
+      x = costoReceta(base.costo_base, { pct: h.receta_pct, cantidad: h.receta_cantidad });
+    } else {
+      x = costosHijo({ costo_base: base.costo_base }, base.cantidad_fraccion, h.cantidad_fraccion).costo_base;
+    }
+    if (!(x > 0)) continue;
+    const total = calcular({ X: x, descPct: Number(h.descuento_pct) || 0, ivaPct: ivaDeProducto(h), piibbPct: Number(h.percepcion_pct) || 0, pivaPct: Number(h.retencion_pct) || 0 }).total;
+    const m = margenSugerido(margenes, { categoria: String(h.categoria), es_fraccion: true, tipo_fraccion: (h.tipo_fraccion as string | null) ?? null, cantidad_fraccion: Number(h.cantidad_fraccion) });
+    const pr = preciosDe(total, m, h.categoria as string, true, Number(h.cantidad_fraccion), envases);
+    await sb.from("productos").update({ costo_base: x }).eq("id_producto", h.id_producto as number);
+    await sb.from("precios").update({
+      costo_unitario: total, ...(pr ? { precio_publico: pr.publico, precio_reventa: pr.reventa } : {}), fecha_actualizacion: ahora,
+    }).eq("id_producto", h.id_producto as number);
+    n += 1 + await propagarCosto(sb, h.id_producto as number, ahora, margenes, envases, nivel + 1);
+  }
+  return n;
+}
 
 // Fórmula única del costo (regla de Ly): X = costo base (sin descuento, IVA ni percepciones).
 // Total (Y) = X × (1 − descuento + IVA + percepciones). El margen sale SOLO de margenes_categoria.
@@ -26,34 +71,22 @@ export async function recalcularCosto(sb: SupabaseClient, id: number, e: Entrada
     sb.from("precios").select("precio_publico,precio_reventa").eq("id_producto", id).maybeSingle(),
   ]);
   const margenes = mg ?? [];
+  const { data: pe } = await sb.from("precios").select("id_producto,costo_unitario").in("id_producto", IDS_ENVASES);
+  const envases = Object.fromEntries((pe ?? []).map((x) => [x.id_producto as number, Number(x.costo_unitario) || 0]));
   const m = prod ? margenSugerido(margenes, {
     categoria: prod.categoria, es_fraccion: !!prod.es_fraccion,
     tipo_fraccion: prod.tipo_fraccion, cantidad_fraccion: prod.cantidad_fraccion,
   }) : null;
-  const publico = m != null ? precioConMargen(res.total, m) : (pr?.precio_publico ?? 0);
-  const reventa = m != null ? precioReventaCentena(publico, prod?.categoria) : (pr?.precio_reventa ?? 0);
+  const precios = prod ? preciosDe(res.total, m, prod.categoria, !!prod.es_fraccion, prod.cantidad_fraccion, envases) : null;
+  const publico = precios ? precios.publico : (pr?.precio_publico ?? 0);
+  const reventa = precios ? precios.reventa : (pr?.precio_reventa ?? 0);
   const up = await sb.from("precios").update({
     costo_unitario: res.total, precio_publico: publico, precio_reventa: reventa, fecha_actualizacion: ahora,
   }).eq("id_producto", id);
   if (up.error) return { error: up.error.message as string };
 
-  // Hijos: el costo del hijo es el Total del padre prorrateado (regla de Ly). Sin margen, se conserva el precio.
-  let hijos = 0;
-  if (prod && Number(prod.cantidad_fraccion) > 0) {
-    const { data: hs } = await sb.from("productos").select("id_producto,categoria,tipo_fraccion,cantidad_fraccion").eq("id_producto_padre", id);
-    for (const h of hs ?? []) {
-      const c = costoFraccion(res.total, prod.cantidad_fraccion, Number(h.cantidad_fraccion));
-      if (!(c > 0)) continue;
-      const mh = margenSugerido(margenes, { categoria: h.categoria, es_fraccion: true, tipo_fraccion: h.tipo_fraccion, cantidad_fraccion: h.cantidad_fraccion });
-      const ph = mh != null ? precioConMargen(c, mh) : null;
-      const rh = ph != null ? precioReventaCentena(ph, h.categoria) : null;
-      await sb.from("productos").update({ costo_base: c }).eq("id_producto", h.id_producto);
-      await sb.from("precios").update({
-        costo_unitario: c, ...(ph != null ? { precio_publico: ph } : {}), ...(rh != null ? { precio_reventa: rh } : {}), fecha_actualizacion: ahora,
-      }).eq("id_producto", h.id_producto);
-      hijos++;
-    }
-  }
+  // Dependientes (hijos y recetas): costo base limpio + Total Y, cada uno con sus condiciones. Sin margen se conserva el precio.
+  const hijos = await propagarCosto(sb, id, ahora, margenes, envases);
 
   await sb.from("auditoria").insert({
     modulo: "Productos", accion: "RECALCULAR_COSTO",
