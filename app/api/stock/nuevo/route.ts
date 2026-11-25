@@ -84,8 +84,8 @@ export async function POST(req: NextRequest) {
     const precioSinEnvase = mh != null ? precioConMargen(costo, mh) : 0;
     // Un solo redondeo a la centena, solo del precio público: costo × (1 + margen) + envase, sin redondear antes.
     const precioPublico = mh != null ? (envaseY > 0 ? aCentena(costo * (1 + mh / 100) + envaseY) : precioSinEnvase) : fraccion.precioPublico;
-    // La reventa NO suma el envase: sale solo del precio SIN envase.
-    const precioReventa = mh != null ? precioReventaCentena(precioSinEnvase, padre.categoria) : fraccion.precioReventa;
+    // La reventa es el 93 % del precio público (que ya incluye el envase), a la centena.
+    const precioReventa = mh != null ? precioReventaCentena(precioPublico, padre.categoria) : fraccion.precioReventa;
 
     const { data: frac, error: e1 } = await sb.from("productos").insert({
       codigo_interno: Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(""),

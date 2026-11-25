@@ -139,8 +139,8 @@ export function presentacionFraccion(margenes: MargenCategoria[], p: {
   const precioSinEnvase = m != null ? precioPublico(costo, m) : 0;
   // Un solo redondeo a la centena, y solo del precio público: costo × (1 + margen) + envase, sin redondear antes.
   const precio = m != null ? (envase > 0 ? aCentena(costo * (1 + m / 100) + envase) : precioSinEnvase) : 0;
-  // La reventa NO suma el envase: se calcula solo sobre el precio SIN envase, redondeada a la centena igual que en el servidor.
-  const reventa = precioReventaCentena(precioSinEnvase, p.categoria);
+  // La reventa es el 93 % del precio público (el que ya incluye el envase), a la centena, igual que en el servidor.
+  const reventa = precioReventaCentena(precio, p.categoria);
   return { n: p.n, costo, envase, precio, reventa };
 }
 

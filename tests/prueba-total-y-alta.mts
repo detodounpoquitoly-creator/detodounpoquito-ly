@@ -166,7 +166,7 @@ caso("precios de un dependiente: margen + envase solo en químicos fraccionados;
   assert.equal(RC.preciosDe(1000, null, "QUÍMICOS", true, 1, e), null); // sin margen no toca precios
   const q = RC.preciosDe(1000, 35, "QUÍMICOS", true, 1, e);
   assert.equal(q.publico, R.aCentena(1000 * 1.35 + 363)); // 1713 → 1800
-  assert.equal(q.reventa, R.precioReventaCentena(R.aCentena(1350), "QUÍMICOS")); // reventa del precio sin envase
+  assert.equal(q.reventa, R.precioReventaCentena(q.publico, "QUÍMICOS")); // reventa = 93 % del precio público (con envase)
   const a = RC.preciosDe(1000, 35, "ALIMENTOS", true, 1, e);
   assert.equal(a.publico, 1400); // sin envase
   assert.equal(RC.preciosDe(1000, 35, "QUÍMICOS", false, 1, e).publico, 1400); // un químico que no es fracción no suma envase
@@ -200,13 +200,12 @@ caso("químicos: el envase se suma al final del precio, sin margen extra y sin t
   assert.ok(con.precio <= sin.precio + 363 + 100);
   assert.equal(R.aCentena(1810 + 363), 2200); // y no 1810 → 1900 → +363 → 2300
 });
-caso("químicos: la reventa NO suma el envase: sale solo del precio SIN envase", () => {
+caso("químicos: la reventa es el 93 % del precio público (con envase), a la centena", () => {
   const sin = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp });
   const con = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp, envases });
-  assert.equal(con.reventa, sin.reventa); // con envase o sin envase, la reventa es la misma
   assert.ok(con.precio > sin.precio); // el envase sí suma al precio público
-  assert.notEqual(con.reventa, R.precioReventaCentena(con.precio, "QUÍMICOS")); // no se calcula sobre el precio con envase
-  assert.equal(con.reventa, R.precioReventaCentena(sin.precio, "QUÍMICOS")); // igual que el servidor: centena sobre el precio sin envase
+  assert.equal(con.reventa, R.precioReventaCentena(con.precio, "QUÍMICOS")); // la reventa es el 93 % del precio público (que ya incluye el envase)
+  assert.ok(con.reventa >= sin.reventa); // y por eso es mayor o igual que la del precio sin envase
   assert.equal(con.reventa % 100, 0);
   // categoría sin envase: la reventa no cambia
   const al = R.presentacionFraccion([{ categoria: "ALIMENTOS", presentacion: "x1", margen: 80 }], { costoBolsa: 1000, contenidoBolsa: 10, n: 1, categoria: "ALIMENTOS", tipo: "kg", impuestos: imp, envases });
