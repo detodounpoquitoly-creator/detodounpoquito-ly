@@ -81,6 +81,13 @@ caso("químicos: opciones de presentación en litros", () => {
   assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", null), [0.25, 0.5, 1, 5]);
   assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", null), [1, 3, 5]);
 });
+caso("costo de la bolsa desde la grilla: parte del costo limpio, aplica descuento solo si existe y deja el IVA para después (sin doble IVA)", () => {
+  assert.equal(R.costoBolsaLimpio({ costo_base: 1000, costo_unitario: 1210, descuento_pct: 0 }), 1000); // 0% = 0, y no usa el Total Y
+  assert.equal(R.costoBolsaLimpio({ costo_base: 1000, descuento_pct: 10 }), 900);
+  assert.equal(R.costoBolsaLimpio({ costo_base: null, costo_unitario: 800, descuento_pct: "" }), 800); // sin costo_base: costo de la grilla, sin inventar descuento
+  const r = R.presentacionFraccion(margQ, { costoBolsa: R.costoBolsaLimpio({ costo_base: 1000, descuento_pct: 0 }), contenidoBolsa: 10, n: 1, categoria: "QUÍMICOS", tipo: "litro", impuestos: imp });
+  assert.equal(r.costo, 121); // 1000 × 1,21 ÷ 10: el IVA se suma una sola vez
+});
 caso("presentaciones: no se ofrece la igual al contenido de la bolsa (bidón de 5 L no ofrece 5 L)", () => {
   assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", 5), [0.25, 0.5, 1]);
   assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", 20), [0.25, 0.5, 1, 5]);
@@ -97,9 +104,11 @@ caso("químicos: el envase se suma al final del precio, sin margen extra y sin t
   assert.equal(con.costo, sin.costo); // el envase no entra en el costo
   assert.equal(sin.envase, 0);
   assert.equal(con.envase, 363);
-  assert.equal(con.precio, R.aCentena(sin.precio + 363)); // + Total Y del envase una sola vez, y después a la centena
+  // Un solo redondeo: costo × (1 + margen) + Total Y del envase, y recién ahí a la centena (el precio sin envase no se redondea antes).
+  assert.equal(con.precio, R.aCentena(con.costo * 1.55 + 363));
   assert.equal(con.precio % 100, 0);
-  assert.ok(con.precio >= sin.precio + 363 && con.precio < sin.precio + 363 + 100);
+  assert.ok(con.precio <= sin.precio + 363 + 100);
+  assert.equal(R.aCentena(1810 + 363), 2200); // y no 1810 → 1900 → +363 → 2300
 });
 caso("químicos: la reventa NO suma el envase: sale solo del precio SIN envase", () => {
   const sin = R.presentacionFraccion(margQ, { costoBolsa: 1000, contenidoBolsa: 20, n: 1, categoria: "QUÍMICOS", tipo: "litros", impuestos: imp });

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
-import { opcionesPresentacion, costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA, IDS_ENVASES, etiquetaPresentacion, nombreHijo } from "@/lib/reglas-precios";
+import { opcionesPresentacion, costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA, IDS_ENVASES, etiquetaPresentacion, nombreHijo, costoBolsaLimpio } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
 import { traerTodo } from "@/lib/supabase/todo";
 import { mensajeError } from "@/lib/mensaje-error";
@@ -26,6 +26,8 @@ type Form = {
   percepcion_pct: number;
   retencion_pct: number;
   descuento_pct: number;
+  costo_base?: number | null;
+  iva_pct?: number | null;
   comprar: number;
   es_insumo: boolean;
   seccion?: string;
@@ -151,7 +153,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     const { p, n } = vistaPrevia;
     setVistaPrevia(null);
     if (!(p.cantidad_fraccion && p.cantidad_fraccion > 0)) return;
-    const pr = presentacionFraccion(margenes, { costoBolsa: p.costo_unitario, contenidoBolsa: p.cantidad_fraccion, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p, envases });
+    const pr = presentacionFraccion(margenes, { costoBolsa: costoBolsaLimpio(p), contenidoBolsa: p.cantidad_fraccion, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p, envases });
     try {
       const res = await fetch("/api/stock/nuevo", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -513,7 +515,7 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
     if (f.cantidad_fraccion && f.cantidad_fraccion > 0 && !f.id_producto_padre && can("productos.datos")) {
       const nuevas = opcionesPresentacion(f.categoria, f.cantidad_fraccion).filter((n) => presSel.includes(n) && !items.some((i) => i.id_producto_padre === id && i.cantidad_fraccion === n));
       for (const n of nuevas) {
-        const pr = presentacionFraccion(margenes, { costoBolsa: f.costo_unitario, contenidoBolsa: f.cantidad_fraccion, n, categoria: f.categoria, tipo: f.tipo_fraccion || null, impuestos: f, envases });
+        const pr = presentacionFraccion(margenes, { costoBolsa: costoBolsaLimpio(f), contenidoBolsa: f.cantidad_fraccion, n, categoria: f.categoria, tipo: f.tipo_fraccion || null, impuestos: f, envases });
         const res = await fetch("/api/stock/nuevo", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fraccion: { nombre: nombreHijo(f.nombre, f.categoria, n, f.tipo_fraccion), cantidad: n, costo: pr.costo, precioPublico: pr.precio, precioReventa: pr.reventa }, id_producto_padre: id }),
@@ -1178,7 +1180,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
       {vistaPrevia && (() => {
         const { p, n } = vistaPrevia;
         const cant = Number(p.cantidad_fraccion);
-        const pr = presentacionFraccion(margenes, { costoBolsa: p.costo_unitario, contenidoBolsa: cant, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p, envases });
+        const pr = presentacionFraccion(margenes, { costoBolsa: costoBolsaLimpio(p), contenidoBolsa: cant, n, categoria: p.categoria, tipo: p.tipo_fraccion || null, impuestos: p, envases });
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
             <div className="w-full max-w-lg space-y-3 rounded-lg border border-line bg-panel p-4">
@@ -1266,7 +1268,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <div className="space-y-1">
                     {opcionesPresentacion(form.categoria, form.cantidad_fraccion).map((n) => {
                       const existe = items.find((i) => i.id_producto_padre === form.id_producto && i.cantidad_fraccion === n);
-                      const pr = presentacionFraccion(margenes, { costoBolsa: form.costo_unitario, contenidoBolsa: form.cantidad_fraccion ?? 0, n, categoria: form.categoria, tipo: form.tipo_fraccion || null, impuestos: form, envases });
+                      const pr = presentacionFraccion(margenes, { costoBolsa: costoBolsaLimpio(form), contenidoBolsa: form.cantidad_fraccion ?? 0, n, categoria: form.categoria, tipo: form.tipo_fraccion || null, impuestos: form, envases });
                       return (
                         <label key={n} className="grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-3 text-xs">
                           <input type="checkbox" className="accent-accent" disabled={!!existe || !can("productos.datos")}

@@ -65,6 +65,8 @@ export async function POST(req: NextRequest) {
       .select("categoria, marca, tiene_iva, percepcion_pct, retencion_pct, tipo_fraccion, estado, visible_web, imagen_url, costo_base, descuento_pct, iva_pct, cantidad_fraccion")
       .eq("id_producto", id_producto_padre).single();
     if (ePadre || !padre) return err("Producto padre no encontrado", 404);
+    // Químicos: el contenido del padre y las presentaciones están en litros.
+    if (esQuimico(padre.categoria) && !/litro/i.test(String(padre.tipo_fraccion ?? ""))) return err("Químicos: la unidad del producto padre debe ser litro (contenido en litros)");
 
     // Regla de Ly: el costo de la fracción sale del TOTAL del padre (Y/contenido×n), no del X.
     const { data: mg } = await sb.from("margenes_categoria").select("categoria,presentacion,margen");
@@ -81,7 +83,8 @@ export async function POST(req: NextRequest) {
     const idEnvase = esQuimico(padre.categoria) ? ENVASE_QUIMICO[fraccion.cantidad] : undefined;
     const envaseY = idEnvase ? Number((await sb.from("precios").select("costo_unitario").eq("id_producto", idEnvase).maybeSingle()).data?.costo_unitario) || 0 : 0;
     const precioSinEnvase = mh != null ? precioConMargen(costo, mh) : 0;
-    const precioPublico = mh != null ? aCentena(precioSinEnvase + envaseY) : fraccion.precioPublico;
+    // Un solo redondeo a la centena, solo del precio público: costo × (1 + margen) + envase, sin redondear antes.
+    const precioPublico = mh != null ? (envaseY > 0 ? aCentena(costo * (1 + mh / 100) + envaseY) : precioSinEnvase) : fraccion.precioPublico;
     // La reventa NO suma el envase: sale solo del precio SIN envase.
     const precioReventa = mh != null ? precioReventaCentena(precioSinEnvase, padre.categoria) : fraccion.precioReventa;
 
