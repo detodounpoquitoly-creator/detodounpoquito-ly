@@ -1,3 +1,4 @@
+import { supabaseCatalogo } from "@/lib/supabase/publico";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
@@ -26,7 +27,7 @@ export default async function MisPedidos({ searchParams }: { searchParams: Promi
   const paraRepetir = (id: number) => (iv ?? []).filter((i) => i.id_venta === id).map((i) => ({ id_producto: i.id_producto as number, cantidad: Number(i.cantidad) }));
   const nPend = lista.filter((p) => p.estado === "PENDIENTE").length;
   const nPag = lista.filter((p) => p.estado === "PAGADA").length;
-  const { count: nOfertas } = await sb.from("catalogo_web").select("*", { count: "exact", head: true }).not("precio_oferta", "is", null);
+  const { count: nOfertas } = await supabaseCatalogo().from("catalogo_web").select("*", { count: "exact", head: true }).not("precio_oferta", "is", null);
   return (
     <div className="mx-auto max-w-3xl px-4 pb-16">
       <header className="flex items-center justify-between py-5">
