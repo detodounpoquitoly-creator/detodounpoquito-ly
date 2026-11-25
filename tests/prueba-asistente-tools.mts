@@ -1,5 +1,6 @@
 // Herramientas del asistente con una base simulada (sin red ni base real).
 import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { REPO } from "./apoyo.mts";
 
@@ -18,7 +19,13 @@ function sb(tablas: Record<string, unknown>) {
   };
 }
 
-assert.equal(HERRAMIENTAS.length, 4);
+assert.equal(HERRAMIENTAS.length, 5);
+const { partirAyuda, buscarAyuda } = await import(pathToFileURL(`${REPO}/lib/asistente-ayuda.ts`).href);
+const frags = partirAyuda(readFileSync(`${REPO}/content/ayuda.html`, "utf8"));
+assert.ok(frags.length >= 60, `tarjetas: ${frags.length}`);
+assert.ok(!frags.some((f: { id: string }) => f.id === "datos-no-confirmados"), "excluye datos no confirmados");
+assert.ok(buscarAyuda("crear producto", frags).length > 0, "encuentra crear producto");
+assert.equal(buscarAyuda("zzzxxx", frags).length, 0);
 const b = await ejecutarHerramienta(sb({ panel_productos: [{ nombre: "Alimento perro", stock_actual: 4, precio_publico: 100, precio_oferta: 90 }] }), "buscar_producto", { texto: "perro" });
 assert.deepEqual(b.resultado, [{ producto: "Alimento perro", stock: 4, precio: 90 }]);
 assert.ok((await ejecutarHerramienta(sb({}), "buscar_producto", { texto: "x" })).resultado);

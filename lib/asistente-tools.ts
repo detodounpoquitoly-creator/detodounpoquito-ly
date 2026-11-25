@@ -2,7 +2,9 @@
 // sesión del usuario (RLS) y el modelo redacta con datos reales. Ninguna escribe: preparar_venta solo
 // propone y el administrador confirma en el chat.
 
-type Resp = { data: unknown; error: { message: string } | null };
+import { buscarAyuda } from "@/lib/asistente-ayuda";
+
+type Resp ={ data: unknown; error: { message: string } | null };
 type Q = {
   select: (c: string) => Q; eq: (c: string, v: unknown) => Q; ilike: (c: string, v: string) => Q;
   order: (c: string, o?: { ascending?: boolean }) => Q; limit: (n: number) => Q;
@@ -49,6 +51,14 @@ export const HERRAMIENTAS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "consultar_ayuda",
+      description: "Busca en la ayuda del panel cómo se hace algo (pasos, permisos, pantallas). Usala para preguntas de 'cómo hago…'.",
+      parameters: { type: "object", properties: { tema: { type: "string", description: "Qué quiere saber, con palabras clave" } }, required: ["tema"] },
+    },
+  },
 ] as const;
 
 const limpiar = (s: unknown) => String(s ?? "").replace(/[%,()"*]/g, " ").trim().slice(0, 80);
@@ -84,6 +94,11 @@ export async function ejecutarHerramienta(
       salida.push({ proveedor: pr.razon_social, deuda: (c.data as { saldo_deuda?: number } | null)?.saldo_deuda ?? 0 });
     }
     return { resultado: salida };
+  }
+  if (nombre === "consultar_ayuda") {
+    const f = buscarAyuda(String(args.tema ?? ""));
+    if (!f.length) return { resultado: { aviso: "No hay nada en la ayuda sobre eso." } };
+    return { resultado: f.map((x) => ({ titulo: x.titulo, texto: x.texto, enlace: `/panel/ayuda#${x.id}` })) };
   }
   if (nombre === "preparar_venta") {
     const t = limpiar(args.producto);

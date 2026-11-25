@@ -78,7 +78,7 @@ async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[],
 // y el modelo contesta con datos reales. Máximo 3 vueltas. Nada se escribe: preparar_venta solo propone.
 const SYSTEM_HERRAMIENTAS =
   "Sos el asistente de un Pet Shop, hablás en español rioplatense y respondés corto y concreto. " +
-  "Para stock, precios, saldos de proveedores o ventas SIEMPRE usá las herramientas: nunca inventes datos. " +
+  "Para cómo hacer algo en el panel usá consultar_ayuda y citá el enlace. Para stock, precios, saldos de proveedores o ventas SIEMPRE usá las herramientas: nunca inventes datos. " +
   "Si una herramienta no devuelve datos, decilo tal cual. Para vender usá preparar_venta (no registra nada; el administrador confirma).";
 
 async function responderConHerramientas(sb: unknown, url: string, key: string, modelo: string, messages: Mensaje[], extra: string): Promise<{ texto: string; propuesta?: Propuesta }> {

@@ -26,6 +26,8 @@ const cabecerasSeguridad = [
 const nextConfig: NextConfig = {
   // No anunciar el framework en cada respuesta.
   poweredByHeader: false,
+  // El asistente lee la ayuda (content/ayuda.html) en tiempo de ejecución: que viaje con su ruta.
+  outputFileTracingIncludes: { "/api/asistente": ["./content/ayuda.html"] },
   // web-push usa módulos nativos de Node (crypto, https); se carga tal cual en el servidor.
   serverExternalPackages: ["web-push"],
   async headers() {
