@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import CargarLista from "../proveedores/cargar-lista";
 
@@ -12,8 +13,19 @@ export default function ListasCarga({ proveedores }: {
   const router = useRouter();
   const [idProv, setIdProv] = useState<number | "">("");
   const [abierto, setAbierto] = useState(false);
+  // La carga de listas la exige administrador en el servidor: a los demás no se les muestra el botón.
+  const [esAdmin, setEsAdmin] = useState(false);
+  useEffect(() => {
+    const sb = supabaseBrowser();
+    sb.auth.getUser().then(async ({ data }) => {
+      if (!data.user) return;
+      const { data: p } = await sb.from("perfiles").select("rol").eq("id", data.user.id).single();
+      setEsAdmin(p?.rol === "administrador");
+    });
+  }, []);
   const prov = proveedores.find((p) => p.id_proveedor === Number(idProv)) ?? null;
 
+  if (!esAdmin) return null;
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center justify-end gap-2">

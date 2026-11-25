@@ -1,8 +1,20 @@
 import Link from "next/link";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NEGOCIO, PAGINAS_LEGALES, direccionCompleta } from "@/lib/negocio";
 
 // Pie de la tienda pública: datos del negocio, redes, CUIT y páginas legales.
-export default function PieTienda() {
+export default async function PieTienda() {
+  // Redes: las que se cargan en Panel > Apariencia (configuracion); si faltan o fallan, las de lib/negocio.ts.
+  let facebook: string = NEGOCIO.facebook, instagram: string = NEGOCIO.instagram;
+  try {
+    const { data } = await supabaseAdmin().from("configuracion").select("clave,valor").in("clave", ["facebook", "instagram"]);
+    for (const r of data ?? []) {
+      const v = String(r.valor ?? "").trim();
+      if (!v.startsWith("https://")) continue;
+      if (r.clave === "facebook") facebook = v;
+      if (r.clave === "instagram") instagram = v;
+    }
+  } catch { /* se queda con los datos del código */ }
   const enlace = "hover:text-accent hover:underline";
   return (
     <footer className="mt-12 border-t border-line pt-8 text-sm text-muted">
@@ -22,8 +34,8 @@ export default function PieTienda() {
           <p>Teléfono: <a href={`tel:${NEGOCIO.telefonoLink}`} className={enlace}>{NEGOCIO.telefono}</a></p>
           <p>WhatsApp: <a href={`https://wa.me/${NEGOCIO.whatsapp}`} target="_blank" rel="noopener noreferrer" className={enlace}>{NEGOCIO.whatsappVisible}</a></p>
           <p className="mt-2 flex gap-4">
-            <a href={NEGOCIO.facebook} target="_blank" rel="noopener noreferrer" className={enlace}>Facebook</a>
-            <a href={NEGOCIO.instagram} target="_blank" rel="noopener noreferrer" className={enlace}>Instagram</a>
+            <a href={facebook} target="_blank" rel="noopener noreferrer" className={enlace}>Facebook</a>
+            <a href={instagram} target="_blank" rel="noopener noreferrer" className={enlace}>Instagram</a>
           </p>
         </section>
         <nav aria-label="Información legal">

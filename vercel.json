@@ -1,6 +1,7 @@
 {
   "crons": [
     { "path": "/api/reposicion/avisar", "schedule": "0 13 * * *" },
-    { "path": "/api/backup/semanal", "schedule": "0 6 * * 1" }
+    { "path": "/api/backup/semanal", "schedule": "0 6 * * 1" },
+    { "path": "/api/pedidos/expirar", "schedule": "0 7 * * *" }
   ]
 }

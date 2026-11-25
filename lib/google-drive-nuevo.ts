@@ -4,57 +4,14 @@
 //  2) Cuenta de servicio (GOOGLE_SERVICE_ACCOUNT_JSON) con scope drive completo.
 // Si el token OAuth todavia es de solo lectura, la operacion reintenta con la cuenta de servicio:
 // asi el circuito viejo sigue andando hasta que se vuelva a autorizar.
-import { createSign } from 'crypto';
-import { accessTokenDeRefresh, refreshTokenPrioritario } from '@/lib/google-token';
+import { tokensDrive } from '@/lib/google-drive-auth';
 
-const SCOPE_ESCRITURA = 'https://www.googleapis.com/auth/drive';
-const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 
-type ServiceAccount = { client_email: string; private_key: string };
-
-function leerCredencialEscritura(): ServiceAccount {
-  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? process.env.GOOGLE_SERVICE_ACCOUNT;
-  if (!raw) throw new Error('Falta la credencial de Google (GOOGLE_SERVICE_ACCOUNT_JSON).');
-  const j = JSON.parse(raw) as ServiceAccount;
-  if (!j.client_email || !j.private_key) throw new Error('La credencial de Google no tiene client_email o private_key.');
-  return j;
-}
-
-// OAuth del administrador: primero el refresh token guardado en la base (el que tiene
-// el scope drive completo) y despues el de Vercel.
-async function tokenOAuth(): Promise<string | null> {
-  const refresh = await refreshTokenPrioritario();
-  if (!refresh) return null;
-  return accessTokenDeRefresh(refresh);
-}
-
-async function tokenCuentaServicio(): Promise<string | null> {
-  let sa: ServiceAccount;
-  try {
-    sa = leerCredencialEscritura();
-  } catch {
-    return null;
-  }
-  const ahora = Math.floor(Date.now() / 1000);
-  const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const cabecera = b64({ alg: 'RS256', typ: 'JWT' });
-  const claims = b64({ iss: sa.client_email, scope: SCOPE_ESCRITURA, aud: TOKEN_URL, iat: ahora, exp: ahora + 3600 });
-  const firma = createSign('RSA-SHA256').update(`${cabecera}.${claims}`).sign(sa.private_key, 'base64url');
-  const res = await fetch(TOKEN_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${cabecera}.${claims}.${firma}` }),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.access_token) return null;
-  return data.access_token as string;
-}
-
 // Ejecuta la llamada con OAuth y, si Google la rechaza por permisos, con la cuenta de servicio.
 async function conEscritura<T>(llamada: (token: string) => Promise<{ ok: boolean; status: number; data: T }>, que: string): Promise<T> {
-  const tokens = [await tokenOAuth(), await tokenCuentaServicio()].filter((t): t is string => Boolean(t));
+  const tokens = await tokensDrive();
   if (tokens.length === 0) throw new Error('No hay credencial de Google con permiso de escritura (OAuth ni cuenta de servicio).');
   let ultimoEstado = 0;
   for (const token of tokens) {
