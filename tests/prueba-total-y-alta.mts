@@ -112,6 +112,55 @@ caso("recetas: porcentaje O cantidad del costo base del producto base (Lavandina
   assert.equal(costoReceta(0, { pct: 75 }), 0); // sin costo base del producto base
   assert.equal(costoReceta(1000, { pct: 0 }), 0);
 });
+// Cliente falso mínimo (sin base de datos): select/eq/in/update encadenables sobre tablas en memoria.
+type Fila = Record<string, unknown>;
+function sbFalso(db: Record<string, Fila[]>) {
+  const mk = (t: string) => {
+    const q: Record<string, unknown> & { f: ((r: Fila) => boolean)[]; u: Fila | null; one: boolean } = { f: [], u: null, one: false };
+    q.select = () => q;
+    q.eq = (c: string, v: unknown) => { q.f.push((r) => r[c] == v); return q; };
+    q.in = (c: string, vs: unknown[]) => { q.f.push((r) => vs.includes(r[c])); return q; };
+    q.update = (v: Fila) => { q.u = v; return q; };
+    q.maybeSingle = () => { q.one = true; return q; };
+    q.single = q.maybeSingle;
+    q.then = (res: (x: unknown) => unknown) => {
+      const rows = (db[t] ?? []).filter((r) => q.f.every((fn) => fn(r)));
+      if (q.u) { rows.forEach((r) => Object.assign(r, q.u)); return res({ data: null, error: null }); }
+      return res({ data: q.one ? (rows[0] ?? null) : rows, error: null });
+    };
+    return q;
+  };
+  return { from: mk };
+}
+const dbProp: Record<string, Fila[]> = {
+  productos: [
+    { id_producto: 1, id_producto_padre: null, categoria: "ALIMENTOS", es_fraccion: false, cantidad_fraccion: 10, costo_base: 1000, iva_pct: 21, tiene_iva: true, descuento_pct: 0, percepcion_pct: 0, retencion_pct: 0, receta_id_producto: null },
+    { id_producto: 2, id_producto_padre: 1, categoria: "ALIMENTOS", es_fraccion: true, tipo_fraccion: "kg", cantidad_fraccion: 2, costo_base: 999, iva_pct: 21, tiene_iva: true, descuento_pct: 0, percepcion_pct: 0, retencion_pct: 0, receta_id_producto: null },
+    { id_producto: 3, id_producto_padre: null, categoria: "ARTÍCULOS", es_fraccion: false, cantidad_fraccion: null, costo_base: 1, iva_pct: 21, tiene_iva: true, descuento_pct: 0, percepcion_pct: 0, retencion_pct: 0, receta_id_producto: 1, receta_pct: 50, receta_cantidad: null },
+  ],
+  precios: [
+    { id_producto: 2, costo_unitario: 1, precio_publico: 400, precio_reventa: 0, margen_publico: 0, margen_reventa: 0 },
+    { id_producto: 3, costo_unitario: 1, precio_publico: 900, precio_reventa: 0, margen_publico: 0, margen_reventa: 0 },
+  ],
+  margenes_categoria: [],
+};
+const nProp = await RC.propagarDependientes(sbFalso(dbProp), 1, false);
+// Cambiar la cantidad de un hijo: se propaga desde su padre.
+dbProp.productos[1].cantidad_fraccion = 5; dbProp.productos[1].costo_base = 1;
+const nHijo = await RC.propagarDependientes(sbFalso(dbProp), 2, false);
+caso("propagar sin tocar precios: el hijo toma costo base del padre ÷ contenido × cantidad, la receta toma su %, y los precios cargados no cambian", () => {
+  assert.equal(nProp, 2);
+  const [padre, hijo, receta] = dbProp.productos, [ph, pr] = dbProp.precios;
+  assert.equal(padre.costo_base, 1000); // el padre no se toca
+  assert.equal(receta.costo_base, 500); // receta: 50 % del costo base del padre
+  assert.equal(pr.costo_unitario, 605); // 500 + 21 %
+  assert.equal(pr.precio_publico, 900); // precio cargado intacto
+  assert.equal(pr.margen_publico, Math.round((900 - 605) / 605 * 10000) / 100); // margen guardado recalculado
+  assert.equal(ph.precio_publico, 400);
+  assert.equal(nHijo >= 1, true);
+  assert.equal(hijo.costo_base, 500); // cantidad 2 → 5: 1000 / 10 × 5, recalculado desde el padre
+  assert.equal(ph.costo_unitario, 605);
+});
 caso("precios de un dependiente: margen + envase solo en químicos fraccionados; reventa sin envase", () => {
   const e = { 877: 1047.86, 878: 363, 879: 307.34, 880: 308.55 };
   assert.equal(RC.preciosDe(1000, null, "QUÍMICOS", true, 1, e), null); // sin margen no toca precios

@@ -16,6 +16,18 @@ export const cuerpoCosto = (id: number, X: number, c: CondicionesCosto) => ({
   piibbPct: Number(c.percepcion_pct) || 0, pivaPct: Number(c.retencion_pct) || 0,
 });
 
+// Después de editar algo que cambia el costo de OTROS productos (cantidad de un hijo, formulario de edición): recalcula hijos y recetas
+// (costo base y Total Y) sin tocar los precios cargados. No falla la pantalla si el servidor no responde.
+export async function propagarDependientes(id: number): Promise<number> {
+  try {
+    const res = await fetch("/api/admin/productos/recalcular", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id_producto: id, solo_dependientes: true }),
+    });
+    const j = await res.json().catch(() => ({}));
+    return res.ok ? Number(j.hijos) || 0 : 0;
+  } catch { return 0; }
+}
+
 export async function aplicarCostoBase(id: number, X: number, c: CondicionesCosto): Promise<ResultadoCosto> {
   const res = await fetch("/api/admin/productos/recalcular", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpoCosto(id, X, c)),
