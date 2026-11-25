@@ -150,7 +150,9 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
           (!vistaPrincipal || tieneImagen(p)) &&
           (cat === "Todas" || p.categoria === cat) &&
           enSeccion(p) &&
-          (soloFraccionados ? (hijosDe.has(p.id_producto) || p.id_producto_padre != null) : true) &&
+          // Con Solo fraccionados se listan los padres (con sus presentaciones para elegir)
+          // y los hijos huérfanos; los hijos con padre visible van dentro de la tarjeta del padre.
+          (soloFraccionados ? (hijosDe.has(p.id_producto) || (p.id_producto_padre != null && !catalogoIds.has(p.id_producto_padre))) : true) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
@@ -374,7 +376,7 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
                   {recien === p.id_producto ? "✓ Agregado" : <><Plus size={16} strokeWidth={2.5} aria-hidden />Agregar</>}
                 </button>
               </div>
-              {seccion === SECCION_FRACCIONADOS && hijosDe.get(p.id_producto) && (
+              {(soloFraccionados || seccion === SECCION_FRACCIONADOS) && hijosDe.get(p.id_producto) && (
                 <div className="mt-3 space-y-2 rounded-lg border border-line bg-panel p-2">
                   <p className="text-xs font-semibold text-muted">Fraccionados</p>
                   {/* Presentaciones de menor a mayor (1 kg, 3 kg, 5 kg) y al final el producto entero. Precio = total de esa presentación. */}
