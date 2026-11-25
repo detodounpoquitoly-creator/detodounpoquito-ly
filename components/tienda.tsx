@@ -38,7 +38,7 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
   return (
     <div className="mb-3 grid aspect-square place-items-center overflow-hidden rounded-xl bg-bg">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={logo ? "/logo.png" : url!} alt={logo ? "De Todo Un Poquito" : alt} loading="lazy"
+      <img src={logo ? "/logo-sin-fondo.png" : url!} alt={logo ? "De Todo Un Poquito" : alt} loading="lazy"
         onError={() => { if (!logo) setFalla(true); }}
         className={logo ? "size-1/2 object-contain opacity-60 dark:invert" : "size-full object-cover"} />
     </div>

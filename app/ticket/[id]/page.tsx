@@ -85,7 +85,7 @@ export default async function Ticket({ params, searchParams }: { params: Promise
 
       <article className="mx-auto min-h-[160mm] w-[80mm] bg-white p-[4mm] text-[11px] leading-tight text-black shadow print:shadow-none">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="De Todo Un Poquito" className="mx-auto h-16 w-auto" />
+        <img src="/logo-sin-fondo.png" alt="De Todo Un Poquito" className="mx-auto h-16 w-auto" />
         <p className="mt-1 text-center text-sm font-bold">{titulo}</p>
         <p className="text-center">{venta.canal === "WEB" ? "Pedido web" : "Venta"} #{venta.id_venta}</p>
         <Sep />

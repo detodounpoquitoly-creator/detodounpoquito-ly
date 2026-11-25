@@ -31,7 +31,7 @@ export default function OlvideMiClave() {
       <div className="absolute right-4 top-4"><ThemeToggle /></div>
       <form onSubmit={enviar} className="w-full max-w-sm space-y-3 rounded-2xl border border-line bg-panel p-6">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="De Todo Un Poquito" className="mx-auto h-24 w-auto dark:invert" />
+        <img src="/logo-sin-fondo.png" alt="De Todo Un Poquito" className="mx-auto h-24 w-auto dark:invert" />
         <h1 className="text-xl font-bold">Recuperar contraseña</h1>
         {enviado ? (
           <p className="text-sm">Si ese correo tiene una cuenta, te mandamos un link para elegir una contraseña nueva. Revisá también la carpeta de spam.</p>
