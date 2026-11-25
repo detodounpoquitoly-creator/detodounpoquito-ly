@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FechaCompacta from "@/components/panel/FechaCompacta";
+import ProductoForm from "@/components/panel/ProductoForm";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS, type ColumnaConfig } from "@/lib/vistas-columnas";
@@ -27,6 +28,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
   const [cargando, setCargando] = useState(true);
   const [rev, setRev] = useState(0); // al guardar costos, imagen, fracciones o borrar, se vuelve a leer toda la tabla
   const [msg, setMsg] = useState("");
+  const [nuevo, setNuevo] = useState(false); // alta de producto con el formulario único (components/panel/ProductoForm)
   const [q, setQ] = useState("");
   // Ly: editor de imagen compacto y casillas de fracciones (x1/x3/x5) en la grilla.
   const [imgEdit, setImgEdit] = useState<number | null>(null);
@@ -430,9 +432,25 @@ export default function ProductoVista({ rol }: { rol: string }) {
           <h1 className="text-xl font-bold">Producto · vista nueva</h1>
           <p className="text-sm text-muted">Columnas según el armador del Laboratorio.</p>
         </div>
-        <Link href="/panel/laboratorio/vistas" className="text-sm underline">Armar columnas →</Link>
+        <div className="flex items-center gap-3">
+          {rol === "administrador" && (
+            <button type="button" onClick={() => setNuevo(true)} className="rounded-md bg-accent px-3 py-2 text-sm font-semibold text-white hover:bg-accent/90">+ Nuevo producto</button>
+          )}
+          <Link href="/panel/laboratorio/vistas" className="text-sm underline">Armar columnas →</Link>
+        </div>
       </div>
-      {msg && <p className="rounded border border-line bg-panel p-2 text-sm">{msg}</p>}
+      {nuevo && rol === "administrador" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-lg border border-line bg-panel p-4">
+            <h2 className="text-lg font-semibold">Nuevo producto</h2>
+            {/* Mismo formulario único que Productos; la API /api/stock/nuevo vuelve a validar permisos y datos en el servidor. */}
+            <ProductoForm vista="gestion" verMargenes
+              onCancelar={() => setNuevo(false)}
+              onListo={() => { setNuevo(false); setMsg("Producto creado."); setRev((v) => v + 1); }} />
+          </div>
+        </div>
+      )}
+      {msg &&<p className="rounded border border-line bg-panel p-2 text-sm">{msg}</p>}
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto o SKU…"
         className="w-full max-w-sm rounded-md border border-line bg-panel px-3 py-2 text-sm" />
       {cargandoCols || cargando ? <p className="text-sm text-muted">Cargando…</p>
