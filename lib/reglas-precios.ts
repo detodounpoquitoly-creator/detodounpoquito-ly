@@ -72,6 +72,12 @@ export const margenDe = (precio: number, costoBase: number) => (costoBase > 0 ? 
 
 // Costo neto con el descuento del proveedor.
 export const costoConDescuento = (lista: number, descPct: number) => Math.round(lista * (1 - descPct / 100) * 100) / 100;
+// Costo de la bolsa para calcular presentaciones desde un producto: parte del costo LIMPIO (costo_base; sin costo_base, el costo de la
+// grilla, que todavía no tiene IVA ni percepciones), le aplica el descuento si existe (0% = 0) y deja los impuestos para presentacionFraccion.
+export const costoBolsaLimpio = (p: { costo_base?: number | string | null; costo_unitario?: number | null; descuento_pct?: number | string | null }) => {
+  const x = Number(p.costo_base) > 0 ? Number(p.costo_base) : Number(p.costo_unitario) || 0;
+  return costoConDescuento(x, Number(p.descuento_pct) || 0);
+};
 
 // Precio sugerido por la regla (margen de la categoría sobre el costo con impuestos). Solo las fracciones hijas
 // (id_producto_padre) usan los márgenes de fracción; un producto entero usa la fila "No".
@@ -124,7 +130,8 @@ export function presentacionFraccion(margenes: MargenCategoria[], p: {
   // El envase se suma al final del precio (su Total Y, sin margen extra); el costo del hijo no lo incluye.
   const envase = envaseDe(p.categoria, p.n, p.envases);
   const precioSinEnvase = m != null ? precioPublico(costo, m) : 0;
-  const precio = m != null ? aCentena(precioSinEnvase + envase) : 0; // redondeo a la centena DESPUÉS de sumar el envase
+  // Un solo redondeo a la centena, y solo del precio público: costo × (1 + margen) + envase, sin redondear antes.
+  const precio = m != null ? (envase > 0 ? aCentena(costo * (1 + m / 100) + envase) : precioSinEnvase) : 0;
   // La reventa NO suma el envase: se calcula solo sobre el precio SIN envase, redondeada a la centena igual que en el servidor.
   const reventa = precioReventaCentena(precioSinEnvase, p.categoria);
   return { n: p.n, costo, envase, precio, reventa };

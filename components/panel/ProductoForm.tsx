@@ -14,7 +14,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { totalYAlta } from "@/lib/calculos-costos";
 import {
   costoConDescuento, costoConImpuestos, costoSinImpuestos, ALICUOTAS_IVA, margenDe, margenSugerido, pctReventa,
-  precioPublico as calcPublico, precioReventa as calcReventa, presentacionFraccion, opcionesPresentacion, nombreHijo, IDS_ENVASES, type MargenCategoria,
+  precioPublico as calcPublico, precioReventa as calcReventa, presentacionFraccion, opcionesPresentacion, esQuimico, nombreHijo, IDS_ENVASES, type MargenCategoria,
 } from "@/lib/reglas-precios";
 
 export type VistaProducto = "stock" | "gestion";
@@ -224,6 +224,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   async function guardar() {
     const falta = !d.nombre.trim() ? "El nombre es requerido" : !d.categoria ? "Elegí la categoría"
       : gestion && !d.codigo.trim() ? "Falta el código interno"
+      : d.fraccionado && esQuimico(d.categoria) && d.tipoFraccion !== "litro" ? "Químicos: elegí la unidad litro (el contenido va en litros)"
       : verCostos && d.tieneIva && !(ALICUOTAS_IVA as readonly number[]).includes(Number(d.ivaPct)) ? "IVA en Sí: elegí la alícuota (10,5 / 21 / 27) o elegí No"
       : verCostos && siPerc && !(Number(d.percepcion) > 0) ? "Percepción en Sí: indicá el porcentaje (mayor a 0) o elegí No"
       : verCostos && siRet && !(Number(d.retencion) > 0) ? "Retención en Sí: indicá el porcentaje (mayor a 0) o elegí No"
