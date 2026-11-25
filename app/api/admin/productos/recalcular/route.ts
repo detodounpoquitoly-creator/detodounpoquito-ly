@@ -1,7 +1,7 @@
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { calcular, IVA_DEFAULT } from "@/lib/calculos-costos";
-import { recalcularCosto } from "@/lib/recalcular-costo";
+import { propagarDependientes, recalcularCosto } from "@/lib/recalcular-costo";
 
 // Recalcula el Total (Y) con la fórmula única y lo escribe en precios.costo_unitario.
 // POST { id_producto, X, descPct, ivaPct, piibbPct, pivaPct }  →  graba Y.
@@ -18,6 +18,12 @@ export async function POST(req: Request) {
   if (!b) return Response.json({ error: "JSON inválido" }, { status: 400 });
   const id = Number(b.id_producto);
   if (!Number.isInteger(id) || id <= 0) return Response.json({ error: "Producto inválido" }, { status: 400 });
+
+  // Solo propagar a hijos y recetas (sin cambiar el costo del producto ni los precios): lo usan el formulario de edición, el cambio de cantidad y las listas.
+  if (b.solo_dependientes === true) {
+    const hijos = await propagarDependientes(supabaseAdmin(), id, false);
+    return Response.json({ ok: true, hijos });
+  }
 
   const ivaPct = b.ivaPct == null || b.ivaPct === "" ? IVA_DEFAULT : Number(b.ivaPct);
   const entrada = { X: Number(b.X) || 0, descPct: Number(b.descPct) || 0, ivaPct, piibbPct: Number(b.piibbPct) || 0, pivaPct: Number(b.pivaPct) || 0 };

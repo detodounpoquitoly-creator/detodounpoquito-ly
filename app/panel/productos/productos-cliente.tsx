@@ -8,7 +8,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { gruposDuplicados } from "@/lib/duplicados";
 import { opcionesPresentacion, costoConDescuento, costoConImpuestos, difiereDeLista, esDiferenciaIVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioARevisar, precioPublico, precioReventa, precioSugerido, presentacionFraccion, PCT_REVENTA, IDS_ENVASES, etiquetaPresentacion, nombreHijo, costoBolsaLimpio } from "@/lib/reglas-precios";
 import ProductoForm from "@/components/panel/ProductoForm";
-import { aplicarCostoBase } from "@/lib/costo-cliente";
+import { aplicarCostoBase, propagarDependientes } from "@/lib/costo-cliente";
 import { totalYAlta } from "@/lib/calculos-costos";
 import { traerTodo } from "@/lib/supabase/todo";
 import { mensajeError } from "@/lib/mensaje-error";
@@ -519,6 +519,9 @@ export default function ProductosCliente({ filtroInicial = "todos" }: { filtroIn
       if (f.costo_unitario !== costoAntes) await sb.from("historial_costos").insert({
         id_producto: id, costo_anterior: costoAntes, costo_nuevo: f.costo_unitario, origen_cambio: "MANUAL PANEL", usuario_responsable: (yo || "panel").slice(0, 100),
       });
+      // El formulario guardó el costo (y la cantidad) de este producto: los hijos y las recetas que dependen de él se recalculan solos
+      // (costo base y Total Y); los precios cargados no se tocan.
+      if (id) await propagarDependientes(id);
     } else if (can("productos.precios")) {
       // Edita precios sin ver costos: pasa por una función que no expone la tabla de costos.
       const r2 = await sb.rpc("fijar_precios", { p_id_producto: id, p_publico: f.precio_publico, p_reventa: f.precio_reventa });
@@ -697,6 +700,8 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
     try {
       const { error } = await sb.from("productos").update({ cantidad_fraccion: valor, ...sello() }).eq("id_producto", p.id_producto!);
       if (error) throw error;
+      // Cambió el contenido del padre (o la cantidad de un hijo): se recalcula el costo de sus hijos sin tocar los precios cargados.
+      if (can("productos.costos")) await propagarDependientes(p.id_producto!);
       cargar();
     } catch (e) {
       setMsg(`Error actualizando ${p.nombre}: ${mensajeError(e)}`);

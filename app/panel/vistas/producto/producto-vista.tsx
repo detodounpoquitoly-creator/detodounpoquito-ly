@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FechaCompacta from "@/components/panel/FechaCompacta";
 import ProductoForm from "@/components/panel/ProductoForm";
+import { propagarDependientes } from "@/lib/costo-cliente";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { traerTodo } from "@/lib/supabase/todo";
 import { CATALOGOS, type ColumnaConfig } from "@/lib/vistas-columnas";
@@ -231,6 +232,8 @@ export default function ProductoVista({ rol }: { rol: string }) {
     }
     if (ed.tabla === "alias") return;
     const { error } = await supabaseBrowser().from(ed.tabla).update({ [ed.campo]: v }).eq("id_producto", n(x.id_producto));
+    // Cambió el contenido de un padre o la cantidad de un hijo: se recalcula el costo de los hijos (sin tocar los precios cargados).
+    if (!error && ed.campo === "cantidad_fraccion") { await propagarDependientes(n(x.id_producto)); setRev((r) => r + 1); }
     setMsg(error ? error.message : `${String(x.nombre)} · guardado`);
   }
 

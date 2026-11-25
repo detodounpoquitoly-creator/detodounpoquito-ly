@@ -15,7 +15,7 @@ export function preciosDe(total: number, margen: number | null, categoria: strin
 // Propaga el costo de `idBase` a sus dependientes, con UNA sola definición (costo base limpio en productos.costo_base y Total Y en
 // precios.costo_unitario): hijos (padre → costo base del padre ÷ contenido × cantidad) y recetas (receta_id_producto → un porcentaje
 // O una cantidad del costo base del producto base). Cada dependiente usa sus propias condiciones (descuento, IVA, percepciones).
-export async function propagarCosto(sb: SupabaseClient, idBase: number, ahora: string, margenes: MargenCategoria[], envases: Record<number, number>, nivel = 0): Promise<number> {
+export async function propagarCosto(sb: SupabaseClient, idBase: number, ahora: string, margenes: MargenCategoria[], envases: Record<number, number>, nivel = 0, conPrecios = true): Promise<number> {
   if (nivel > 3) return 0;
   const { data: base } = await sb.from("productos").select("costo_base,cantidad_fraccion").eq("id_producto", idBase).single();
   if (!base || !(Number(base.costo_base) > 0)) return 0;
@@ -39,10 +39,19 @@ export async function propagarCosto(sb: SupabaseClient, idBase: number, ahora: s
     const m = margenSugerido(margenes, { categoria: String(h.categoria), es_fraccion: true, tipo_fraccion: (h.tipo_fraccion as string | null) ?? null, cantidad_fraccion: Number(h.cantidad_fraccion) });
     const pr = preciosDe(total, m, h.categoria as string, true, Number(h.cantidad_fraccion), envases);
     await sb.from("productos").update({ costo_base: x }).eq("id_producto", h.id_producto as number);
-    await sb.from("precios").update({
-      costo_unitario: total, ...(pr ? { precio_publico: pr.publico, precio_reventa: pr.reventa } : {}), fecha_actualizacion: ahora,
-    }).eq("id_producto", h.id_producto as number);
-    n += 1 + await propagarCosto(sb, h.id_producto as number, ahora, margenes, envases, nivel + 1);
+    if (conPrecios) {
+      await sb.from("precios").update({
+        costo_unitario: total, ...(pr ? { precio_publico: pr.publico, precio_reventa: pr.reventa } : {}), fecha_actualizacion: ahora,
+      }).eq("id_producto", h.id_producto as number);
+    } else {
+      // Sin recalcular precios (edición de formulario, cambio de cantidad, importación de lista): se conserva el precio cargado y solo se actualizan el Total Y y los márgenes guardados.
+      const { data: pa } = await sb.from("precios").select("precio_publico,precio_reventa").eq("id_producto", h.id_producto as number).maybeSingle();
+      const mg = (v: unknown) => (Number(v) > 0 && total > 0 && Math.abs((Number(v) - total) / total * 100) < 1000 ? Math.round((Number(v) - total) / total * 10000) / 100 : null);
+      await sb.from("precios").update({
+        costo_unitario: total, ...(mg(pa?.precio_publico) != null ? { margen_publico: mg(pa?.precio_publico) } : {}), ...(mg(pa?.precio_reventa) != null ? { margen_reventa: mg(pa?.precio_reventa) } : {}), fecha_actualizacion: ahora,
+      }).eq("id_producto", h.id_producto as number);
+    }
+    n += 1 + await propagarCosto(sb, h.id_producto as number, ahora, margenes, envases, nivel + 1, conPrecios);
   }
   return n;
 }
@@ -51,6 +60,25 @@ export async function propagarCosto(sb: SupabaseClient, idBase: number, ahora: s
 // Total (Y) = X × (1 − descuento + IVA + percepciones). El margen sale SOLO de margenes_categoria.
 // Escribe: productos.costo_base / iva_pct, precios.costo_unitario (Y), precio público y reventa, y recalcula los hijos.
 export type EntradaCosto = { X: number; descPct: number; ivaPct?: number | null; piibbPct: number; pivaPct: number };
+
+// Propaga el costo de un producto a sus dependientes SIN tocar precios (los hijos y recetas conservan el precio cargado; se actualizan el costo base,
+// el Total Y y los márgenes guardados). Si el producto es un hijo, se recalcula desde su padre (por ejemplo al cambiar su cantidad).
+// Lo usan las pantallas que no cambian el costo del producto en sí: formulario de edición, cambio de cantidad e importación de listas.
+// Con conPrecios = true también recalcula los precios con el margen de la categoría.
+export async function propagarDependientes(sb: SupabaseClient, id: number, conPrecios = false): Promise<number> {
+  const ahora = new Date().toISOString();
+  const [{ data: mg }, { data: pe }, { data: yo }] = await Promise.all([
+    sb.from("margenes_categoria").select("categoria,presentacion,margen"),
+    sb.from("precios").select("id_producto,costo_unitario").in("id_producto", IDS_ENVASES),
+    sb.from("productos").select("id_producto_padre").eq("id_producto", id).maybeSingle(),
+  ]);
+  const margenes = (mg ?? []) as unknown as MargenCategoria[];
+  const envases = Object.fromEntries((pe ?? []).map((x) => [x.id_producto as number, Number(x.costo_unitario) || 0]));
+  let n = await propagarCosto(sb, id, ahora, margenes, envases, 0, conPrecios);
+  const padre = Number((yo as { id_producto_padre?: number | null } | null)?.id_producto_padre);
+  if (padre > 0) n += await propagarCosto(sb, padre, ahora, margenes, envases, 0, conPrecios);
+  return n;
+}
 
 export async function recalcularCosto(sb: SupabaseClient, id: number, e: EntradaCosto, usuario: string) {
   const ivaPct = e.ivaPct == null || Number.isNaN(Number(e.ivaPct)) ? IVA_DEFAULT : Number(e.ivaPct);

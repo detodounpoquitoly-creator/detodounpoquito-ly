@@ -14,6 +14,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { calcular, IVA_DEFAULT, ivaDeProducto } from "@/lib/calculos-costos";
+import { propagarDependientes } from "@/lib/recalcular-costo";
 import { ALICUOTAS_IVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioPublico, precioReventa, TOLERANCIA_LISTA, type MargenCategoria } from "@/lib/reglas-precios";
 
 type Sb = SupabaseClient<Database>;
@@ -491,7 +492,11 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     ]);
     const errs = pasos.map((x, i) => x.error && `${["productos", "historial_costos", "historial_precios", "historial_costos_producto"][i]}: ${x.error.message}`).filter(Boolean);
     if (errs.length) { f.estado = "error"; f.detalle = `Precio actualizado, pero falló: ${errs.join("; ")}`; fallas++; }
-    else { f.estado = "aplicado"; if (!conAlias.has(id)) f.detalle += " · sin historial por proveedor (el producto no tiene alias con este proveedor)"; }
+    else {
+      f.estado = "aplicado"; if (!conAlias.has(id)) f.detalle += " · sin historial por proveedor (el producto no tiene alias con este proveedor)";
+      // Los hijos y las recetas que dependen de este producto se recalculan solos (costo base y Total Y); los precios cargados no se tocan.
+      try { await propagarDependientes(sb as unknown as SupabaseClient, id, false); } catch { /* no falla la importación por la propagación */ }
+    }
   }
   // Trazabilidad: una fila por importación aplicada (tabla listas_importadas).
   // Si ninguna fila cambió nada (segunda pasada), no hay importación que registrar.
