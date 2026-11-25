@@ -16,7 +16,6 @@ export default async function AccesosComprobantes() {
     sb.from("archivos_procesados").select("id_archivo_drive", cuenta).eq("estado", "revision"),
   ]);
   const n = (r: { count: number | null }) => r.count ?? 0;
-  const enRevision = n(comps) + n(archs);
   const chip = (cant: number, txt: string) => (
     <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cant ? "bg-accent/10 text-accent" : "bg-hover text-muted"}`}>{cant} {txt}</span>
   );
@@ -27,7 +26,7 @@ export default async function AccesosComprobantes() {
         <ClipboardList size={16} />Mapeo de ítems {chip(n(pend), "pendientes")}{n(crear) > 0 && chip(n(crear), "para crear")}
       </Link>
       <Link href="/panel/revision" className={link}>
-        <AlertCircle size={16} />Revisión de comprobantes {chip(enRevision, "en revisión")}
+        <AlertCircle size={16} />Revisión de comprobantes {chip(n(comps), "en revisión")}{n(archs) > 0 && chip(n(archs), "archivos sin comprobante")}
       </Link>
     </div>
   );
