@@ -88,6 +88,12 @@ caso("costo de la bolsa desde la grilla: parte del costo limpio, aplica descuent
   const r = R.presentacionFraccion(margQ, { costoBolsa: R.costoBolsaLimpio({ costo_base: 1000, descuento_pct: 0 }), contenidoBolsa: 10, n: 1, categoria: "QUÍMICOS", tipo: "litro", impuestos: imp });
   assert.equal(r.costo, 121); // 1000 × 1,21 ÷ 10: el IVA se suma una sola vez
 });
+caso("presentaciones: no se ofrece la igual al contenido de la bolsa (bidón de 5 L no ofrece 5 L)", () => {
+  assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", 5), [0.25, 0.5, 1]);
+  assert.deepEqual(R.opcionesPresentacion("QUÍMICOS", 20), [0.25, 0.5, 1, 5]);
+  assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", 1), [3, 5]);
+  assert.deepEqual(R.opcionesPresentacion("ALIMENTOS", NaN), [1, 3, 5]); // sin contenido cargado: todas
+});
 caso("químicos: envases verificados por id (250cc 879, 500cc 880, 1L 878, 5L 877)", () => {
   assert.deepEqual(R.ENVASE_QUIMICO, { 0.25: 879, 0.5: 880, 1: 878, 5: 877 });
   assert.deepEqual([...R.IDS_ENVASES].sort(), [877, 878, 879, 880]);
