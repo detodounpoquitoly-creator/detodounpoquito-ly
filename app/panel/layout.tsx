@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, FlaskConical, Camera, FileText, Gift, type LucideIcon } from "lucide-react";
+import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, FlaskConical, HelpCircle, Camera, FileText, Gift, type LucideIcon } from "lucide-react";
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { SECCIONES } from "@/lib/secciones";
@@ -36,6 +36,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     { key: "vista_producto", href: "/panel/vistas/producto", label: "Producto (vista nueva)", icon: Package, show: admin },
     { key: "vista_ingresos", href: "/panel/vistas/ingresos", label: "Ingresos (vista nueva)", icon: Truck, show: admin },
     { key: "vista_lista", href: "/panel/vistas/lista", label: "Lista (vista nueva)", icon: ClipboardList, show: admin },
+    { key: "ayuda", href: "/panel/ayuda", label: "Ayuda", icon: HelpCircle, show: true },
     { key: "vista_proveedor", href: "/panel/vistas/proveedor", label: "Proveedor (vista nueva)", icon: Building2, show: admin },
     { key: "vista_comprobantes", href: "/panel/vistas/comprobantes", label: "Comprobantes (vista nueva)", icon: FileText, show: admin },
   ];
@@ -46,8 +47,10 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     const j = JSON.parse(cfgMenu?.valor ?? "null");
     if (Array.isArray(j) && j.length) activeKeys = j.map((x: unknown) => typeof x === "string" ? x : (x as { key?: string })?.key).filter((k): k is string => typeof k === "string" && k.length > 0);
   } catch { activeKeys = null; }
-  const items = activeKeys
-    ? activeKeys.map((k) => todos.find((x) => x.key === k)).filter((x): x is (typeof todos)[number] => !!x && x.show)
+  // La Ayuda siempre está en el menú, aunque el menú esté personalizado en el Laboratorio.
+  const conAyuda = activeKeys && !activeKeys.includes("ayuda") ? [...activeKeys, "ayuda"] : activeKeys;
+  const items = conAyuda
+    ? conAyuda.map((k) => todos.find((x) => x.key === k)).filter((x): x is (typeof todos)[number] => !!x && x.show)
     : todos.filter((x) => x.show);
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
