@@ -138,7 +138,15 @@ caso("redondeo a la centena: hacia arriba, y un múltiplo exacto no sube", () =>
 caso("químicos: sin dato de envase o categoría que no es químicos no suma nada", () => {
   assert.equal(R.envaseDe("QUÍMICOS", 0.5, {}), 0);
   assert.equal(R.envaseDe("ALIMENTOS", 1, envases), 0);
-  assert.equal(R.envaseDe("QUÍMICOS", 3, envases), 0);
+  assert.equal(R.envaseDe("QUÍMICOS", 0, envases), 0);
+});
+caso("envase: 5 L lleva el bidón; todas las demás presentaciones la botella más cara de 250 cc / 500 cc / 1 L", () => {
+  assert.equal(R.envaseDe("QUÍMICOS", 5, envases), 1047.86); // bidón (877)
+  for (const n of [0.25, 0.5, 1, 0.125, 0.0625, 0.05, 3]) assert.equal(R.envaseDe("QUÍMICOS", n, envases), 363); // el mayor de 307,34 / 308,55 / 363,00
+  assert.equal(R.envaseDe("QUÍMICOS", 0.25, { 879: 307.34, 880: 308.55, 878: 308.55 }), 308.55); // sin centavos de diferencia, el mayor
+  assert.equal(R.envaseDe("QUÍMICOS", 5, { 878: 363 }), 0); // sin dato del bidón no inventa nada
+  assert.deepEqual([...R.ENVASES_BOTELLA].sort(), [878, 879, 880]);
+  assert.equal(R.ENVASE_BIDON, 877);
 });
 caso("rótulos y nombre del hijo: químicos en cm³/L; el resto xN", () => {
   assert.equal(R.etiquetaPresentacion("QUÍMICOS", 0.25), "250 cm³");
