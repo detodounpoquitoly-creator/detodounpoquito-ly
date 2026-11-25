@@ -209,7 +209,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
   const margenCategoria = d.categoria ? margenSugerido(margenes, { categoria: d.categoria, es_fraccion: false, tipo_fraccion: null }) : null;
   // Presentaciones x1, x3, x5 del producto principal: costo por unidad = costo ÷ contenido, y precio con el margen de
   // fracción de la categoría. Se recalculan en cada tecla (costo, contenido, categoría, nombre).
-  const presentaciones = opcionesPresentacion(d.categoria, null).map((n) => ({
+  const presentaciones = opcionesPresentacion(d.categoria, Number(d.presentacion)).map((n) => ({
     ...presentacionFraccion(margenes, { costoBolsa: costo, contenidoBolsa: Number(d.presentacion), n, categoria: d.categoria, tipo: d.tipoFraccion, impuestos: base, envases }),
     nombre: nombreHijo(d.nombre.trim() || "Producto", d.categoria, n, d.tipoFraccion),
   }));
