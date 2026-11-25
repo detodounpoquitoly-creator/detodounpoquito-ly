@@ -42,6 +42,16 @@ export function totalYAlta(p: { costo_base?: unknown; descuento_pct?: unknown; i
   return calcular({ X, descPct: Number(p.descuento_pct) || 0, ivaPct: ivaDeProducto(p), piibbPct: Number(p.percepcion_pct) || 0, pivaPct: Number(p.retencion_pct) || 0 }).total;
 }
 
+// Receta: costo base de un producto que depende del costo base de otro, por un porcentaje (75 = 75 %) O por una cantidad (excluyentes).
+// Sin costo base del producto base, o con receta vacía o inválida, no se inventa nada: devuelve 0.
+export function costoReceta(costoBaseBase: unknown, receta: { pct?: unknown; cantidad?: unknown }): number {
+  const X = Number(costoBaseBase) || 0;
+  const pct = receta.pct == null ? null : Number(receta.pct), cant = receta.cantidad == null ? null : Number(receta.cantidad);
+  if (!(X > 0) || (pct != null && cant != null)) return 0;
+  const k = pct != null ? pct / 100 : cant;
+  return k != null && k > 0 ? r2(X * k) : 0;
+}
+
 // Hijo fraccionado: MISMA definición que el padre. costo_base = costo limpio del padre / contenido × n (sin descuento, IVA ni
 // percepciones) y Total Y = calcular() sobre ese costo base con las condiciones heredadas del padre.
 export function costosHijo(padre: { costo_base?: unknown; descuento_pct?: unknown; iva_pct?: unknown; tiene_iva?: boolean | null; percepcion_pct?: unknown; retencion_pct?: unknown },

@@ -4,7 +4,9 @@ import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { REPO } from "./apoyo.mts";
 
-const { totalYAlta, calcular, costosHijo: H } = await import(pathToFileURL(`${REPO}/lib/calculos-costos.ts`).href);
+const CC = await import(pathToFileURL(`${REPO}/lib/calculos-costos.ts`).href);
+const { totalYAlta, calcular, costosHijo: H } = CC;
+const RC = await import(pathToFileURL(`${REPO}/lib/recalcular-costo.ts`).href);
 
 let ok = 0, fallos = 0;
 function caso(nombre: string, f: () => void) {
@@ -88,6 +90,26 @@ caso("hijo fraccionado: misma definición que el padre (costo_base limpio y Tota
   assert.deepEqual(H({ ...padre, iva_pct: 10.5, percepcion_pct: 3 }, 10, 1), { costo_base: 100, total: 113.5 });
   assert.deepEqual(H({ ...padre, costo_base: null }, 10, 1), { costo_base: 0, total: 0 }); // sin costo base del padre no se inventa nada
   assert.deepEqual(H(padre, 0, 1), { costo_base: 0, total: 0 }); // sin contenido tampoco
+});
+caso("recetas: porcentaje O cantidad del costo base del producto base (Lavandina 75 %, Lavavajillas 60 %, R2 = 0,025)", () => {
+  const { costoReceta } = CC;
+  assert.equal(costoReceta(657.6, { pct: 75 }), 493.2); // Lavandina x1 = 75 % del Cloro x1
+  assert.equal(costoReceta(3272.73, { pct: 60 }), 1963.64); // Lavavajillas = 60 % del Detergente x1
+  assert.equal(costoReceta(43394, { cantidad: 0.025 }), 1084.85); // Ciper R2
+  assert.equal(costoReceta(43394, { pct: 75, cantidad: 0.025 }), 0); // excluyentes: ambos = inválido
+  assert.equal(costoReceta(43394, {}), 0); // receta vacía: no inventa nada
+  assert.equal(costoReceta(0, { pct: 75 }), 0); // sin costo base del producto base
+  assert.equal(costoReceta(1000, { pct: 0 }), 0);
+});
+caso("precios de un dependiente: margen + envase solo en químicos fraccionados; reventa sin envase", () => {
+  const e = { 877: 1047.86, 878: 363, 879: 307.34, 880: 308.55 };
+  assert.equal(RC.preciosDe(1000, null, "QUÍMICOS", true, 1, e), null); // sin margen no toca precios
+  const q = RC.preciosDe(1000, 35, "QUÍMICOS", true, 1, e);
+  assert.equal(q.publico, R.aCentena(1000 * 1.35 + 363)); // 1713 → 1800
+  assert.equal(q.reventa, R.precioReventaCentena(R.aCentena(1350), "QUÍMICOS")); // reventa del precio sin envase
+  const a = RC.preciosDe(1000, 35, "ALIMENTOS", true, 1, e);
+  assert.equal(a.publico, 1400); // sin envase
+  assert.equal(RC.preciosDe(1000, 35, "QUÍMICOS", false, 1, e).publico, 1400); // un químico que no es fracción no suma envase
 });
 caso("costo de la bolsa desde la grilla: parte del costo limpio, aplica descuento solo si existe y deja el IVA para después (sin doble IVA)", () => {
   assert.equal(R.costoBolsaLimpio({ costo_base: 1000, costo_unitario: 1210, descuento_pct: 0 }), 1000); // 0% = 0, y no usa el Total Y
