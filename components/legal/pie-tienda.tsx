@@ -1,13 +1,16 @@
 import Link from "next/link";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { unstable_cache } from "next/cache";
+import { createClient } from "@supabase/supabase-js";
+import { SUPABASE_KEY } from "@/lib/supabase/key";
 import { NEGOCIO, PAGINAS_LEGALES, direccionCompleta } from "@/lib/negocio";
 
-// Pie de la tienda pública: datos del negocio, redes, CUIT y páginas legales.
-export default async function PieTienda() {
-  // Redes: las que se cargan en Panel > Apariencia (configuracion); si faltan o fallan, las de lib/negocio.ts.
+// Redes de Panel > Apariencia (configuracion es de lectura pública: cliente anónimo, sin service role).
+// Se guarda 5 minutos para no consultar la base en cada visita ni volver dinámicas las páginas estáticas.
+const redesDeApariencia = unstable_cache(async () => {
   let facebook: string = NEGOCIO.facebook, instagram: string = NEGOCIO.instagram;
   try {
-    const { data } = await supabaseAdmin().from("configuracion").select("clave,valor").in("clave", ["facebook", "instagram"]);
+    const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, SUPABASE_KEY, { auth: { persistSession: false } });
+    const { data } = await sb.from("configuracion").select("clave,valor").in("clave", ["facebook", "instagram"]);
     for (const r of data ?? []) {
       const v = String(r.valor ?? "").trim();
       if (!v.startsWith("https://")) continue;
@@ -15,6 +18,12 @@ export default async function PieTienda() {
       if (r.clave === "instagram") instagram = v;
     }
   } catch { /* se queda con los datos del código */ }
+  return { facebook, instagram };
+}, ["redes-pie-tienda"], { revalidate: 300 });
+
+// Pie de la tienda pública: datos del negocio, redes, CUIT y páginas legales.
+export default async function PieTienda() {
+    const { facebook, instagram } = await redesDeApariencia();
   const enlace = "hover:text-accent hover:underline";
   return (
     <footer className="mt-12 border-t border-line pt-8 text-sm text-muted">
