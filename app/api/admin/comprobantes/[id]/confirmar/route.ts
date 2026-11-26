@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { descuentoGeneral, descuentoRenglones, totalCuadre } from "@/lib/comprobante-cuadre";
 
 // Aprueba un comprobante y completa la cadena: cuenta corriente, stock y costos.
 // Misma lógica que procesar-comprobante (pasos 7 a 10), pero sobre un comprobante ya cargado.
@@ -68,11 +69,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ ok: true, paso: 1, estado: "CARGADO" });
   }
 
-  // Cuadre: subtotal + IVA + percepciones = total (las transferencias no llevan desglose).
+  // Cuadre: subtotal − descuento general + IVA + percepciones = total (las transferencias no llevan desglose).
   if (!esTransferencia) {
-    const calc = Number(comp.subtotal) + Number(comp.total_iva) + Number(comp.perc_iibb ?? 0) + Number(comp.perc_iva ?? 0);
+    let general = 0;
+    if (comp.descuento != null) {
+      const dtos = await sb.from("items_compra").select("cantidad,precio_unitario,descuento_pct").eq("id_comprobante", idComp);
+      if (dtos.error) return NextResponse.json({ error: dtos.error.message }, { status: 500 });
+      general = descuentoGeneral(comp.descuento, descuentoRenglones(dtos.data ?? []));
+    }
+    const calc = totalCuadre({
+      subtotal: Number(comp.subtotal), descuentoGeneral: general, iva: Number(comp.total_iva),
+      percepciones: Number(comp.perc_iibb ?? 0) + Number(comp.perc_iva ?? 0),
+    });
     if (Math.abs(calc - Number(comp.total_comprobante)) > 1) {
-      return NextResponse.json({ error: "No cuadra: subtotal + IVA + percepciones no es igual al total. Guardá los importes y revisalos." }, { status: 422 });
+      return NextResponse.json({ error: "No cuadra: subtotal − descuento general + IVA + percepciones no es igual al total. Guardá los importes y revisalos." }, { status: 422 });
     }
   }
 

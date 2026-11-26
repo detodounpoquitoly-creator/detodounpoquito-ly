@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { traerTodo } from "@/lib/supabase/todo";
 import ComprobanteUnificado from "@/components/panel/ComprobanteUnificado";
 
 export const metadata = { title: "Comprobante | De Todo Un Poquito" };
@@ -16,10 +17,14 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const { data: comp } = await sb.from("comprobantes_compra").select("*").eq("id_comprobante", idComp).maybeSingle();
   if (!comp) notFound();
 
-  const [{ data: items }, { data: prov }] = await Promise.all([
+  const [{ data: items }, { data: proveedores }, catalogo] = await Promise.all([
     sb.from("items_compra").select("*").eq("id_comprobante", idComp).order("id_item"),
-    sb.from("proveedores").select("razon_social,cuit").eq("id_proveedor", comp.id_proveedor).maybeSingle(),
+    sb.from("proveedores").select("id_proveedor,razon_social,cuit").order("razon_social"),
+    // Para vincular renglones a productos.
+    traerTodo<{ id_producto: number; nombre: string }>((a, b) =>
+      sb.from("productos").select("id_producto,nombre").eq("estado", "ACTIVO").order("id_producto").range(a, b)),
   ]);
+  const prov = (proveedores ?? []).find((p) => p.id_proveedor === comp.id_proveedor);
 
   const ids = [...new Set((items ?? []).map((i) => i.id_producto).filter((x): x is number => !!x))];
   const [{ data: prods }, { data: precios }] = ids.length
@@ -50,6 +55,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       items={items ?? []}
       proveedor={prov?.razon_social ?? "—"}
       cuit={prov?.cuit ?? null}
+      proveedores={proveedores ?? []}
+      catalogo={catalogo.data ?? []}
       productos={prods ?? []}
       costos={costosComparables}
       imagenUrl={imagenUrl}
