@@ -1,5 +1,6 @@
 -- Comprobantes: editar en cualquier estado y borrar con reversa de deuda y stock.
--- NO PROBADA contra una base: correrla en el SQL editor de Supabase (proyecto dtup-petshop).
+-- Probada sólo en un Postgres local con andamiaje (supabase/pruebas/comprobante-editar-borrar), no en Supabase.
+-- Aplicar en el SQL editor de Supabase (proyecto dtup-petshop).
 --
 -- 1) comprobantes_compra.descuento: descuento total escrito a mano (null = se muestra la suma de renglones).
 -- 2) editar_comprobante_aprobado: guarda cabecera + renglones de un comprobante APROBADO (o con cuenta corriente
@@ -202,6 +203,17 @@ begin
     n.signo_cta_cte := v_signo;
   end if;
 
+  -- Si cambió la fecha, la acompañan los movimientos propios que tenían la fecha anterior (no toca la deuda).
+  -- Con el número compartido con otro comprobante no se sabe de quién son: no se tocan.
+  if c.cta_cte_aplicada_at is not null and n.fecha_comprobante is distinct from c.fecha_comprobante
+     and not exists (select 1 from comprobantes_compra o where o.id_comprobante <> p_id
+                      and o.id_proveedor = n.id_proveedor and o.numero_comprobante = n.numero_comprobante) then
+    update movimientos_cuenta_proveedor set fecha_operacion = n.fecha_comprobante
+     where fecha_operacion = c.fecha_comprobante
+       and id_movimiento_cc in (select t.id_movimiento_cc from comprobante_movimientos_cc(n.id_proveedor, n.numero_comprobante) t
+                                 where t.clase = 'propio');
+  end if;
+
   -- Renglones: sólo se escriben los que cambian.
   select coalesce((select lower(valor) <> 'false' from configuracion where clave = 'allow_overselling'), true) into v_sobreventa;
   for j in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
@@ -242,6 +254,9 @@ begin
           if coalesce(st.viejo, false) then
             raise exception 'Renglón "%": el stock se cargó o corrigió sin detalle por renglón; no es seguro cambiar la cantidad.', i.descripcion_original;
           end if;
+          if not prod.es_fraccion and v_new_u <> trunc(v_new_u) then
+            raise exception '% se maneja por unidad entera', prod.nombre;
+          end if;
           if v_marca_pend <> 0 then
             if v_marca_neto <> 0 or abs(v_marca_pend - v_old_u) > 0.0001 then
               raise exception 'Renglón "%": el stock en espera no coincide con la cantidad actual; no es seguro cambiarla.', i.descripcion_original;
@@ -257,9 +272,6 @@ begin
             end if;
             if st.contado_despues then
               raise exception 'Renglón "%": % se contó a mano después de este ingreso; no es seguro ajustar el stock. Dejá la cantidad y corregí el stock con un conteo.', i.descripcion_original, prod.nombre;
-            end if;
-            if not prod.es_fraccion and v_new_u <> trunc(v_new_u) then
-              raise exception '% se maneja por unidad entera', prod.nombre;
             end if;
             v_delta := v_new_u - v_old_u;
             v_stock := coalesce(prod.stock_actual, 0) + v_delta;
@@ -358,6 +370,10 @@ begin
   end if;
   if c.cta_cte_aplicada_at is not null and v_propios = 0 then
     v_aviso := 'Figura en la cuenta corriente pero no se encontró su movimiento: la deuda no cambia. Revisala.';
+  elsif v_propios > 1 then
+    v_aviso := 'Se van a borrar ' || v_propios || ' movimientos de cuenta corriente con este número: revisalos en la cuenta del proveedor (alguno puede ser un pago cargado aparte).';
+  elsif c.cta_cte_aplicada_at is null and v_propios = 1 then
+    v_aviso := 'El comprobante no figura como aplicado en la cuenta corriente, pero hay un movimiento con su número que se va a borrar: revisalo en la cuenta del proveedor.';
   end if;
 
   return jsonb_build_object(
