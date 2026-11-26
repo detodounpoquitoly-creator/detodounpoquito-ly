@@ -2,7 +2,7 @@
 // Lo que no se conoce NO está acá: ver PENDIENTES_LEGALES al final.
 
 export const NEGOCIO = {
-  nombreComercial: 'De TODO "un poquito" Forraje',
+  nombreComercial: 'De TODO "un poquito"',
   nombreCorto: "De Todo Un Poquito",
   rubro: "Forrajería y tienda de mascotas",
   ciudad: "Villa Gobernador Gálvez",
