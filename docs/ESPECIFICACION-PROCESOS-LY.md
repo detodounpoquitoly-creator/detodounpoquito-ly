@@ -65,3 +65,19 @@ Primer entregable: guardar esta especificación en `docs/ESPECIFICACION-PROCESOS
 
 ## Verificación
 tsc, lint, test (dos veces); consultas de solo lectura para cuadrar saldo inicial + movimientos = saldo_deuda por proveedor.
+
+## Paso 1 — Lista de borrado (verificada en origin/main, 0 usos en app/lib/components)
+Código:
+- Ciclo nuevo: `app/api/admin/ciclo-nuevo/`, `lib/ciclo-comprobantes-nuevo.ts`
+- Rutas sin llamador: `app/api/admin/validar-costos/`, `app/api/admin/comprobantes/procesar/` (solo un test), `app/api/admin/proveedores/[id]/estado/`
+- Componentes sin uso: `components/admin/ComprobantesAdmin.tsx`, `components/admin/ConfirmarStock.tsx`, `components/admin/MapeoItems.tsx`,
+  `app/panel/proveedores/historial-comprobantes.tsx`, `app/panel/gestor-precios/panel-gestor-precios.tsx`
+- Archivos sin extensión (Next no los toma): `app/panel/stock-natural/page`, `app/api/dtup-stock/route`
+Base (migración nueva, la corre Ly):
+- Tablas: `comprobantes_compra_nuevo`, `items_compra_nuevo`, `proveedores_nuevo`, `archivos_procesados_nuevo`,
+  `movimientos_cuenta_proveedor_nuevo`, `propuestas_mapeo`, `confirmaciones`, `tmp_ocr`
+- Funciones: `cargar_comprobante_json_nuevo`, `registrar_compra`, `cargar_comprobante_compra`, `cargar_lote_comprobantes`,
+  `obtener_saldo_proveedor`, `obtener_movimientos_proveedor`, `obtener_cambios_recientes_costos`, `obtener_historial_precios_producto`,
+  `clasificar_documento`, `marcar_archivo_impactado`, `validar_todos_costos`, `validar_costos_producto`, `vincular_duplicados`,
+  `recalcular_precio_venta` (+ `margen_sugerido`, `norm_text`), vistas `items_compra_pendientes_limpios`, `precios_venta`
+NO se borra (sí se usa): `cargar-lista.tsx` (Cargar documentos y Drive), `/api/revision/aprobar` (se reemplaza en el paso 3).
