@@ -162,7 +162,8 @@ export async function PUT(
   }
 }
 
-// DELETE: borra el comprobante, sus ítems y su movimiento de cuenta corriente (ajusta el saldo). Función borrar_comprobante.
+// DELETE: borra el comprobante, sus ítems y su movimiento de cuenta corriente (ajusta el saldo) y revierte su stock.
+// Función borrar_comprobante. El detalle para confirmar sale de ./borrar-previa.
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
