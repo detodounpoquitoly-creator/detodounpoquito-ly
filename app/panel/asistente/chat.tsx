@@ -1,9 +1,10 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { normalizarFrase } from "@/lib/asistente";
+import Dictado from "./entrenamiento/dictado";
 import { aplicarCostoBase } from "@/lib/costo-cliente";
 
 type Msg = {
@@ -21,7 +22,6 @@ export default function VoiceAssistant() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [txt, setTxt] = useState("");
   const [cargando, setCargando] = useState(false);
-  const [escuchando, setEscuchando] = useState(false);
   const [error, setError] = useState("");
   const [imagen, setImagen] = useState<{ tipo: string; datos: string; nombre: string } | null>(null);
 
@@ -34,39 +34,6 @@ export default function VoiceAssistant() {
     lector.onload = () => { setError(""); setImagen({ tipo: f.type, datos: String(lector.result).split(",")[1] ?? "", nombre: f.name }); };
     lector.readAsDataURL(f);
   }
-
-  type VozReco = {
-    lang: string; continuous: boolean; interimResults: boolean;
-    onresult: ((event: { results: { transcript: string }[][] }) => void) | null;
-    onend: (() => void) | null;
-    onerror: ((event: { error: string }) => void) | null;
-    start: () => void; stop: () => void;
-  };
-  const recognitionRef = useRef<VozReco | null>(null);
-
-  useEffect(() => {
-    const ventana = window as unknown as { SpeechRecognition?: new () => VozReco; webkitSpeechRecognition?: new () => VozReco };
-    const SpeechRecognition = ventana.SpeechRecognition || ventana.webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      recognitionRef.current = new SpeechRecognition();
-      recognitionRef.current.lang = "es-AR";
-      recognitionRef.current.continuous = false;
-      recognitionRef.current.interimResults = false;
-
-      recognitionRef.current.onresult = (event) => {
-        const transcript = event.results[0][0].transcript;
-        setTxt(transcript);
-        procesarComando(transcript);
-      };
-
-      recognitionRef.current.onend = () => setEscuchando(false);
-      recognitionRef.current.onerror = (event) => {
-        console.error("Speech recognition error", event.error);
-        setError(`Error de voz: ${event.error}`);
-        setEscuchando(false);
-      };
-    }
-  }, []);
 
   // Frase corta sin verbo que coincide con algún producto activo (si no, sigue al chat de IA).
   async function esProductoSolo(comando: string): Promise<boolean> {
@@ -90,7 +57,7 @@ export default function VoiceAssistant() {
       let enlace: Msg["enlace"];
 
       // 1. "Vendí [cantidad] [producto]"
-      const ventaMatch = texto.match(/vendí\s+(\d+([.,]\d+)?)\s+(.+)/);
+      const ventaMatch = texto.match(/vend[ií]\s+(\d+([.,]\d+)?)\s+(.+)/);
       if (ventaMatch) {
         const cantidad = Number(ventaMatch[1].replace(",", "."));
         const productoNombre = ventaMatch[3].trim();
@@ -103,12 +70,11 @@ export default function VoiceAssistant() {
           .single();
 
         if (pErr || !prods) throw new Error(`No encontré el producto "${productoNombre}"`);
-
-        const { data: cliente } = await supabaseBrowser().from("clientes").select("id_cliente").limit(1).single();
+        if (!window.confirm(`¿Registrar la venta de ${cantidad} "${prods.nombre}" a consumidor final?`)) throw new Error("Cancelado: no se registró la venta.");
 
         const items = [{ id_producto: prods.id_producto, cantidad }];
         const { data: ventaId, error: vErr } = await supabaseBrowser().rpc("crear_venta", {
-          p_id_cliente: cliente?.id_cliente || null,
+          p_id_cliente: null,
           p_items: items,
           p_pagos: []
         });
@@ -131,6 +97,8 @@ export default function VoiceAssistant() {
           .single();
 
         if (pErr || !prod) throw new Error(`No encontré el producto "${productoNombre}"`);
+
+        if (!window.confirm(`¿Ingresar ${cantidad} unidades de "${prod.nombre}"?`)) throw new Error("Cancelado: no se ingresó mercadería.");
 
         const { data: nuevoStock, error: iErr } = await supabaseBrowser().rpc("ingresar_mercaderia", {
           p_id_producto: prod.id_producto,
@@ -180,7 +148,7 @@ export default function VoiceAssistant() {
         accionRealizada = "BUSCAR_PRODUCTO";
         const lista = prods.map((p) => {
           const precio = Number(p.precio_oferta ?? p.precio_publico ?? 0);
-          return `• ${p.nombre} — stock ${p.stock_actual}${precio ? ` — ${money(precio)}` : ""}`;
+          return `• ${p.nombre} — stock ${p.stock_actual}${precio ? ` — ${money(precio)}` : " — sin precio disponible"}`;
         }).join("\n");
         resultadoTexto = `🔍 Resultados para "${productoNombre}":\n${lista}`;
         enlace = { href: "/panel/productos", label: "Ver en Productos" };
@@ -269,17 +237,6 @@ export default function VoiceAssistant() {
     setCargando(false);
   }
 
-  function toggleEscuchar() {
-    if (!recognitionRef.current) return setError("Tu navegador no soporta reconocimiento de voz.");
-    if (escuchando) {
-      recognitionRef.current.stop();
-    } else {
-      setEscuchando(true);
-      setError("");
-      recognitionRef.current.start();
-    }
-  }
-
   async function enviarManual() {
     if ((!txt.trim() && !imagen) || cargando) return;
     procesarComando(txt.trim() || "Mirá esta imagen y decime qué ves o qué tengo que hacer.");
@@ -290,13 +247,7 @@ export default function VoiceAssistant() {
     <div className="space-y-3 rounded-lg border border-line p-4">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold">Asistente de Voz y Operaciones</h2>
-        <button
-          onClick={toggleEscuchar}
-          className={`rounded-full p-2 transition-colors ${escuchando ? "bg-red-500 text-white animate-pulse" : "bg-accent text-accent-fg"}`}
-          title="Hablar"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-        </button>
+        <Dictado onTexto={(t) => void procesarComando(t)} onError={setError} />
       </div>
 
       {msgs.length > 0 && (

@@ -29,7 +29,6 @@ async function contarPrecioARevisar(sb: Awaited<ReturnType<typeof usuarioActual>
   }).length;
 }
 import Chat from "./chat";
-import Microfono from "./microfono";
 import Escaner from "./escaner";
 
 // Agente del administrador y del vendedor (solo ve sus secciones habilitadas): resume qué requiere atención hoy. Solo lectura, sin IA externa ni costo por uso.
@@ -73,7 +72,7 @@ export default async function Asistente() {
         <h1 className="text-xl font-bold">{admin ? "Asistente del administrador" : "Asistente del vendedor"}</h1>
         {admin && <Link href="/panel/asistente/entrenamiento" className="text-sm font-semibold text-accent underline">Entrenamiento</Link>}
       </div>
-      <Microfono />
+      <Chat />
       <Escaner />
       {tareas.length === 0 ? <p className="text-muted">Todo al día, no hay pendientes.</p> : (
         <ul className="space-y-2">
@@ -87,7 +86,6 @@ export default async function Asistente() {
           <ul className="space-y-1 text-sm">{bajoStock.slice(0, 15).map((p) => <li key={p.id_producto}>{p.nombre}: {Number(p.stock_actual)} (mín. {Number(p.stock_minimo)})</li>)}</ul>
         </div>
       )}
-      {admin && <Chat />}
     </div>
   );
 }
