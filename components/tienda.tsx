@@ -12,7 +12,7 @@ import BotonCompartirOferta from "@/components/crecimiento/BotonCompartirOferta"
 import PanelLateral, { type Conteos } from "@/components/tienda/panel-lateral";
 import Asistente, { type Respuesta } from "@/components/tienda/asistente";
 import { CARRITO_KEY, capturarRef, leerRef, registrarEvento } from "@/lib/crecimiento";
-import { SECCION_FRACCIONADOS, nombreSeccion, seccionesDe } from "@/lib/secciones-tienda";
+import { SECCION_FRACCIONADOS, nombreSeccion, seccionesDe, subseccionFraccionadoDePadre } from "@/lib/secciones-tienda";
 
 const tieneImagen = (p: { imagen_url?: string | null }) => !!p.imagen_url?.trim();
 export type Prod = { id_producto:number; nombre:string; marca:string|null; categoria:string; es_fraccion:boolean; tipo_fraccion:string|null; precio_publico:number|null; precio_oferta:number|null; disponible:boolean; imagen_url?:string|null; id_producto_padre?:number|null; cantidad_fraccion?:number|null };
@@ -43,7 +43,6 @@ function Foto({ url, alt }: { url?: string | null; alt: string }) {
 export default function Tienda({ productos, medios, logueado, carga }: { productos:Prod[]; medios:Medio[]; logueado:boolean; carga:ConfigCarga }) {
   const [cat, setCat] = useState("Todas");
   const [seccion, setSeccion] = useState(""); // "" = todas las secciones (lib/secciones-tienda.ts)
-  const [soloFraccionados, setSoloFraccionados] = useState(false); // Ly: Fraccionados es FILTRO, no sección
   const [mascota, setMascota] = useState<Mascota | null>(null);
   const [q, setQ] = useState("");
     const [precioMin, setPrecioMin] = useState<number | null>(null);
@@ -106,30 +105,43 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
 
   // Cantidad por sección para el panel lateral (cuenta sobre todo el catálogo).
   // "Todas" no cuenta los fraccionados; "Fraccionados" cuenta solo los productos padre.
+  // seccionesDeProducto depende de productos (padresPorId)
   const conteosSeccion = useMemo<Conteos>(() => {
     const padres = new Set(productos.filter((h) => h.es_fraccion && h.id_producto_padre != null).map((h) => h.id_producto_padre));
     const c: Conteos = { "": productos.filter((p) => !p.es_fraccion && tieneImagen(p)).length, [SECCION_FRACCIONADOS]: productos.filter((p) => padres.has(p.id_producto)).length };
-    for (const p of productos) for (const s of seccionesDe(p)) c[s] = (c[s] ?? 0) + 1;
+    for (const p of productos) for (const s of seccionesDeProducto(p)) c[s] = (c[s] ?? 0) + 1;
     return c;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productos]);
   const termino = q.trim().toLowerCase();
   // Fraccionados: los que tienen padre visible se despliegan bajo el padre; el resto se lista suelto.
   const catalogoIds = new Set(productos.map((p) => p.id_producto));
   const hijosDe = new Map<number, Prod[]>();
+  const padresPorId = new Map<number, Prod>();
   for (const p of productos) {
+    padresPorId.set(p.id_producto, p);
     if (p.es_fraccion && p.id_producto_padre != null && catalogoIds.has(p.id_producto_padre)) {
       const lista = hijosDe.get(p.id_producto_padre) ?? [];
       lista.push(p);
       hijosDe.set(p.id_producto_padre, lista);
     }
   }
-  // "Todas" no muestra fraccionados (viven bajo su padre); "Fraccionados" muestra solo los padres.
+  // Secciones de un producto: para no-fraccionados usa seccionesDe(nombre propio);
+  // para fraccionados, las subsecciones de Alimentos vienen del NOMBRE DEL PADRE (regla del guion + palabra clave).
+  const seccionesDeProducto = (p: Prod): string[] => {
+    if (!p.es_fraccion || p.id_producto_padre == null) return seccionesDe(p);
+    const padre = padresPorId.get(p.id_producto_padre);
+    const sub = padre ? subseccionFraccionadoDePadre(padre.nombre) : null;
+    const seccionesPadre = sub ? ["alimentos", sub] : [];
+    // Secciones especiales del fraccionado por su propio nombre (saphirus, walker, hogar, etc.)
+    const propias = seccionesDe(p).filter((s) => !s.startsWith("alimentos") && !s.startsWith("accesorios"));
+    return [...new Set([...seccionesPadre, ...propias])];
+  };
+  // "Todas" no muestra fraccionados (viven bajo su padre).
   const enSeccion = (p: Prod) => {
-    // Ly: con "Solo fraccionados" se ven TAMBIÉN los hijos (aunque sean es_fraccion).
-    if (soloFraccionados && seccion === "") return true;
-    return seccion === ""
-      ? !p.es_fraccion
-      : seccion === SECCION_FRACCIONADOS ? hijosDe.has(p.id_producto) : seccionesDe(p).includes(seccion);
+    if (seccion === "") return !p.es_fraccion;
+    const secs = seccionesDeProducto(p);
+    return secs.includes(seccion);
   };
   const productosOrdenados = useMemo(() => {
     if (!orden) return productos;
@@ -137,14 +149,13 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
     return [...productos].sort((a, b) => (pos.get(a.id_producto) ?? 0) - (pos.get(b.id_producto) ?? 0));
   }, [productos, orden]);
   // Vista principal ("Todos", sin búsqueda): se omiten los productos sin imagen. En búsquedas y otras secciones se ven todos.
-  const vistaPrincipal = seccion === "" && termino === "" && !soloFraccionados;
+  const vistaPrincipal = seccion === "" && termino === "";
   const visibles = productosOrdenados.filter((p) =>
           (!vistaPrincipal || tieneImagen(p)) &&
           (cat === "Todas" || p.categoria === cat) &&
           enSeccion(p) &&
           // Con Solo fraccionados se listan los padres (con sus presentaciones para elegir)
           // y los hijos huérfanos; los hijos con padre visible van dentro de la tarjeta del padre.
-          (soloFraccionados ? (hijosDe.has(p.id_producto) || (p.id_producto_padre != null && !catalogoIds.has(p.id_producto_padre))) : true) &&
           (mascota === null || esDe(p.nombre, mascota)) &&
           (termino === "" || [p.nombre, p.marca ?? "", p.categoria].some((t) => t.toLowerCase().includes(termino))) &&
           (precioMin === null || precioDe(p) >= precioMin) &&
@@ -153,7 +164,7 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
   // Carga progresiva: 20 productos por vez; al llegar al final se suman 20 más. Se reinicia a 20 al cambiar filtros o búsqueda.
   const LOTE = 20;
   const [cuenta, setCuenta] = useState({ clave: "", n: LOTE });
-  const claveFiltro = `${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}|${termino}|${soloFraccionados}`;
+  const claveFiltro = `${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}|${termino}`;
   const cantidad = cuenta.clave === claveFiltro ? cuenta.n : LOTE;
   const mostrados = visibles.slice(0, cantidad);
   const hayMas = cantidad < visibles.length;
@@ -180,11 +191,10 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
   const chips: { k:string; t:string; quitar:() => void }[] = [];
   if (cat !== "Todas") chips.push({ k:"cat", t:cat, quitar:() => setCat("Todas") });
   if (seccion && etiquetaSeccion) chips.push({ k:"sec", t:etiquetaSeccion, quitar:() => setSeccion("") });
-  if (soloFraccionados) chips.push({ k:"frac", t:"Solo fraccionados", quitar:() => setSoloFraccionados(false) });
   if (mascota) chips.push({ k:"masc", t: mascota === "perro" ? "Perros" : "Gatos", quitar:() => setMascota(null) });
   if (precioMin !== null || precioMax !== null) chips.push({ k:"precio", t:`Precio ${precioMin !== null ? "desde " + money(precioMin) : ""}${precioMin !== null && precioMax !== null ? " " : ""}${precioMax !== null ? "hasta " + money(precioMax) : ""}`, quitar:() => { setPrecioMin(null); setPrecioMax(null); } });
   const hayFiltros = chips.length > 0;
-  const limpiarTodo = () => { setQ(""); setCat("Todas"); setSeccion(""); setMascota(null); setPrecioMin(null); setPrecioMax(null); setSoloFraccionados(false); };
+  const limpiarTodo = () => { setQ(""); setCat("Todas"); setSeccion(""); setMascota(null); setPrecioMin(null); setPrecioMax(null); };
 
   const agregar = (p:Prod) => { setCart((c) => (c[p.id_producto] !== undefined ? c : { ...c, [p.id_producto]: "1" })); setAbierto(true); setMsg(null); setPedidoHecho(false); setRecien(p.id_producto); };
   // Varios productos de una vez (repetir pedido, reposición). Los que ya no se venden en la web quedan afuera.
@@ -322,7 +332,6 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
 
       <div className="lg:flex lg:items-start lg:gap-6">
         <PanelLateral seccion={seccion} onSeccion={setSeccion} conteos={conteosSeccion}
-          soloFraccionados={soloFraccionados} onSoloFraccionados={setSoloFraccionados}
           abiertoMovil={menuMovil} onCerrarMovil={() => setMenuMovil(false)} onAsistente={abrirAsistente} />
         <div id="catalogo" className="min-w-0 flex-1 scroll-mt-6">
       {hayFiltros && (
@@ -344,9 +353,9 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
         </div>
       ) : (
         // key: al cambiar un filtro (no al tipear en el buscador) la grilla se arma de nuevo y las tarjetas entran escalonadas; las de más abajo, al llegar con el scroll.
-        <div key={`${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
+        <div key={`${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-4">
           {mostrados.map((p, i) => (
-            <article key={p.id_producto} className={`group flex flex-col rounded-2xl border border-line bg-panel p-3 transition-shadow duration-200 hover:shadow-lg sm:p-4 ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
+            <article key={p.id_producto} className={`group flex flex-col rounded-xl border border-line bg-panel p-2 transition-shadow duration-200 hover:shadow-lg sm:p-3 ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
               style={i < 12 ? { animationDelay: `${i * 35}ms` } : undefined}>
               <Foto url={p.imagen_url} alt={p.nombre} />
               <div className="flex items-start justify-between gap-2">
@@ -368,7 +377,7 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
                   {recien === p.id_producto ? "✓ Agregado" : <><Plus size={16} strokeWidth={2.5} aria-hidden />Agregar</>}
                 </button>
               </div>
-              {(soloFraccionados || seccion === SECCION_FRACCIONADOS) && hijosDe.get(p.id_producto) && (
+              {hijosDe.get(p.id_producto) && (
                 <div className="mt-3 space-y-2 rounded-lg border border-line bg-panel p-2">
                   <p className="text-xs font-semibold text-muted">Fraccionados</p>
                   {/* Presentaciones de menor a mayor (1 kg, 3 kg, 5 kg) y al final el producto entero. Precio = total de esa presentación. */}
