@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { SECCION_FRACCIONADOS } from "@/lib/secciones-tienda";
 import type { Mascota } from "@/components/mascotas";
 
 // Lo que el asistente le pide a la tienda: mismos filtros que ya existen.
@@ -16,7 +15,6 @@ const PARA: Eleccion[] = [
 const QUE: Eleccion[] = [
   { label: "Todo", set: {} },
   { label: "Accesorios 🎀", set: { mascota: null, seccion: "accesorios" } },
-  { label: "Fraccionados ⚖️", set: { mascota: null, seccion: SECCION_FRACCIONADOS } },
 ];
 const PRESUPUESTO: Eleccion[] = [
   { label: "Cualquiera", set: { precioMin: null, precioMax: null } },

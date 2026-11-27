@@ -35,7 +35,7 @@ export default function MisMascotas({ productos }: { productos: ProdWeb[] }) {
   const [f, setF] = useState({ nombre: "", especie: "perro", dias: "30" });
   const [prod, setProd] = useState<ProdWeb | null>(null);
   const [form, setForm] = useState(0); // cambia para vaciar el buscador
-  const [alimento, setAlimento] = useState<{ id: number; prod: ProdWeb | null; dias: string } | null>(null);
+  const [alimento, setAlimento] = useState<{ id: number; actual: number | null; nombreActual: string | null; prod: ProdWeb | null; dias: string } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [env, setEnv] = useState(false);
 
@@ -69,12 +69,15 @@ export default function MisMascotas({ productos }: { productos: ProdWeb[] }) {
     cargar();
   }
 
-  async function guardarAlimento() {
+  // Si no se elige otro producto, se conserva el alimento actual (solo cambian los días).
+  // quitar = true borra el alimento a propósito.
+  async function guardarAlimento(quitar = false) {
     if (!alimento) return;
     const dias = Number(alimento.dias);
-    if (alimento.prod && !(dias >= 1 && dias <= 365)) return setMsg({ ok: false, t: "Los días del alimento van de 1 a 365." });
+    const id = quitar ? null : (alimento.prod?.id_producto ?? alimento.actual);
+    if (id != null && !(dias >= 1 && dias <= 365)) return setMsg({ ok: false, t: "Los días del alimento van de 1 a 365." });
     const { error } = await sb.from("mascotas_cliente")
-      .update({ id_producto: alimento.prod?.id_producto ?? null, dias_duracion: alimento.prod ? dias : null, ultimo_aviso: null })
+      .update({ id_producto: id, dias_duracion: id != null ? dias : null, ultimo_aviso: null })
       .eq("id_mascota", alimento.id);
     if (error) return setMsg({ ok: false, t: error.message });
     setAlimento(null); setMsg(null); cargar();
@@ -105,19 +108,21 @@ export default function MisMascotas({ productos }: { productos: ProdWeb[] }) {
             </div>
             {alimento?.id === m.id_mascota ? (
               <div className="space-y-2 rounded-xl border border-line p-3">
+                {alimento.nombreActual && <p className="text-sm">Alimento actual: <b>{alimento.nombreActual}</b>. Buscá otro solo si querés cambiarlo.</p>}
                 <CamposAlimento productos={productos} onProd={(p) => setAlimento({ ...alimento, prod: p })} dias={alimento.dias} onDias={(d) => setAlimento({ ...alimento, dias: d })} />
                 <div className="flex gap-2">
                   <button onClick={() => setAlimento(null)} className="flex-1 rounded-lg border border-line py-2 text-sm hover:bg-hover">Cancelar</button>
-                  <button onClick={guardarAlimento} className="flex-1 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg">Guardar alimento</button>
+                  <button onClick={() => guardarAlimento()} className="flex-1 rounded-lg bg-accent py-2 text-sm font-semibold text-accent-fg">Guardar alimento</button>
                 </div>
+                {alimento.actual != null && <button onClick={() => guardarAlimento(true)} className="text-xs text-muted hover:text-accent hover:underline">Quitar alimento</button>}
               </div>
             ) : (
               <p className="flex flex-wrap items-center gap-x-2 text-sm">
                 <span aria-hidden>🍖</span>
                 {r ? <span className={r.dias_restantes <= 3 ? "text-accent" : "text-muted"}>
-                  <b className="text-fg">{r.producto}</b> · {r.dias_restantes > 0 ? `se termina cerca del ${fecha(r.fecha_estimada)} (en ~${r.dias_restantes} días)` : "ya se debería estar terminando"}
+                  <b className="text-fg">{r.producto}</b> · {r.dias_restantes > 0 ? `se termina cerca del ${fecha(r.fecha_estimada)} (en ~${r.dias_restantes} ${r.dias_restantes === 1 ? "día" : "días"})` : "ya se debería estar terminando"}
                 </span> : <span className="text-muted">Sin alimento cargado.</span>}
-                <button onClick={() => setAlimento({ id: m.id_mascota, prod: null, dias: String(m.dias_duracion ?? 30) })} className="text-xs text-accent hover:underline">{r ? "Cambiar" : "Agregar alimento"}</button>
+                <button onClick={() => setAlimento({ id: m.id_mascota, actual: m.id_producto, nombreActual: m.id_producto != null ? (productos.find((p) => p.id_producto === m.id_producto)?.nombre ?? r?.producto ?? null) : null, prod: null, dias: String(m.dias_duracion ?? 30) })} className="text-xs text-accent hover:underline">{r ? "Cambiar" : "Agregar alimento"}</button>
               </p>
             )}
             <CalendarioMascota mascota={m} cuidados={cuidados.filter((c) => c.id_mascota === m.id_mascota)} productos={productos} onCambio={cargar} />
