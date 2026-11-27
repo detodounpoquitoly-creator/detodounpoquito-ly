@@ -119,17 +119,13 @@ export default function RevisionComprobantes() {
       if (!ok) return;
     }
     setBusy(true); setMsg('');
-    // Aprobar usa el proceso único (/confirmar): cuenta, stock, costos y auditoría, igual que el Detalle.
-    const { error } = accion === 'APROBAR'
-      ? await fetch(`/api/admin/comprobantes/${sel.id_comprobante}/confirmar`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          // Una transferencia es solo movimiento de cuenta: nunca aplica stock ni costo.
-          body: JSON.stringify({ nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock, aplicar_costos: esTransferencia ? false : costo }),
-        }).then(async (r) => (r.ok ? { error: null } : { error: { message: ((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'Error' } }))
-      : await supabase.rpc('resolver_comprobante', {
-          p_id: sel.id_comprobante, p_accion: accion, p_nota: nota, p_cta_cte: ctaCte,
-          p_stock: esTransferencia ? false : stock, p_costo: esTransferencia ? false : costo,
-        });
+    // Aprobar único (/aprobar → aprobar_comprobante): SÍ aplica cuenta, stock y costo según la regla del proveedor;
+    // Dejar en revisión = NO, sin efectos.
+    const r = await fetch(`/api/admin/comprobantes/${sel.id_comprobante}/aprobar`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aprobar: accion === 'APROBAR', nota }),
+    });
+    const error = r.ok ? null : { message: ((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'Error' };
     setBusy(false);
     if (error) { setMsg('Error: ' + error.message); return; }
     setMsg(accion === 'APROBAR' ? 'Aprobado' : 'Guardado en revision');
@@ -217,9 +213,9 @@ export default function RevisionComprobantes() {
                       title="Corregí el tipo si el OCR se equivocó (ej: transferencia marcada como factura)"
                       style={{ border: 'none', outline: 'none', background: 'transparent', width: 150, fontSize: 14, fontWeight: 600 }} />
                   </label>
-                  <label style={box}><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} /> Suma a cuenta corriente</label>
-                  <label style={box}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={esTransferencia} /> Suma a stock</label>
-                  <label style={box} title="Al aprobar, los costos de este comprobante se aplican a los productos (misma regla que Costos desde comprobantes)"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={esTransferencia} /> Aplica costos</label>
+                  <label style={box}><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled title="Lo fija la regla del proveedor para este tipo" /> Suma a cuenta corriente</label>
+                  <label style={box}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled title="Lo fija la regla del proveedor para este tipo" /> Suma a stock</label>
+                  <label style={box} title="Al aprobar, los costos de este comprobante se aplican a los productos (misma regla que Costos desde comprobantes)"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled /> Aplica costos</label>
                   {esTransferencia && <span style={{ fontSize: 13, color: '#b45309', fontWeight: 600 }}>Transferencia: solo cuenta corriente (sin stock ni costos)</span>}
                 </div>
 

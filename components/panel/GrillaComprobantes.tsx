@@ -34,7 +34,7 @@ export type MovGrilla = {
 };
 
 type Sentido = "Suma" | "Resta" | null;
-type Campo = "estado" | "imputa_stock" | "imputa_cta_cte";
+type Campo = "imputa_stock" | "imputa_cta_cte";
 type Cambios = Partial<Pick<CompGrilla, Campo>> & { accion?: "suma" | "resta" | "off" };
 
 // Tipos que pueden aparecer en la grilla, con su nombre en pantalla. Clave: valor guardado en la base.
@@ -56,7 +56,7 @@ const TIPOS_GRILLA: Record<string, string> = {
 // Los movimientos de cuenta de la base que entran en la grilla (los demás tipos no están en la lista).
 const MOVIMIENTOS_GRILLA = new Set(["PAGO", "TRANSFERENCIA"]);
 
-// Estados que se pueden elegir. Clave: valor guardado en la base.
+// Nombre en pantalla de cada estado. Clave: valor guardado en la base. El estado no se elige acá: se aprueba con el botón.
 const ESTADOS: Record<string, string> = {
   APROBADO: "Procesado",
   PENDIENTE: "En revisión",
@@ -127,37 +127,37 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
 
   const hayFiltro = !!(filtProv || filtTipo);
 
-  // Cada cambio pide confirmación antes de guardarse.
+  // Cada cambio pide confirmación antes de guardarse. Un efecto (cuenta o stock) es la regla del proveedor para ese
+  // tipo: se guarda solo la regla (aprobar_comprobante la lee al aprobar); no se tocan los efectos ya aplicados.
   async function cambiar(c: CompGrilla, cambios: Cambios, descripcion: string) {
     if (!window.confirm(`¿Confirmar: ${etiquetaTipo(c.tipo_comprobante)} ${c.numero_comprobante} → ${descripcion}?`)) {
       setVersion((n) => n + 1);
       return;
     }
     setMsg("Guardando…");
-    const r = await fetch(`/api/admin/comprobantes/${c.id_comprobante}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(cambios),
+    const err = await guardarRegla(c, cambios);
+    if (err) { setMsg(err); setVersion((n) => n + 1); return; }
+    const accionCta = cambios.imputa_cta_cte !== undefined ? (cambios.imputa_cta_cte ? (cambios.accion ?? c.accion_cta_cte ?? "suma") : "sin_accion") : c.accion_cta_cte;
+    const accionStk = cambios.imputa_stock !== undefined ? (cambios.imputa_stock ? (cambios.accion ?? c.accion_stock ?? "suma") : "sin_accion") : c.accion_stock;
+    setComps((cs) => cs.map((x) => (x.id_comprobante === c.id_comprobante ? { ...x, ...cambios, accion_cta_cte: accionCta, accion_stock: accionStk } : x)));
+    setMsg("✓ Regla del proveedor guardada para este tipo: se aplica al aprobar.");
+  }
+
+  // Aprobar único: /aprobar → aprobar_comprobante (cuenta, stock y costo según la regla).
+  async function aprobar(c: CompGrilla) {
+    if (!window.confirm(`¿Aprobar ${etiquetaTipo(c.tipo_comprobante)} ${c.numero_comprobante}? Aplica cuenta, stock y costo según la regla del proveedor.`)) return;
+    setMsg("Aprobando…");
+    const r = await fetch(`/api/admin/comprobantes/${c.id_comprobante}/aprobar`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aprobar: true }),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      setMsg(j.error ?? "Error al guardar el cambio");
-      setVersion((n) => n + 1);
-      return;
-    }
-    setComps((cs) => cs.map((x) => (x.id_comprobante === c.id_comprobante ? { ...x, ...cambios } : x)));
-    // Ly: si el cambio es un efecto (cuenta o stock), también queda como regla del proveedor para
-    // ese tipo de comprobante: se configura una vez y aplica a todos los siguientes.
-    if (cambios.imputa_stock !== undefined || cambios.imputa_cta_cte !== undefined) {
-      void guardarRegla(c, cambios);
-      setMsg("✓ Cambio guardado. El efecto también quedó como regla del proveedor para este tipo.");
-    } else {
-      setMsg("✓ Cambio guardado.");
-    }
+    if (!r.ok) { setMsg(j.error ?? "No se pudo aprobar"); return; }
+    setComps((cs) => cs.map((x) => (x.id_comprobante === c.id_comprobante ? { ...x, estado: "APROBADO" } : x)));
+    setMsg(`✓ Aprobado. ${((j.pasos ?? []) as { detalle: string }[]).map((p) => p.detalle).join(" · ")}`);
   }
 
   // Guarda la regla proveedor + tipo con el sentido elegido en la fila.
-  async function guardarRegla(c: CompGrilla, cambios: Cambios) {
+  async function guardarRegla(c: CompGrilla, cambios: Cambios): Promise<string | null> {
     const accionCta = cambios.imputa_cta_cte !== undefined
       ? (cambios.imputa_cta_cte ? (cambios.accion ?? c.accion_cta_cte ?? "suma") : "sin_accion")
       : (c.accion_cta_cte ?? "sin_accion");
@@ -165,20 +165,23 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
       ? (cambios.imputa_stock ? (cambios.accion ?? c.accion_stock ?? "suma") : "sin_accion")
       : (c.accion_stock ?? "sin_accion");
     try {
-      await fetch("/api/revision/accion", {
+      const r = await fetch("/api/revision/accion", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id_proveedor: c.id_proveedor, tipo_comprobante: c.tipo_comprobante, accion_cta_cte: accionCta, accion_stock: accionStk, motivo: "Efecto fijado desde Drive (grilla de comprobantes)" }),
       });
-    } catch { /* la regla es un extra: si falla no bloquea el cambio de la fila */ }
+      if (!r.ok) return ((await r.json().catch(() => ({}))) as { error?: string }).error ?? "No se pudo guardar la regla";
+      return null;
+    } catch (e) { return e instanceof Error ? e.message : "No se pudo guardar la regla"; }
   }
 
   function renderEstado(c: CompGrilla) {
     return (
-      <select className={`${SELECT} w-36`} value={c.estado} aria-label="Estado"
-        onChange={(e) => cambiar(c, { estado: e.target.value }, `Estado: ${ESTADOS[e.target.value]}`)}>
-        {Object.entries(ESTADOS).map(([valor, etiqueta]) => <option key={valor} value={valor}>{etiqueta}</option>)}
-        {!(c.estado in ESTADOS) && <option value={c.estado} disabled>{c.estado}</option>}
-      </select>
+      <span className="flex items-center gap-2">
+        <span className="text-sm">{ESTADOS[c.estado] ?? c.estado}</span>
+        {["BORRADOR", "CARGADO", "REVISAR", "PENDIENTE"].includes(c.estado) && (
+          <button type="button" className={BTN} onClick={() => aprobar(c)}>Aprobar</button>
+        )}
+      </span>
     );
   }
 

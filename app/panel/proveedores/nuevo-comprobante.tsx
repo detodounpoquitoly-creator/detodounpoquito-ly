@@ -285,11 +285,7 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
               <input type="checkbox" className="accent-accent mt-0.5" checked={f.aprobar} onChange={(e) => set({ aprobar: e.target.checked })} />
               <span>Aprobar y aplicar ahora. Sin tildar, queda CARGADO para revisión.</span>
             </label>
-            <label className={"flex items-start gap-2 " + (f.aprobar ? "" : "opacity-50")}>
-              <input type="checkbox" className="accent-accent mt-0.5" disabled={!f.aprobar} checked={f.actualizarCostos} onChange={(e) => set({ actualizarCostos: e.target.checked })} />
-              <span>Actualizar costos de los productos (al aprobar).</span>
-            </label>
-            <p className="text-xs text-muted">La cuenta corriente y el stock los decide la regla del proveedor y el tipo de comprobante.</p>
+            <p className="text-xs text-muted">La cuenta corriente, el stock y el costo los decide la regla del proveedor y el tipo de comprobante (al aprobar, solo se aplican los costos que suben; los renglones con &quot;Descartar&quot; no tocan el costo).</p>
           </div>
         </>}
 

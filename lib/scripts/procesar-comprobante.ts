@@ -1,6 +1,7 @@
 // Procesamiento de un comprobante de compra ya extraído ("datos limpios"), pensado para correr en segundo plano.
 // Basado en supabase/schema/schema.sql. Reglas que impone la base y que este script respeta:
-// - aplicar_cta_cte, ingresar_mercaderia, aplicar_costos_comprobantes y resolver_comprobante validan permisos con
+// - Aprobar = SÍ/NO va solo por aprobar_comprobante (paso 3), que aplica cuenta, stock y costo según la regla.
+// - aprobar_comprobante, aplicar_cta_cte e ingresar_mercaderia validan permisos con
 //   auth.uid() (es_admin / tiene_permiso): el cliente DEBE tener la sesión de un administrador. Con service_role
 //   auth.uid() es null y las RPCs responden "No autorizado".
 // - aplicar_cta_cte y v_costos_comprobante solo toman comprobantes en estado APROBADO.
@@ -8,9 +9,11 @@
 // - ingresar_mercaderia no es idempotente: suma cada vez que se llama.
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, Json } from "@/supabase/schema/database.types";
+import type { Database } from "@/supabase/schema/database.types";
 
 type Sb = SupabaseClient<Database>;
+// La función no existe todavía en la base (migración sin correr).
+const SIN_FUNCION = new Set(["PGRST202", "42883"]);
 
 export type ItemComprobante = {
   descripcion_original: string;
@@ -45,7 +48,7 @@ export type OpcionesProceso = {
   // con la sesión del usuario siempre da vacío y el control de ingresos repetidos no vería nada. Las rutas pasan
   // supabaseAdmin() después de verificar que quien llama es administrador. Solo se usa para esa lectura.
   lectorIngresos?: SupabaseClient;
-  // Si es false no se aplican costos al aprobar (tilde "Actualizar costos" del formulario). Por defecto sí.
+  // Sin uso desde el paso 3: el costo lo decide la regla del proveedor + tipo (aprobar_comprobante).
   actualizarCostos?: boolean;
   // Productos cuyo costo no se actualiza aunque el comprobante se apruebe (línea marcada como "Descartar").
   productosSinCosto?: number[];
@@ -195,24 +198,10 @@ export async function auditarSecuencia(sb: Sb, idProv: number, tipo: string, num
   };
 }
 
-// Guarda la conciliación en la columna; si la migración aún no está aplicada (PGRST204 / 42703) usa auditoria.
-async function registrarConciliacion(sb: Sb, idComp: number, c: Conciliacion, usuario: string): Promise<{ ok: boolean; donde: string }> {
-  const up = await sb.from("comprobantes_compra").update({ conciliacion: c as unknown as Json }).eq("id_comprobante", idComp);
-  if (!up.error) return { ok: true, donde: "comprobantes_compra.conciliacion" };
-  if (up.error.code !== "PGRST204" && up.error.code !== "42703") return { ok: false, donde: up.error.message };
-  const au = await sb.from("auditoria").insert({
-    modulo: "PROVEEDORES", accion: "CONCILIACION_CTA_CTE", usuario_responsable: usuario.slice(0, 150),
-    descripcion: `Comprobante ${idComp} ${c.numeracion.numero}: ${c.motivos.join("; ")}`.slice(0, 1000),
-    datos_nuevos: c as unknown as Json,
-  });
-  return au.error ? { ok: false, donde: au.error.message } : { ok: true, donde: "auditoria (falta aplicar la migración 20261023_conciliacion_comprobantes)" };
-}
-
 export async function procesarComprobante(cliente: SupabaseClient, d: ComprobanteLimpio, op: OpcionesProceso = {}): Promise<ResultadoProceso> {
   const sb = cliente as unknown as Sb;
   const pasos: Paso[] = [];
   const paso = (p: string, ok: boolean, detalle: string) => { pasos.push({ paso: p, ok, detalle }); return ok; };
-  const aviso = (p: string, detalle: string) => { pasos.push({ paso: p, ok: false, detalle, aviso: true }); };
 
   // 1. Datos de entrada: nada se escribe si no son válidos.
   const errores = validarEntrada(d);
@@ -282,9 +271,6 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     return { estado: esDup ? "duplicado" : "error", id_comprobante: null, pasos };
   }
   const idComp = ins.data.id_comprobante;
-  // resolver_comprobante tiene dos sobrecargas; pasar p_cta_cte/p_stock elige la de 5 parámetros (si no, PostgREST
-  // no puede decidir). Se envían los valores que calculó trg_imputa_cta_cte, así no se modifican.
-  const imputa = { p_cta_cte: ins.data.imputa_cta_cte, p_stock: ins.data.imputa_stock };
   const insItems = items.length === 0 ? { error: null } : await sb.from("items_compra").insert(items.map(({ it, desc, id_producto, estado }) => ({
     id_comprobante: idComp, id_producto, codigo_proveedor: it.codigo_proveedor ?? null, descripcion_original: desc,
     cantidad: it.cantidad, precio_unitario: it.precio_unitario, descuento_pct: it.descuento_pct ?? 0,
@@ -328,7 +314,10 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     sinProducto > 0 && `${sinProducto} ítems sin producto vinculado`,
   ].filter(Boolean) as string[];
   if (problemas.length) {
-    const r = await sb.rpc("resolver_comprobante", { p_id: idComp, p_accion: "REVISAR", p_nota: "Proceso automático: " + problemas.join("; "), ...imputa });
+    // Aprobar = NO (aprobar_comprobante): queda en REVISAR sin efectos. Sin la migración, se marca REVISAR a mano.
+    const notaRev = "Proceso automático: " + problemas.join("; ");
+    let r: { error: { message: string; code?: string } | null } = await sb.rpc("aprobar_comprobante", { p_id: idComp, p_aprobar: false, p_nota: notaRev });
+    if (r.error && SIN_FUNCION.has(r.error.code ?? "")) r = await sb.from("comprobantes_compra").update({ estado: "REVISAR", nota_revision: notaRev }).eq("id_comprobante", idComp);
     paso("controles", false, problemas.join("; ") + (r.error ? ` (no se pudo marcar REVISAR: ${r.error.message})` : ""));
     await registrarArchivo(sb, d, num, "revision", idComp);
     return { estado: "en_revision", id_comprobante: idComp, pasos };
@@ -341,74 +330,36 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
     return { estado: "cargado", id_comprobante: idComp, pasos };
   }
 
-  // 7. Aprobación: requisito de aplicar_cta_cte y de v_costos_comprobante.
-  const apr = await sb.rpc("resolver_comprobante", { p_id: idComp, p_accion: "APROBAR", p_nota: "Aprobado por proceso automático", ...imputa, p_costo: op.actualizarCostos === true });
-  if (apr.error) { paso("aprobar", false, apr.error.message); return { estado: "error", id_comprobante: idComp, pasos }; }
-  const flags = await sb.from("comprobantes_compra").select("imputa_cta_cte, imputa_stock, cta_cte_aplicada_at").eq("id_comprobante", idComp).single();
-  if (flags.error) { paso("aprobar", false, flags.error.message); return { estado: "error", id_comprobante: idComp, pasos }; }
-  paso("aprobar", true, `APROBADO (cta cte: ${flags.data.imputa_cta_cte ? "sí" : "no"}, stock: ${flags.data.imputa_stock ? "sí" : "no"}).`);
-
-  // 8. Cuenta corriente: se imputa solo si la simulación coincide exactamente con este comprobante
-  // (aplicar_cta_cte es global). Si no coincide no se frena: se audita la numeración, se registra la
-  // conciliación y el flujo sigue con stock y costos.
-  if (!flags.data.imputa_cta_cte) paso("aplicar_cta_cte", true, "No imputa a cuenta corriente.");
-  // En algunas bases resolver_comprobante(APROBAR) ya imputa el asiento y marca cta_cte_aplicada_at (con las
-  // mismas reglas). Ahí la simulación ve 0 pendientes y antes se guardaba una conciliación falsa: se saltea.
-  else if (flags.data.cta_cte_aplicada_at) paso("aplicar_cta_cte", true, "Ya imputado a cuenta corriente al aprobar.");
-  else {
-    const sim = await sb.rpc("aplicar_cta_cte", { p_simular: true });
-    if (sim.error) paso("aplicar_cta_cte", false, sim.error.message);
-    else {
-      const r = (sim.data ?? {}) as Partial<Simulacion>;
-      const s: Simulacion = { comprobantes: Number(r.comprobantes ?? 0), ya_estaban: Number(r.ya_estaban ?? 0), deuda_neta: Number(r.deuda_neta ?? 0) };
-      // El signo lo define la base: debe (+1) suma deuda; haber (-1: notas de crédito, transferencias, recibos) la resta.
-      const sg = await sb.rpc("signo_cta_cte_comprobante", { p_id_proveedor: d.id_proveedor, p_tipo: tipo });
-      const esperado = Number(sg.data ?? 0) * d.total_comprobante;
-      const coincide = s.comprobantes === 1 && s.ya_estaban === 0 && Math.abs(s.deuda_neta - esperado) <= 0.005;
-      if (coincide) {
-        const real = await sb.rpc("aplicar_cta_cte", { p_simular: false });
-        paso("aplicar_cta_cte", !real.error, real.error?.message ?? `Imputado: ${JSON.stringify(real.data)}`);
-      } else {
-        const conc = await auditarSecuencia(sb, d.id_proveedor, tipo, num, idComp, s, esperado);
-        const reg = await registrarConciliacion(sb, idComp, conc, usuario);
-        aviso("aplicar_cta_cte", `No se imputó: ${conc.motivos.join("; ")}. Revisalo y aplicalo desde /admin/ingreso/aplicar-cta-cte.`);
-        const resumen = `${conc.pendientes_proveedor.length} pendientes del proveedor, ${conc.pendientes_otros_proveedores} de otros proveedores; ` +
-          `${conc.numeracion.huecos_adyacentes} números sin cargar junto a este (${conc.numeracion.huecos_total} en todo el rango del punto de venta)`;
-        if (reg.ok) aviso("conciliacion", `${resumen}. Registrado en ${reg.donde}.`);
-        else paso("conciliacion", false, `${resumen}. No se pudo registrar: ${reg.donde}`);
-      }
+  // 7. Aprobar = SÍ: aprobar_comprobante (supabase/migrations/20261129_aprobar_unico.sql) es la única función que
+  // aplica cuenta corriente, stock (marca comprobante:<id>:item:<id>) y costo, según regla_impacto_proveedor.accion_*.
+  // Todo o nada. productosSinCosto: renglones marcados "Descartar" (su costo no se toca).
+  const apr = await sb.rpc("aprobar_comprobante", {
+    p_id: idComp, p_aprobar: true, p_nota: "Aprobado por proceso automático",
+    p_sin_costo: [...new Set(op.productosSinCosto ?? [])],
+  });
+  if (apr.error) {
+    if (SIN_FUNCION.has(apr.error.code ?? "")) {
+      paso("aprobar", false, `Falta correr en Supabase supabase/migrations/20261129_aprobar_unico.sql: queda CARGADO, sin efectos.`);
+      return { estado: "cargado", id_comprobante: idComp, pasos };
     }
+    paso("aprobar", false, apr.error.message);
+    return { estado: "error", id_comprobante: idComp, pasos };
   }
-
-  // 9. Stock por ítem, con marca en la nota para no ingresar dos veces (ingresar_mercaderia no es idempotente).
-  if (!flags.data.imputa_stock) paso("ingresar_mercaderia", true, "No imputa a stock.");
-  else {
-    const filas = await sb.from("items_compra").select("id_item, id_producto, cantidad, factor_unidad").eq("id_comprobante", idComp);
-    for (const f of filas.data ?? []) {
-      if (!f.id_producto) continue;
-      const marca = `comprobante:${idComp}:item:${f.id_item}`;
-      const [mov, espera] = await Promise.all([
-        sb.from("movimientos_stock").select("id_movimiento").eq("referencia_id", marca).limit(1),
-        ((op.lectorIngresos as unknown as Sb | undefined) ?? sb).from("ingresos_sin_confirmar").select("id").eq("nota", marca).limit(1),
-      ]);
-      if (mov.data?.length || espera.data?.length) { paso("ingresar_mercaderia", true, `${marca}: ya ingresado.`); continue; }
-      // v_costos_comprobante divide el costo por factor_unidad: las unidades de stock son cantidad * factor_unidad.
-      const cant = Number(f.cantidad) * Number(f.factor_unidad);
-      const r = await sb.rpc("ingresar_mercaderia", { p_id_producto: f.id_producto, p_cantidad: cant, p_nota: marca });
-      paso("ingresar_mercaderia", !r.error, r.error ? `${marca}: ${r.error.message}` : `${marca}: +${cant} (stock ${r.data}).`);
-    }
-  }
-
-  // 10. Costos: v_costos_comprobante excluye NOTA_%; toma el último comprobante APROBADO de cada producto.
-  if (tipo.startsWith("NOTA_")) paso("aplicar_costos_comprobantes", true, "Las notas no actualizan costos.");
-  // Costos: solo con confirmación previa explícita (actualizarCostos === true). Por defecto NO se aplican.
-  else if (op.actualizarCostos !== true) paso("aplicar_costos_comprobantes", true, "Costos no actualizados (falta confirmación explícita).");
-  else {
-    const descartados = new Set(op.productosSinCosto ?? []);
-    const ids = [...new Set(items.map((i) => i.id_producto).filter((x): x is number => !!x && !descartados.has(x)))];
-    const r = await sb.rpc("aplicar_costos_comprobantes", { p_productos: ids });
-    paso("aplicar_costos_comprobantes", !r.error, r.error?.message ?? `${r.data} costos actualizados de ${ids.length} productos.`);
-  }
+  const res = (apr.data ?? {}) as {
+    regla?: boolean; accion_cta_cte?: string; accion_stock?: string; accion_costo?: string;
+    cta_cte?: { comprobantes?: number; ya_estaban?: number } | null; stock_aplicados?: number; stock_ya_estaban?: number;
+    costos_aplicados?: number; bajas?: unknown[];
+  };
+  paso("aprobar", true, `APROBADO (regla: ${res.regla ? `cta ${res.accion_cta_cte}, stock ${res.accion_stock}, costo ${res.accion_costo}` : "sin regla, sin efectos"}).`);
+  paso("aplicar_cta_cte", true, res.accion_cta_cte && res.accion_cta_cte !== "sin_accion"
+    ? (res.cta_cte?.comprobantes ? "Imputado a cuenta corriente." : res.cta_cte?.ya_estaban ? "Ya estaba imputado." : "Sin movimiento de cuenta corriente.")
+    : "No imputa a cuenta corriente.");
+  paso("ingresar_mercaderia", true, res.accion_stock && res.accion_stock !== "sin_accion"
+    ? `Stock (${res.accion_stock}): ${res.stock_aplicados ?? 0} renglón(es)${res.stock_ya_estaban ? `, ${res.stock_ya_estaban} ya estaban` : ""}.`
+    : "No imputa a stock.");
+  paso("costos", true, res.accion_costo === "suma"
+    ? `${res.costos_aplicados ?? 0} costos actualizados (suben o eran nuevos).${res.bajas?.length ? ` ${res.bajas.length} bajan: decidir en el panel.` : ""}`
+    : "La regla no aplica costos.");
 
   const estado = pasos.some((p) => !p.ok && !p.aviso) ? "aplicado_con_errores" : pasos.some((p) => p.aviso) ? "aplicado_con_desajuste" : "aplicado";
   return { estado, id_comprobante: idComp, pasos };

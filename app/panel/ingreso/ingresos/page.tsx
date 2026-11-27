@@ -1,10 +1,10 @@
 import { supabaseServer } from "@/lib/supabase/server";
 import { traerTodo } from "@/lib/supabase/todo";
-import { movimientoDeTipo } from "@/lib/tipos-comprobante";
 import Link from "next/link";
 import IngresosLista, { type FilaIngreso } from "./ingresos-lista";
 
-// Subvista Ingresos: ítems de comprobantes que imputan stock con sentido Suma (debe) o Resta (haber).
+// Subvista Ingresos: ítems de comprobantes que imputan stock con sentido Suma o Resta según la regla
+// del proveedor + tipo (regla_impacto_proveedor.accion_stock, fuente única).
 // Compara el costo del comprobante contra el costo actual del producto (precios.costo_unitario),
 // la misma fuente que usa validar_todos_costos (app/panel/validacion-costos).
 const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
@@ -15,10 +15,15 @@ export default async function Ingresos() {
   const comps = await traerTodo((a, b) => sb.from("comprobantes_compra")
     .select("id_comprobante,tipo_comprobante,numero_comprobante,fecha_comprobante,fecha_registro,id_proveedor,proveedores(razon_social)")
     .eq("imputa_stock", true).order("id_comprobante").range(a, b));
+  const reglas = await traerTodo((a, b) => sb.from("regla_impacto_proveedor")
+    .select("id_proveedor,tipo_comprobante,accion_stock").order("id_proveedor").range(a, b));
+  const accionStock = new Map(((reglas.data ?? []) as unknown as { id_proveedor: number; tipo_comprobante: string; accion_stock: string | null }[])
+    .map((r) => [`${r.id_proveedor}|${r.tipo_comprobante}`, r.accion_stock]));
+  const accionDe = (c: { id_proveedor: number; tipo_comprobante: string }) => accionStock.get(`${c.id_proveedor}|${c.tipo_comprobante}`);
   const compsConSentido = ((comps.data ?? []) as unknown as {
     id_comprobante: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string; fecha_registro: string | null;
     id_proveedor: number; proveedores: { razon_social: string } | null;
-  }[]).filter((c) => movimientoDeTipo(c.tipo_comprobante) !== "neutral");
+  }[]).filter((c) => accionDe(c) === "suma" || accionDe(c) === "resta");
   const compPorId = new Map(compsConSentido.map((c) => [c.id_comprobante, c]));
 
   // Ítems de esos comprobantes, en tandas para no pasar el límite de la URL.
@@ -88,7 +93,7 @@ export default async function Ingresos() {
         stock_resultante: movPorMarca.get(`comprobante:${it.id_comprobante}:item:${it.id_item}`)?.stock_resultante ?? null,
         costo_actual: actual,
         comparacion: cmp,
-        sentido: movimientoDeTipo(c.tipo_comprobante) === "debe" ? "Suma" : "Resta",
+        sentido: accionDe(c) === "resta" ? "Resta" : "Suma",
       };
     })
     .sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : b.id_item - a.id_item));
