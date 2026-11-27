@@ -47,7 +47,8 @@ export default function Escaner() {
     const producto = (data?.[0] as Producto | undefined) ?? null;
     let precio: number | null = null;
     if (producto) {
-      const { data: pr } = await sb.from("precios").select("precio_publico").eq("id_producto", producto.id_producto).maybeSingle();
+      // panel_productos: el vendedor sin permiso de costos no lee la tabla precios.
+      const { data: pr } = await sb.from("panel_productos").select("precio_publico").eq("id_producto", producto.id_producto).maybeSingle();
       precio = pr ? Number(pr.precio_publico) : null;
     }
     setResultado({ codigo: c, producto, precio });
