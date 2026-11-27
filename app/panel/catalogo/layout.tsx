@@ -1,5 +1,10 @@
-import { guardia } from "@/lib/permisos";
+import { redirect } from "next/navigation";
+import { usuarioActual } from "@/lib/supabase/server";
+
+// Catálogo: lo crean el administrador y cualquier vendedor (público y reventa).
 export default async function Guardia({ children }: { children: React.ReactNode }) {
-  await guardia("productos");
+  const { user, rol } = await usuarioActual();
+  if (!user) redirect("/login");
+  if (rol !== "administrador" && rol !== "vendedor") redirect("/panel");
   return children;
 }
