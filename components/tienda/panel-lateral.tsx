@@ -1,7 +1,7 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { X, Sparkles } from "lucide-react";
-import { SECCIONES_PANEL, SECCION_FRACCIONADOS, keysTiendaActivas } from "@/lib/secciones-tienda";
+import { SECCIONES_PANEL, keysTiendaActivas, type SeccionPanel, type SeccionTienda } from "@/lib/secciones-tienda";
 import { useColumnas } from "@/lib/use-columnas";
 
 // Conteos por sección: "" = todos los productos; cada key de sección; SECCION_FRACCIONADOS.
@@ -18,15 +18,42 @@ function Item({ activo, onClick, icono, nombre, n, sub = false }: { activo: bool
   );
 }
 
-export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil, onCerrarMovil, onAsistente, soloFraccionados, onSoloFraccionados }: {
+// Sección con subsecciones (acordeón): click abre/cierra los subs; click en un sub navega.
+function SeccionConSubs({
+  seccion, onSeccion, conteos, s, abiertos, toggleSubs,
+}: {
+  seccion: string;
+  onSeccion: (key: string) => void;
+  conteos: Conteos;
+  s: SeccionPanel;
+  abiertos: Set<string>;
+  toggleSubs: (key: string) => void;
+}) {
+  const abierto = abiertos.has(s.key);
+  return (
+    <div key={s.key} className="flex flex-col gap-1">
+      {s.key === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
+      <button type="button" onClick={() => toggleSubs(s.key)} aria-expanded={abierto}
+        className="flex items-center gap-2 rounded-lg py-2 pr-3 text-left transition-all duration-200 active:scale-95 px-3 text-sm hover:bg-hover">
+        <span aria-hidden className="text-base leading-none">{abierto ? "▾" : "▸"}</span>
+        <span aria-hidden className="text-base leading-none">{s.icono}</span>
+        <span className="flex-1">{s.nombre}</span>
+        <span className={`text-xs tabular-nums ${seccion === s.key ? "opacity-90" : "text-muted"}`}>{conteos[s.key] ?? 0}</span>
+      </button>
+      {abierto && s.subs?.map((sub) => (
+        <Item key={sub.key} activo={seccion === sub.key} onClick={() => onSeccion(sub.key)} icono={sub.icono} nombre={sub.nombre} n={conteos[sub.key] ?? 0} sub />
+      ))}
+    </div>
+  );
+}
+
+export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil, onCerrarMovil, onAsistente }: {
   seccion: string;
   onSeccion: (key: string) => void;
   conteos: Conteos;
   abiertoMovil: boolean;
   onCerrarMovil: () => void;
   onAsistente: () => void;
-  soloFraccionados: boolean;
-  onSoloFraccionados: (v: boolean) => void;
 }) {
   // En el celular: Esc cierra el cajón y el fondo no se mueve mientras está abierto.
   useEffect(() => {
@@ -40,8 +67,22 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
   const elegir = (key: string) => { onSeccion(key); onCerrarMovil(); };
   // Ly: el panel de secciones se arma en el Laboratorio (mismo mecanismo que las grillas).
   const { columnas } = useColumnas("tienda");
-  const activas = keysTiendaActivas(columnas.map((c) => c.key));
-  const defs = new Map(SECCIONES_PANEL.flatMap((s) => [[s.key, s] as const, ...(s.subs ?? []).map((x) => [x.key, x] as const)]));
+  const activas: string[] = keysTiendaActivas(columnas.map((c) => c.key));
+  const defs = new Map<string, SeccionPanel | SeccionTienda>([]);
+  for (const s of SECCIONES_PANEL) {
+    defs.set(s.key, s);
+    if (s.subs) {
+      for (const x of s.subs) defs.set(x.key, x);
+    }
+  }
+  // Estado del acordeón: qué secciones con subs están abiertas.
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
+  const toggleSubs = (key: string) => setAbiertos((prev) => {
+    const n = new Set(prev);
+    if (n.has(key)) n.delete(key); else n.add(key);
+    return n;
+  });
+
   const contenido = (
     <>
       <button type="button" onClick={onAsistente}
@@ -50,22 +91,17 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
       </button>
       <div className="flex flex-col gap-1">
         {activas.includes("todas") && <Item activo={seccion === ""} onClick={() => elegir("")} icono="✨" nombre="Todas" n={conteos[""] ?? 0} />}
-        {/* Ly: Fraccionados es un FILTRO (⚖️), no una sección del menú. */}
-        {activas.includes(SECCION_FRACCIONADOS) && (
-          <button type="button" aria-pressed={soloFraccionados} onClick={() => { onSoloFraccionados(!soloFraccionados); onCerrarMovil(); }}
-            className={`flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-all active:scale-95 ${soloFraccionados ? "bg-accent font-semibold text-accent-fg" : "hover:bg-hover"}`}>
-            <span aria-hidden>⚖️</span><span className="flex-1">Solo fraccionados</span>
-            <span className="text-xs text-muted">{conteos[SECCION_FRACCIONADOS] ?? 0}</span>
-          </button>
-        )}
-        {activas.filter((k) => k !== "todas" && k !== SECCION_FRACCIONADOS).map((k) => {
+        {activas.filter((k) => k !== "todas").map((k) => {
           const d = defs.get(k);
           if (!d) return null;
-          const sub = !!d.icono && (SECCIONES_PANEL.some((s) => s.subs?.some((x) => x.key === k)));
+          // Las secciones con subs se renderizan como acordeón.
+          if ("subs" in d && d.subs && d.subs.length > 0) {
+            return <SeccionConSubs key={k} seccion={seccion} onSeccion={elegir} conteos={conteos} s={d} abiertos={abiertos} toggleSubs={toggleSubs} />;
+          }
           return (
             <div key={k} className="flex flex-col gap-1">
               {k === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
-              <Item activo={seccion === k} onClick={() => elegir(k)} icono={d.icono} nombre={d.nombre} n={conteos[k] ?? 0} sub={sub} />
+              <Item activo={seccion === k} onClick={() => elegir(k)} icono={d.icono} nombre={d.nombre} n={conteos[k] ?? 0} />
             </div>
           );
         })}
@@ -77,7 +113,7 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
     <>
       {/* Escritorio: columna fija a la izquierda, siempre visible */}
       <aside aria-label="Secciones de la tienda" className="hidden lg:sticky lg:top-6 lg:block lg:w-60 lg:shrink-0 lg:self-start">
-        <div className="rounded-2xl border border-line bg-panel/80 p-3 backdrop-blur lg:p-4">{contenido}</div>
+        <div className="max-h-[calc(100vh-1.5rem)] overflow-y-auto rounded-2xl border border-line bg-panel/80 p-3 backdrop-blur lg:p-4">{contenido}</div>
       </aside>
 
       {/* Celular: cajón que se abre desde la izquierda */}

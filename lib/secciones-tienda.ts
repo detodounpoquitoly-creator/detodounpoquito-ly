@@ -18,41 +18,63 @@ export const SECCIONES_TIENDA: SeccionTienda[] = [
 // Sección propia de la tienda: productos que se venden fraccionados (es_fraccion). No sale de las reglas de abajo.
 export const SECCION_FRACCIONADOS = "fraccionados";
 
-// Panel lateral de la tienda (en este orden). Una misma publicación puede estar en más de una sección.
-const ANIMALES = ["cachorros", "perros", "gatos", "gatitos", "otros"] as const;
-type Animal = (typeof ANIMALES)[number];
+// Claves de subsección de alimentos (únicas en el panel).
+const SUB_ALIMENTOS = {
+  perros: "perros-alimentos",
+  cachorros: "cachorros-alimentos",
+  gatos: "gatos-alimentos",
+  gatitos: "gatitos-alimentos",
+  otros: "otros-alimentos",
+} as const;
+// Claves de subsección de accesorios.
+const SUB_ACCESORIOS = {
+  perros: "perros-accesorios",
+  gatos: "gatos-accesorios",
+  otros: "otros-accesorios",
+} as const;
+
+type SubAlimentos = (typeof SUB_ALIMENTOS)[keyof typeof SUB_ALIMENTOS];
+type SubAccesorios = (typeof SUB_ACCESORIOS)[keyof typeof SUB_ACCESORIOS];
 
 // Claves compatibles: el armador guardó las secciones viejas (alimentos, perros, …).
-// Al leerlas, activamos también las nuevas claves animal-tipo para que no quede el menú vacío.
+// Al leerlas, activamos también las claves nuevas del panel para que no quede el menú vacío.
 export function keysTiendaActivas(keys: string[]): string[] {
   const base = ["todas", SECCION_FRACCIONADOS, ...SECCIONES_PANEL.flatMap((s) => [s.key, ...(s.subs ?? []).map((x) => x.key)])];
   if (!keys.length) return base;
   const out = new Set(keys);
   const mapa: Record<string, string[]> = {
-    alimentos: ANIMALES.flatMap((a) => [a, `${a}-alimentos`]),
-    accesorios: ANIMALES.flatMap((a) => [`${a}-accesorios`]),
-    cachorros: ["cachorros", "cachorros-alimentos", "cachorros-accesorios"],
-    perros: ["perros", "perros-alimentos", "perros-accesorios"],
-    gatos: ["gatos", "gatos-alimentos", "gatos-accesorios"],
-    gatitos: ["gatitos", "gatitos-alimentos", "gatitos-accesorios"],
-    otros: ["otros", "otros-alimentos", "otros-accesorios"],
+    alimentos: ["alimentos", SUB_ALIMENTOS.perros, SUB_ALIMENTOS.cachorros, SUB_ALIMENTOS.gatos, SUB_ALIMENTOS.gatitos, SUB_ALIMENTOS.otros],
+    accesorios: ["accesorios", SUB_ACCESORIOS.perros, SUB_ACCESORIOS.gatos, SUB_ACCESORIOS.otros],
+    perros: ["perros", SUB_ALIMENTOS.perros, SUB_ACCESORIOS.perros],
+    cachorros: ["cachorros", SUB_ALIMENTOS.cachorros],
+    gatos: ["gatos", SUB_ALIMENTOS.gatos, SUB_ACCESORIOS.gatos],
+    gatitos: ["gatitos", SUB_ALIMENTOS.gatitos],
+    otros: ["otros", SUB_ALIMENTOS.otros, SUB_ACCESORIOS.otros],
   };
   for (const [vieja, nuevas] of Object.entries(mapa)) if (keys.includes(vieja)) nuevas.forEach((k) => out.add(k));
   return base.filter((k) => out.has(k));
 }
 
+// Panel lateral de la tienda (en este orden). Alimentos y Accesorios son secciones principales con subsecciones de animal.
 export const SECCIONES_PANEL: SeccionPanel[] = [
-  ...ANIMALES.map((a): SeccionPanel => ({
-    key: a,
-    nombre: a === "perros" ? "Perros Adultos" : a === "otros" ? "Otros animales" : a[0].toUpperCase() + a.slice(1),
-    icono: a === "cachorros" ? "🐶" : a === "perros" ? "🐕" : a === "gatos" ? "🐱" : a === "gatitos" ? "🐈" : "🐰",
+  {
+    key: "alimentos", nombre: "Alimentos balanceados", icono: "🥣",
     subs: [
-      { key: `${a}-alimentos`, nombre: "Alimentos", icono: "🥣" },
-      { key: `${a}-accesorios`, nombre: "Accesorios", icono: "🎀" },
+      { key: SUB_ALIMENTOS.perros, nombre: "Perros", icono: "🐕" },
+      { key: SUB_ALIMENTOS.cachorros, nombre: "Cachorros", icono: "🐶" },
+      { key: SUB_ALIMENTOS.gatos, nombre: "Gatos", icono: "🐱" },
+      { key: SUB_ALIMENTOS.gatitos, nombre: "Gatitos", icono: "🐈" },
+      { key: SUB_ALIMENTOS.otros, nombre: "Otros animales", icono: "🐰" },
     ],
-  })),
-  { key: "alimentos", nombre: "Alimentos balanceados", icono: "🥣" },
-  { key: "accesorios", nombre: "Accesorios para mascotas", icono: "🎀" },
+  },
+  {
+    key: "accesorios", nombre: "Accesorios para mascotas", icono: "🎀",
+    subs: [
+      { key: SUB_ACCESORIOS.perros, nombre: "Perros", icono: "🐕" },
+      { key: SUB_ACCESORIOS.gatos, nombre: "Gatos", icono: "🐱" },
+      { key: SUB_ACCESORIOS.otros, nombre: "Otros animales", icono: "🐰" },
+    ],
+  },
   { key: "hogar", nombre: "Artículos de limpieza", icono: "🧽" },
   { key: "jardin", nombre: "Artículos para el jardín", icono: "🌿" },
   { key: "pileta", nombre: "Artículos para pileta", icono: "🏊" },
@@ -65,7 +87,7 @@ export function nombreSeccion(key: string): string | undefined {
   for (const s of SECCIONES_PANEL) {
     if (s.key === key) return s.nombre;
     const sub = s.subs?.find((x) => x.key === key);
-    if (sub) return sub.key.includes("-") ? `${s.nombre} · ${sub.nombre}` : sub.nombre;
+    if (sub) return `${s.nombre} · ${sub.nombre}`;
   }
   return SECCIONES_TIENDA.find((s) => s.key === key)?.nombre;
 }
@@ -78,7 +100,8 @@ const ES_ALIMENTO = /alimento|racion|croqueta|pedigree|premium|sabrositos|dr\.? 
 const ES_ACCESORIO = /talle|escoba|zocalo|cepillo|bebedero|comedero|cama|transportadora/;
 
 // La primera palabra animal del nombre gana: cachorro → gatito → gato → perro/adulto → otros.
-function animalDe(n: string): Animal | null {
+type AnimalKey = "cachorros" | "perros" | "gatos" | "gatitos" | "otros";
+function animalDe(n: string): AnimalKey | null {
   if (/\bcachorros?\b/.test(n)) return "cachorros";
   if (/\bgatitos?\b/.test(n)) return "gatitos";
   if (/\bgatos?\b/.test(n) || /felin/.test(n)) return "gatos";
@@ -87,7 +110,29 @@ function animalDe(n: string): Animal | null {
   return null;
 }
 
-// Regla acordada con Ly: con guion `-` es Alimentos; sin guion es Accesorios. No se renombra nada.
+// Clave de subsección de Alimentos para un animal dado.
+function subAlimentosKey(animal: AnimalKey): SubAlimentos | null {
+  switch (animal) {
+    case "perros": return SUB_ALIMENTOS.perros;
+    case "cachorros": return SUB_ALIMENTOS.cachorros;
+    case "gatos": return SUB_ALIMENTOS.gatos;
+    case "gatitos": return SUB_ALIMENTOS.gatitos;
+    case "otros": return SUB_ALIMENTOS.otros;
+  }
+  return null;
+}
+
+// Clave de subsección de Accesorios para un animal dado.
+function subAccesoriosKey(animal: AnimalKey): SubAccesorios | null {
+  switch (animal) {
+    case "perros": return SUB_ACCESORIOS.perros;
+    case "gatos": return SUB_ACCESORIOS.gatos;
+    case "otros": return SUB_ACCESORIOS.otros;
+  }
+  return null;
+}
+
+// Regla acordada con Ly: con guion `-` es Alimentos; sin guion es Accesorios.
 const tipoDe = (n: string) => (n.includes("-") ? "alimentos" : "accesorios");
 
 // Devuelve la key de sección o null (sin sección: solo aparece en "Todos"). La usa el catálogo compartido.
@@ -96,9 +141,26 @@ export function seccionDe(p: { nombre: string; categoria?: string | null }): str
   if (ES_PILETA.test(n)) return "pileta";
   if (ES_JARDIN.test(n)) return "jardin";
   const animal = animalDe(n);
-  if (animal) return `${animal}-${tipoDe(n)}`;
+  if (animal) {
+    const key = tipoDe(n) === "alimentos" ? subAlimentosKey(animal) : subAccesoriosKey(animal);
+    return key ?? null;
+  }
   if (ES_ACCESORIO.test(n)) return "accesorios";
   if (ES_HOGAR.test(n)) return "hogar";
+  return null;
+}
+
+// Reglas de fraccionado por PADRE (acordado con Ly):
+// El fraccionado va a la subsección de Alimentos de su padre según el NOMBRE DEL PADRE.
+// Requisito: el nombre del padre debe contener la palabra clave Y un guion "-" (en cualquier lugar).
+// Case-insensitive. Orden: perros → cachorros → gatos → gatitos.
+export function subseccionFraccionadoDePadre(nombrePadre: string): SubAlimentos | null {
+  const n = norm(nombrePadre);
+  if (!n.includes("-")) return null;
+  if (/\badultos?\b/.test(n)) return SUB_ALIMENTOS.perros;
+  if (/\bcachorros?\b/.test(n)) return SUB_ALIMENTOS.cachorros;
+  if (/\bgatos?\b/.test(n)) return SUB_ALIMENTOS.gatos;
+  if (/\bgatitos?\b/.test(n)) return SUB_ALIMENTOS.gatitos;
   return null;
 }
 
@@ -114,8 +176,16 @@ export function seccionesDe(p: { nombre: string; marca?: string | null; categori
   const m = norm(p.marca ?? "");
   const out: string[] = [];
   const animal = animalDe(n);
-  if (animal) out.push(animal, `${animal}-${tipoDe(n)}`);
-  else {
+  if (animal) {
+    const keyAlimentos = subAlimentosKey(animal);
+    const keyAccesorios = subAccesoriosKey(animal);
+    // Si tiene guion, el producto es Alimentos de ese animal; si no, Accesorios.
+    if (tipoDe(n) === "alimentos") {
+      if (keyAlimentos) out.push("alimentos", keyAlimentos);
+    } else {
+      if (keyAccesorios) out.push("accesorios", keyAccesorios);
+    }
+  } else {
     const alimento = (p.categoria ?? "").toUpperCase().startsWith("ALIMENTO") || ES_ALIMENTO.test(n);
     if (alimento) out.push("alimentos");
     if (ES_ACCESORIO_MASCOTA.test(n)) out.push("accesorios");
