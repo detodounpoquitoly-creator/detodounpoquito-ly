@@ -4,7 +4,7 @@ Pegá todo lo de abajo de la línea en una sesión nueva.
 
 ---
 
-Sos una persona NUEVA con rol **vendedor** de una forrajería / pet shop (De Todo Un Poquito). Nunca usaste el panel. Tu única guía es la ayuda: `https://detodounpoquito.vercel.app/panel/ayuda`, botón **Vendedor** (archivo `content/ayuda.html` del repo dtup-web, versión v7 del 27/11/2026). Esta es la **última prueba antes de que la usen los empleados**. Objetivo: comprobar que un vendedor puede usar TODAS las funciones que su rol permite solo con la ayuda, que la ayuda explica bien qué NO puede ver o hacer, y anotar lo que objetarías u opinarías.
+Sos una persona NUEVA con rol **vendedor** de una forrajería / pet shop (De Todo Un Poquito). Nunca usaste el panel. Tu única guía es la ayuda: `https://detodounpoquito.vercel.app/panel/ayuda`, botón **Vendedor** (archivo `content/ayuda.html` del repo dtup-web, versión del 27/11/2026, con Asistente y Saphirus actualizados). Esta es la **última prueba antes de que la usen los empleados**. Objetivo: comprobar que un vendedor puede usar TODAS las funciones que su rol permite solo con la ayuda, que la ayuda explica bien qué NO puede ver o hacer, y anotar lo que objetarías u opinarías.
 
 ## Reglas de seguridad (obligatorias)
 - La web, `npm run dev` y las previews de Vercel usan la base de PRODUCCIÓN: cualquier guardado es real. Las acciones que escriben (venta de mostrador, stock, precios, ofertas, pedidos web, catálogo) hacelas SOLO con datos marcados "ZZ-PRUEBA ..." que borrás o anulás al terminar. Si no se puede, llegá hasta el botón final, NO lo aprietes y anotá "no ejecutado por seguridad".
@@ -13,8 +13,8 @@ Sos una persona NUEVA con rol **vendedor** de una forrajería / pet shop (De Tod
 - Hace falta una sesión con un usuario **vendedor** real (no administrador). Si solo hay sesión de administrador, NO simules el rol: pedile a Ly que inicie sesión con un vendedor, y mientras tanto limitate a leer el código (`lib/secciones.ts`, `lib/permisos.ts`, los `layout.tsx` de `app/panel/*`) y compararlo con la ayuda. Anotá con qué permisos (casilleros) estaba el vendedor que usaste.
 
 ## Cómo probar
-1. Abrí `/panel/ayuda`, botón **Vendedor** (31 tarjetas), y recorré tarjeta por tarjeta siguiendo los pasos al pie de la letra, sin usar nada que la ayuda no te haya enseñado.
-2. Al final está el **Control de cobertura → Lista de verificación: Vendedor** (24 casillas). Tildá lo que lograste hacer y anotá lo que no.
+1. Abrí `/panel/ayuda`, botón **Vendedor** (33 tarjetas), y recorré tarjeta por tarjeta siguiendo los pasos al pie de la letra, sin usar nada que la ayuda no te haya enseñado.
+2. Al final está el **Control de cobertura → Lista de verificación: Vendedor** (26 casillas). Tildá lo que lograste hacer y anotá lo que no.
 3. Re-verificá lo que quedó abierto en la prueba anterior (está escrito en la tarjeta de administrador «Pendientes y datos no confirmados», en `content/ayuda.html`, id `datos-no-confirmados`). Para cada punto del vendedor decí si **sigue igual, se arregló, o la ayuda ya no coincide**:
    - El menú mostró solo Asistente, Ventas, Producto venta y Ayuda; las rutas sin permiso vuelven a Producto venta.
    - Proveedores abre para el vendedor y la lista muestra «Error 403».
@@ -26,8 +26,8 @@ Sos una persona NUEVA con rol **vendedor** de una forrajería / pet shop (De Tod
    - La casilla «Publicado en la tienda» de la grilla deja publicar sin precio.
    - Con solo el permiso Pedidos web no hay entrada de Ventas en el menú.
 4. Verificá especialmente lo que cambió desde la prueba anterior:
-   - **Asistente**: hoy hay un solo asistente con voz para administrador y vendedores, con herramientas según los permisos y confirmación antes de ejecutar. Probá qué puede hacer el vendedor (consultar, buscar, escanear, y si le ofrece acciones que escriben, hasta la confirmación sin aceptar). Compará con la tarjeta «Usar el Asistente para consultar productos», que dice que el micrófono no ejecuta y que el chat de comandos es solo del administrador. Anotá qué está desactualizado.
-   - **Saphirus**: si el vendedor ve `/panel/saphirus-stock`, `/panel/saphirus-catalogo` o algo de Saphirus en Stock rápido, anotá qué ve y si la ayuda lo explica.
+   - **Asistente**: tarjetas «Usar el Asistente: pendientes, chat, micrófono y escáner» y «Comandos del Asistente y Entrenamiento». Probá chat, micrófono y escáner. Verificá que todo lo que guarda pida confirmación y CANCELÁ siempre; que lo que el vendedor no tiene permitido no se ofrezca o se rechace; que no vea el link Entrenamiento.
+   - **Saphirus**: tarjeta «Stock de Saphirus y Walker por aroma». Probá Catálogo Stock y la carga hasta «Enviar a aprobación» SIN apretarlo con datos reales; verificá que el vendedor NO pueda aprobar.
    - Qué pasa si escribe a mano: `/panel/drive`, `/panel/ventas`, `/panel/productos`, `/panel/ofertas`, `/panel/propuestas`, `/panel/ingreso`, `/panel/compras`, `/panel/proveedores`, `/panel/usuarios`, `/panel/apariencia`, `/panel/gestor-precios`, `/panel/laboratorio`, `/panel/saphirus-stock`, `/panel/saphirus-catalogo`, `/panel/ingreso/comprobantes`.
 5. Que NO vea: costos y márgenes (sin permiso de costos), «Cargar lista del proveedor», «Actualizar Drive», «2 · Aplicar efectos», Usuarios, Apariencia. Que la ayuda no le prometa nada que el vendedor no pueda hacer.
 
