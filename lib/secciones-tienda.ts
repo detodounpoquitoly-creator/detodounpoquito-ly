@@ -199,11 +199,14 @@ export function seccionesDe(p: { nombre: string; marca?: string | null; categori
     if (alimento) out.push("alimentos");
     if (ES_ACCESORIO_MASCOTA.test(n)) out.push("accesorios");
   }
-  if (ES_HOGAR.test(n)) out.push("hogar");
+  // Ly: Saphirus y Walker van solo a su sección, no a Artículos de limpieza.
+  const esSaphirus = /saphirus/.test(n) || /saphirus/.test(m);
+  const esWalker = /walker/.test(n) || /walker/.test(m);
+  if (ES_HOGAR.test(n) && !esSaphirus && !esWalker) out.push("hogar");
   if (ES_JARDIN.test(n)) out.push("jardin");
   if (ES_PILETA.test(n)) out.push("pileta");
-  if (/saphirus/.test(n) || /saphirus/.test(m)) out.push("saphirus");
-  if (/walker/.test(n) || /walker/.test(m)) out.push("walker");
+  if (esSaphirus) out.push("saphirus");
+  if (esWalker) out.push("walker");
   return [...new Set(out)];
 }
 
