@@ -26,8 +26,13 @@ export default function ResumenCliente({ onAgregar, premioPct }: { onAgregar: (i
   useEffect(() => {
     const sb = supabaseBrowser();
     sb.rpc("reposiciones").then(({ data }) => setRepos((data ?? []) as Repo[]), () => setRepos([]));
-    sb.from("cuidados_mascota").select("id_cuidado,titulo,fecha,cada_dias,id_producto,mascotas_cliente(nombre)")
-      .then(({ data }) => setCuidados(((data ?? []) as unknown as Cuidado[]).filter((c) => { const f = faltan(c); return f <= 7 && f >= -7; })), () => {});
+    // RLS permite a staff ver todos los cuidados; en la tienda solo debe verlos el dueño de la mascota.
+    sb.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return;
+      sb.from("cuidados_mascota").select("id_cuidado,titulo,fecha,cada_dias,id_producto,mascotas_cliente(nombre)")
+        .eq("user_id", user.id)
+        .then(({ data }) => setCuidados(((data ?? []) as unknown as Cuidado[]).filter((c) => { const f = faltan(c); return f <= 7 && f >= -7; })), () => {});
+    });
     // RLS: solo trae los pedidos del cliente logueado.
     sb.from("ventas").select("id_venta,items_venta(id_producto,cantidad)").eq("canal", "WEB").neq("estado", "ANULADA")
       .order("id_venta", { ascending: false }).limit(1).maybeSingle()
