@@ -87,3 +87,9 @@ Fuente única: `regla_impacto_proveedor` (proveedor+tipo) con accion_cta_cte / a
 Dejar sin uso (no borrar): proveedores.documento_cta_cte/afecta_stock, regla.afecta_*, tipos_comprobante.movimiento, lib/tipos-comprobante.ts movimientoDeTipo.
 Migración nueva: completar reglas faltantes con la lógica actual, trigger calc_imputa_cta_cte, signo_cta_cte_comprobante y corregir_impacto_comprobante leen solo la regla.
 TS tolera migración no aplicada (42703/PGRST204). tsc + npm test x2 (1 falla ya existe en main). Tipo X: preguntar a Ly.
+
+### Paso 2 — Hecho (27/11)
+- Migración: `supabase/migrations/20261128_reglas_unicas.sql` (la corre Ly). Completa 15 reglas vacías y crea 9 (TRANSFERENCIA) con la lógica vieja; NOT NULL + CHECK.
+- Base: trigger, signo, corregir_impacto y fijar_accion (solo firma de 7) leen solo la regla. Sin regla = sin efecto.
+- Web: Ingresos toma Suma/Resta de `accion_stock`; POST comprobantes toma el signo de la regla; se quitaron del editor de proveedor "Documento que impacta cuenta corriente" y "Afecta stock".
+- Falta decisión de Ly: tipos "X" y "COMPROBANTE X" (3 comprobantes, proveedores 12 y 25) no existen en `tipos_comprobante` → quedan sin regla.

@@ -163,7 +163,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // Solo este comprobante: la simulación global contaba otros pendientes y nunca coincidía.
     const sim = await sb.rpc("aplicar_cta_cte", { p_simular: true, p_id_comprobante: idComp });
     const r = (sim.data ?? {}) as { comprobantes?: number; ya_estaban?: number; deuda_neta?: number };
-    // El signo sale de la base (regla del proveedor o tipos_comprobante.movimiento): debe +1, haber -1.
+    // El signo sale solo de la regla proveedor + tipo (accion_cta_cte): suma +1, resta -1.
     const sg = await sb.rpc("signo_cta_cte_comprobante", { p_id_proveedor: comp.id_proveedor, p_tipo: flags.tipo_comprobante });
     const esperado = Number(sg.data ?? 0) * Number(flags.total_comprobante);
     const coincide = Number(r.comprobantes) === 1 && Number(r.ya_estaban) === 0 && Math.abs(Number(r.deuda_neta) - esperado) <= 0.005;

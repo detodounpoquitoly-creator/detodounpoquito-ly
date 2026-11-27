@@ -47,7 +47,8 @@ export function labelTipoComprobante(t: string): string {
   return NOMBRES_BASE[up] ?? t.replace(/_/g, " ");
 }
 
-// Movimiento contable por defecto de un tipo (lo que la base guarda en tipos_comprobante.movimiento).
+// SIN USO para efectos (paso 2, reglas únicas): cuenta corriente, stock y costo salen solo de
+// regla_impacto_proveedor.accion_*. Queda como etiqueta del catálogo; no usar para decidir signos ni impactos.
 export function movimientoDeTipo(t: string): Movimiento {
   const up = claveTipo(t);
   if (/^(PAGO|TRANSFERENCIA|RECIBO|NOTA_CREDITO)/.test(up)) return "haber";

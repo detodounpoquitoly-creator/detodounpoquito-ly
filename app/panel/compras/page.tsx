@@ -4,7 +4,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import EditarComprobante from "@/app/panel/proveedores/editar-comprobante";
 import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
 import NuevoComprobante from "@/app/panel/proveedores/nuevo-comprobante";
-import { TIPOS_COMPROBANTE, labelTipoComprobante, movimientoDeTipo } from "@/lib/tipos-comprobante";
+import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type TipoComp = { id: number; nombre: string; movimiento: "debe" | "haber" | "neutral"; es_custom: boolean };

@@ -1,7 +1,7 @@
 "use client";
 import NuevoComprobante from "@/app/panel/proveedores/nuevo-comprobante";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { claveTipo, labelTipoComprobante, movimientoDeTipo } from "@/lib/tipos-comprobante";
+import { claveTipo, labelTipoComprobante } from "@/lib/tipos-comprobante";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type Movimiento = "debe" | "haber" | "neutral";
@@ -81,9 +81,6 @@ export default function GestionComprobantes() {
   useEffect(() => { cargarTodo(); }, [cargarTodo]);
 
   const etiquetaTipo = (nombre: string) => ETIQUETA_INICIAL[nombre] ?? labelTipoComprobante(nombre);
-
-  const movimientoDe = (nombre: string): Movimiento =>
-    tipos.find((t) => t.nombre === nombre)?.movimiento ?? movimientoDeTipo(nombre);
 
   // ─── Grilla ──────────────────────────────────────────────────────────────────
   const condiciones = useMemo(

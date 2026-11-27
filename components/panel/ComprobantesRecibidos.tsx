@@ -38,7 +38,7 @@ type ComprobanteMeta = {
   items: ItemCompra[];
 };
 
-// Impacto por comprobante. Arranca con el valor por defecto del proveedor (documento_cta_cte / afecta_stock vía trigger).
+// Impacto por comprobante. Arranca con la regla proveedor + tipo (regla_impacto_proveedor.accion_*, vía trigger).
 type Impacto = { cta: boolean; stock: boolean };
 
 const input = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";

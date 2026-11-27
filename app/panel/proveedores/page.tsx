@@ -57,7 +57,7 @@ export default function ProveedoresPage() {
 
   const [showEditar, setShowEditar] = useState(false);
   const [editarOriginal, setEditarOriginal] = useState<Proveedor | null>(null);
-  const [editarForm, setEditarForm] = useState({ razon_social: "", cuit: "", telefono: "", email: "", activo: true, documento_cta_cte: "FACTURA", afecta_stock: true });
+  const [editarForm, setEditarForm] = useState({ razon_social: "", cuit: "", telefono: "", email: "", activo: true });
   const [editarLoading, setEditarLoading] = useState(false);
   const [editarError, setEditarError] = useState<string | null>(null);
 
@@ -135,8 +135,6 @@ export default function ProveedoresPage() {
       telefono: p.telefono || "",
       email: p.email || "",
       activo: esActivo(p.estado),
-      documento_cta_cte: p.documento_cta_cte || "FACTURA",
-      afecta_stock: p.afecta_stock ?? true,
     });
     setEditarError(null);
     setShowEditar(true);
@@ -156,8 +154,6 @@ export default function ProveedoresPage() {
         cuit: editarForm.cuit,
         telefono: editarForm.telefono,
         email: editarForm.email,
-        documento_cta_cte: editarForm.documento_cta_cte,
-        afecta_stock: editarForm.afecta_stock,
       };
       if (editarForm.activo !== esActivo(editarOriginal.estado)) {
         body.estado = editarForm.activo ? "activo" : "inactivo";
@@ -379,26 +375,6 @@ export default function ProveedoresPage() {
                   type="checkbox"
                   checked={editarForm.activo}
                   onChange={(e) => setEditarForm({ ...editarForm, activo: e.target.checked })}
-                  className="accent-accent size-4"
-                />
-              </label>
-              <div>
-                <label className="block text-xs font-semibold text-muted mb-1 uppercase tracking-wide">Documento que impacta cuenta corriente</label>
-                <select
-                  value={editarForm.documento_cta_cte}
-                  onChange={(e) => setEditarForm({ ...editarForm, documento_cta_cte: e.target.value })}
-                  className={inputCls}
-                >
-                  <option value="FACTURA">Facturas (remitos no impactan)</option>
-                  <option value="REMITO">Remitos (facturas no impactan)</option>
-                </select>
-              </div>
-              <label className="flex items-center justify-between rounded-md border border-line bg-hover px-3 py-2 cursor-pointer">
-                <span className="text-sm font-medium">Afecta stock</span>
-                <input
-                  type="checkbox"
-                  checked={editarForm.afecta_stock}
-                  onChange={(e) => setEditarForm({ ...editarForm, afecta_stock: e.target.checked })}
                   className="accent-accent size-4"
                 />
               </label>

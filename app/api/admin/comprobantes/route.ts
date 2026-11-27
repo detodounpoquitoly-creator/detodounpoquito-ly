@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { usuarioActual } from '@/lib/supabase/server';
-import { labelTipoComprobante, movimientoDeTipo } from '@/lib/tipos-comprobante';
+import { labelTipoComprobante } from '@/lib/tipos-comprobante';
 import { recalcularCosto } from '@/lib/recalcular-costo';
 import { ivaDeProducto } from '@/lib/calculos-costos';
 
@@ -32,7 +32,6 @@ export async function POST(request: NextRequest) {
     const {
       id_proveedor,
       tipo_comprobante,
-      movimiento_tipo, // 'debe' | 'haber' | 'neutral' — viene del frontend
       numero_comprobante,
       fecha_comprobante,
       subtotal,
@@ -46,7 +45,6 @@ export async function POST(request: NextRequest) {
     }: {
       id_proveedor: number;
       tipo_comprobante: string;
-      movimiento_tipo: 'debe' | 'haber' | 'neutral';
       numero_comprobante: string;
       fecha_comprobante: string;
       subtotal?: number;
@@ -170,10 +168,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 5. Cuenta corriente (si imputa_cta_cte)
-    if (imputa_cta_cte) {
-      // Determinar si es DEBITO o CREDITO (movimiento de la base, o el del catálogo si no vino)
-      const esDebe = (movimiento_tipo ?? movimientoDeTipo(tipo_comprobante)) === 'debe';
+    // 5. Cuenta corriente (si imputa_cta_cte). El signo sale solo de la regla proveedor + tipo
+    //    (regla_impacto_proveedor.accion_cta_cte): suma +1, resta -1, sin regla o sin_accion 0 = no imputa.
+    const { data: signo, error: errSigno } = imputa_cta_cte
+      ? await supabase.rpc('signo_cta_cte_comprobante', { p_id_proveedor: id_proveedor, p_tipo: tipo_comprobante })
+      : { data: 0, error: null };
+    if (errSigno) throw errSigno;
+    if (imputa_cta_cte && Number(signo) !== 0) {
+      const esDebe = Number(signo) > 0;
       const tipoMov = esDebe ? 'DEBITO' : 'CREDITO';
 
       const label = labelTipoComprobante(tipo_comprobante);
