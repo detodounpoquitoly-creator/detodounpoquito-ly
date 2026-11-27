@@ -9,9 +9,9 @@ const supabase = createClient(
 
 // POST: aplicar el costo de un renglón del comprobante al producto (acción manual del administrador, solo a futuro).
 // Body: { id_item: number }  — el costo se toma SIEMPRE del renglón guardado, no de un valor enviado por el cliente.
-// Costo base limpio X = precio_unitario / factor_unidad (bruto: sin descuento, sin IVA, sin percepciones).
-// Escribe productos.costo_base y recalcula Total Y y precios con recalcular_producto (misma regla que resolver_comprobante).
-// El descuento del producto solo cambia si el renglón trae un descuento real (0 < D% <= 40); con 0 o vacío no se toca.
+// Costo base X = precio_unitario del renglón (sin IVA, sin percepciones y sin descuento).
+// Escribe productos.costo_base y el D% del renglón; el Total Y y los precios los calcula recalcular_producto (única regla).
+// El descuento del producto solo cambia si el renglón trae un descuento (D% > 0); con 0 o vacío no se toca.
 // No modifica comprobantes, renglones ni filas anteriores de historial_costos: solo agrega una fila nueva.
 // La confirmación de sobrescritura ("¿a propósito o sin querer?") la pide la pantalla antes de llamar acá.
 export async function POST(
@@ -33,7 +33,7 @@ export async function POST(
 
     const { data: item, error: itemErr } = await supabase
       .from('items_compra')
-      .select('id_item,id_producto,cantidad,precio_unitario,factor_unidad,descuento_pct')
+      .select('id_item,id_producto,cantidad,precio_unitario,descuento_pct')
       .eq('id_item', idItem)
       .eq('id_comprobante', idComp)
       .maybeSingle();
@@ -52,11 +52,10 @@ export async function POST(
       return NextResponse.json({ error: 'Las notas no actualizan costos' }, { status: 400 });
     }
 
-    const factor = Number(item.factor_unidad) || 1;
-    const bruto = Math.round((Number(item.precio_unitario) / factor) * 100) / 100;
+    const bruto = Math.round(Number(item.precio_unitario) * 100) / 100;
     if (!(bruto > 0)) return NextResponse.json({ error: 'El renglón no tiene un costo válido' }, { status: 400 });
     const dReal = Number(item.descuento_pct);
-    const nuevoDesc = dReal > 0 && dReal <= 40 ? dReal : null;
+    const nuevoDesc = dReal > 0 && dReal < 100 ? dReal : null;
 
     const { data: prod, error: prodErr } = await supabase
       .from('productos').select('costo_base,descuento_pct').eq('id_producto', item.id_producto).maybeSingle();
