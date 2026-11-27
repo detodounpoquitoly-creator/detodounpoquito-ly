@@ -1,10 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-
-// Primera visita al asistente: se lee de localStorage sin efecto. En servidor se asume visto (no se abre).
-const sinSuscripcion = () => () => {};
-const leerAsistenteVisto = () => { try { return !!localStorage.getItem(CLAVE_ASISTENTE); } catch { return true; } };
-const asistenteVistoServidor = () => true;
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { X, Trash2, Menu, Plus } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -65,10 +60,8 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
   const [orden, setOrden] = useState<number[] | null>(null);
   const [pedidoHecho, setPedidoHecho] = useState(false);
   const [descuento, setDescuento] = useState<{ pct:number; motivo:string } | null>(null);
-  // Se abre solo en la primera visita; setAsistente solo fuerza abrir/cerrar tras una acción del usuario.
-  const [asistenteForzado, setAsistente] = useState<boolean | null>(null);
-  const asistenteVisto = useSyncExternalStore(sinSuscripcion, leerAsistenteVisto, asistenteVistoServidor);
-  const asistente = asistenteForzado ?? !asistenteVisto;
+  // El asistente se abre solo cuando el cliente aprieta «Ayudame a elegir».
+  const [asistente, setAsistente] = useState(false);
   const [menuMovil, setMenuMovil] = useState(false);
   const [recien, setRecien] = useState<number | null>(null); // producto recién agregado: su botón muestra "✓ Agregado" un momento
 
@@ -78,11 +71,10 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
     let inicial: Record<number,string> = {};
     try { const s = localStorage.getItem(KEY); if (s) inicial = JSON.parse(s); } catch {}
     // Se lee solo en el navegador, después de montar: en el servidor no hay localStorage y el HTML no debe cambiar al hidratar.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    try { if (!localStorage.getItem(CLAVE_ASISTENTE)) setAsistente(true); } catch {}
     const u = new URL(window.location.href);
     capturarRef(u.searchParams.get("ref"));
     const p = productos.find((x) => x.id_producto === Number(u.searchParams.get("p")));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setQ((actual) => (p ? p.nombre : actual));
     const rep = productos.find((x) => x.id_producto === Number(u.searchParams.get("repetir")));
     if (rep) { registrarEvento("click_reposicion", rep.id_producto); inicial = { ...inicial, [rep.id_producto]: inicial[rep.id_producto] ?? "1" }; }
