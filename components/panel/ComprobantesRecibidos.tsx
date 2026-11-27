@@ -159,10 +159,10 @@ export default function ComprobantesRecibidos({
     setCargando(true);
     try {
       const imp = impactoDe(comprobante);
-      // Proceso único (/confirmar): cuenta, stock, costos y auditoría.
-      const r = await fetch(`/api/admin/comprobantes/${comprobante.id_comprobante}/confirmar`, {
+      // Aprobar único (/aprobar → aprobar_comprobante): cuenta, stock y costo según la regla del proveedor.
+      const r = await fetch(`/api/admin/comprobantes/${comprobante.id_comprobante}/aprobar`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cta_cte: imp.cta, stock: imp.stock }),
+        body: JSON.stringify({ aprobar: true }),
       });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Error al aprobar");
 

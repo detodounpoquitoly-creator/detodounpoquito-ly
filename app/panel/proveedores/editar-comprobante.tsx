@@ -43,7 +43,6 @@ interface ProductoBusqueda {
   codigo_interno: string | null;
 }
 
-const ESTADOS_COMP = ["CARGADO","REVISAR","APROBADO"];
 const ESTADO_COLOR: Record<string, string> = {
   COINCIDENCIA: "text-green-600 dark:text-green-400",
   PENDIENTE: "text-amber-600",
@@ -129,9 +128,6 @@ export default function EditarComprobante({
           total_iva: comp.total_iva,
           total_percepciones: comp.total_percepciones,
           total_comprobante: comp.total_comprobante,
-          imputa_cta_cte: comp.imputa_cta_cte,
-          imputa_stock: comp.imputa_stock,
-          estado: comp.estado,
           nota_revision: comp.nota_revision,
         }),
       });
@@ -141,6 +137,26 @@ export default function EditarComprobante({
       onListo?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error al guardar");
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  // Aprobar único: /aprobar → aprobar_comprobante (cuenta, stock y costo según la regla del proveedor + tipo).
+  const aprobar = async () => {
+    if (!comp || !window.confirm("¿Aprobar? Aplica cuenta, stock y costo según la regla del proveedor para este tipo.")) return;
+    setGuardando(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/comprobantes/${idComprobante}/aprobar`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aprobar: true }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
+      setComp({ ...comp, estado: "APROBADO" });
+      onListo?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error al aprobar");
     } finally {
       setGuardando(false);
     }
@@ -238,17 +254,20 @@ export default function EditarComprobante({
             </div>
             <div>
               <label className="block text-xs font-semibold text-muted mb-1 uppercase tracking-wide">Estado</label>
-              <select value={comp.estado} onChange={(e) => set("estado", e.target.value)} className={inputCls}>
-                {ESTADOS_COMP.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
+              <div className="flex items-center gap-2">
+                <span className="text-sm">{comp.estado}</span>
+                {comp.estado !== "APROBADO" && comp.estado !== "ANULADO" && (
+                  <button type="button" onClick={aprobar} disabled={guardando} className={btnPrimary}>Aprobar</button>
+                )}
+              </div>
             </div>
             <div className="col-span-2 flex flex-col gap-1.5 justify-end">
               <label className="flex items-center gap-2.5 cursor-pointer rounded-md border border-line bg-hover px-3 py-2">
-                <input type="checkbox" checked={comp.imputa_cta_cte} onChange={(e) => set("imputa_cta_cte", e.target.checked)} className="accent-accent size-4" />
+                <input type="checkbox" checked={comp.imputa_cta_cte} disabled title="Lo fija la regla del proveedor para este tipo" className="accent-accent size-4" />
                 <span className="text-sm">Contabilizar para saldo de cuenta corriente</span>
               </label>
               <label className="flex items-center gap-2.5 cursor-pointer rounded-md border border-line bg-hover px-3 py-2">
-                <input type="checkbox" checked={comp.imputa_stock} onChange={(e) => set("imputa_stock", e.target.checked)} className="accent-accent size-4" />
+                <input type="checkbox" checked={comp.imputa_stock} disabled title="Lo fija la regla del proveedor para este tipo" className="accent-accent size-4" />
                 <span className="text-sm">Imputar al stock</span>
               </label>
             </div>

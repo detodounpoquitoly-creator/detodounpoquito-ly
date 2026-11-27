@@ -39,7 +39,6 @@ const ETIQUETA_INICIAL = Object.fromEntries(TIPOS_INICIALES.map((t) => [t.nombre
 // Carpeta Drive: se muestran todos los tipos excepto listas, catálogos y precios.
 const TIPO_EXCLUIDO = /LISTA|CATALOGO|PRECIO/i;
 
-const I = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const BTN = "rounded-md border border-line px-3 py-2 text-sm font-medium hover:bg-hover";
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -54,7 +53,6 @@ export default function GestionComprobantes() {
   const [filtCondicion, setFiltCondicion] = useState("");
   const [filtDesde, setFiltDesde] = useState("");
   const [filtHasta, setFiltHasta] = useState("");
-  const [refresco, setRefresco] = useState(0);
   const [msgGrilla, setMsgGrilla] = useState("");
   const [nuevo, setNuevo] = useState(false);
 
@@ -100,24 +98,15 @@ export default function GestionComprobantes() {
   const sentidoAccion = (accion: string | null | undefined): "Suma" | "Resta" | null =>
     accion === "suma" ? "Suma" : accion === "resta" ? "Resta" : null;
 
-  // Cada cambio de la grilla pide confirmación antes de guardarse.
-  async function cambiarComp(c: Comp, cambios: Partial<Record<"estado" | "imputa_stock" | "imputa_cta_cte", string | boolean>>, etiqueta: string) {
-    if (!window.confirm(`¿Confirmar: ${etiquetaTipo(c.tipo_comprobante)} ${c.numero_comprobante} → ${etiqueta}?`)) {
-      setRefresco((n) => n + 1);
-      return;
-    }
-    const r = await fetch(`/api/admin/comprobantes/${c.id_comprobante}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(cambios),
+  // Aprobar único: /aprobar → aprobar_comprobante (cuenta, stock y costo según la regla del proveedor + tipo).
+  async function aprobarComp(c: Comp) {
+    if (!window.confirm(`¿Aprobar ${etiquetaTipo(c.tipo_comprobante)} ${c.numero_comprobante}? Aplica cuenta, stock y costo según la regla del proveedor.`)) return;
+    const r = await fetch(`/api/admin/comprobantes/${c.id_comprobante}/aprobar`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aprobar: true }),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      setMsgGrilla(j.error ?? "Error al guardar el cambio");
-      setRefresco((n) => n + 1);
-      return;
-    }
-    setMsgGrilla("✓ Cambio guardado.");
+    if (!r.ok) { setMsgGrilla(j.error ?? "No se pudo aprobar"); return; }
+    setMsgGrilla(`✓ Aprobado. ${((j.pasos ?? []) as { detalle: string }[]).map((p) => p.detalle).join(" · ")}`);
     cargarComps();
   }
 
@@ -199,32 +188,19 @@ export default function GestionComprobantes() {
                 const sentidoStock = sentidoAccion(c.accion_stock);
                 const sentidoCta = sentidoAccion(c.accion_cta_cte);
                 return (
-                  <tr key={`${c.id_comprobante}-${refresco}`} className="border-t border-line hover:bg-hover">
+                  <tr key={c.id_comprobante} className="border-t border-line hover:bg-hover">
                     <td className="p-2 whitespace-nowrap">{new Date(c.fecha_comprobante + "T12:00").toLocaleDateString("es-AR")}</td>
                     <td className="p-2">{c.proveedores?.razon_social ?? "—"}</td>
                     <td className="p-2">{etiquetaTipo(c.tipo_comprobante)}</td>
                     <td className="p-2">{c.numero_comprobante}</td>
                     <td className="p-2">
-                      <select className={I + " min-w-28"} value={c.estado === "APROBADO" ? "APROBADO" : "CARGADO"}
-                        onChange={(e) => cambiarComp(c, { estado: e.target.value }, e.target.value === "APROBADO" ? "Aprobado" : "Pendiente")}>
-                        <option value="CARGADO">Pendiente</option>
-                        <option value="APROBADO">Aprobado</option>
-                      </select>
+                      <span className="inline-flex items-center gap-2">
+                        {c.estado === "APROBADO" ? "Aprobado" : "Pendiente"}
+                        {c.estado !== "APROBADO" && c.estado !== "ANULADO" && <button className={BTN + " text-xs"} onClick={() => aprobarComp(c)}>Aprobar</button>}
+                      </span>
                     </td>
-                    <td className="p-2">
-                      <select className={I + " min-w-28"} value={c.imputa_stock ? "on" : "off"} title={sentidoStock ? undefined : "Sin regla del proveedor para este tipo: va a Revisión"}
-                        onChange={(e) => cambiarComp(c, { imputa_stock: e.target.value === "on" }, `Stock: ${e.target.value === "on" ? (sentidoStock ?? "Sin regla") : "Sin acción"}`)}>
-                        <option value="off">Sin acción</option>
-                        <option value="on" disabled={!sentidoStock}>{sentidoStock ?? "Sin regla (a Revisión)"}</option>
-                      </select>
-                    </td>
-                    <td className="p-2">
-                      <select className={I + " min-w-28"} value={c.imputa_cta_cte ? "on" : "off"} title={sentidoCta ? undefined : "Sin regla del proveedor para este tipo: va a Revisión"}
-                        onChange={(e) => cambiarComp(c, { imputa_cta_cte: e.target.value === "on" }, `Cuenta: ${e.target.value === "on" ? (sentidoCta ?? "Sin regla") : "Sin acción"}`)}>
-                        <option value="off">Sin acción</option>
-                        <option value="on" disabled={!sentidoCta}>{sentidoCta ?? "Sin regla (a Revisión)"}</option>
-                      </select>
-                    </td>
+                    <td className="p-2" title="Lo fija la regla del proveedor para este tipo">{sentidoStock ?? "Sin acción"}</td>
+                    <td className="p-2" title="Lo fija la regla del proveedor para este tipo">{sentidoCta ?? "Sin acción"}</td>
                     <td className="p-2 text-right whitespace-nowrap">{money(Number(c.total_comprobante))}</td>
                   </tr>
                 );

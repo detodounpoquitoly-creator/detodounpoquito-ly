@@ -99,7 +99,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const router = useRouter();
   const [busy, setBusy] = useState<"" | "guardar" | "aprobar">("");
   // Costos que cambiarían: con datos, está abierto el diálogo del paso 2.
-  const [previa, setPrevia] = useState<(PreviaCostos & { comparar: boolean }) | null>(null);
+  const [previa, setPrevia] = useState<(PreviaCostos & { aplica: boolean }) | null>(null);
 
   const nombreProd = useMemo(() => new Map([...catalogo, ...productos].map((p) => [p.id_producto, p.nombre])), [catalogo, productos]);
   const costoProd = useMemo(() => new Map(costos.map((c) => [c.id_producto, Number(c.costo_unitario)])), [costos]);
@@ -258,8 +258,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     const ok = await guardar();
     if (!ok) return;
     setBusy("aprobar"); setMsg("");
-    const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paso: 1, cta_cte: ctaCte }),
+    const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/aprobar`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paso: 1 }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy("");
@@ -268,13 +268,14 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     router.refresh();
   }
 
-  const pedirPaso2 = (extra: { aplicar_costos?: boolean; previa_costos?: boolean }) =>
-    fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
+  // Aprobar único (/aprobar → aprobar_comprobante): los efectos salen de la regla del proveedor + tipo.
+  const pedirPaso2 = (extra: { previa_costos?: boolean }) =>
+    fetch(`/api/admin/comprobantes/${comp.id_comprobante}/aprobar`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ paso: 2, nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock, ...extra }),
+      body: JSON.stringify({ aprobar: true, nota, ...extra }),
     });
 
-  // Paso 2: aplicar los efectos (cuenta, stock y costo) sobre un comprobante ya confirmado.
+  // Paso 2: Aprobar = SÍ (cuenta, stock y costo según la regla) sobre un comprobante ya confirmado.
   async function aplicarEfectos() {
     if (faltaNumero) { setMsg("Falta el número del comprobante: no se puede avanzar."); return; }
     if (faltaTotal) { setMsg("Falta el total: sin total no se imputa a la cuenta corriente."); return; }
@@ -287,21 +288,21 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     }
     const ok = await guardar();
     if (!ok) return;
-    // Casilla Costo destildada: no se tocan costos y no se pregunta nada.
-    if (!costo || esTransferencia) { await enviarEfectos(false); return; }
+    // La regla no aplica costo: no se pregunta nada.
+    if (!costo || esTransferencia) { await enviarEfectos(); return; }
     // La vista previa la arma el servidor con lo recién guardado; no aplica nada.
     setBusy("aprobar"); setMsg("");
     const res = await pedirPaso2({ previa_costos: true });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.previa) { setBusy(""); setMsg(data.error ?? "No se pudo revisar los costos: no se aplicó ningún efecto."); return; }
-    const p = data.previa as PreviaCostos & { comparar: boolean };
-    if (p.total === 0) { await enviarEfectos(false, "No hay costos para aplicar (renglones sin precio o comprobante que no actualiza costos)."); return; }
+    const p = data.previa as PreviaCostos & { aplica: boolean };
+    if (p.total === 0 || !p.aplica) { await enviarEfectos("No hay costos para aplicar (renglones sin precio, regla sin costo o comprobante que no actualiza costos)."); return; }
     setPrevia(p);
   }
 
-  async function enviarEfectos(aplicarCostos: boolean, aviso = "") {
+  async function enviarEfectos(aviso = "") {
     setPrevia(null); setBusy("aprobar"); setMsg("");
-    const res = await pedirPaso2({ aplicar_costos: aplicarCostos });
+    const res = await pedirPaso2({});
     const data = await res.json().catch(() => ({}));
     setBusy("");
     if (!res.ok) { setMsg(data.error ?? "No se pudieron aplicar los efectos"); return; }
@@ -483,13 +484,13 @@ Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
           {comp.estado === "CARGADO" ? "Datos confirmados ✓" : "1 · Confirmar datos"}
         </button>
         <button onClick={aplicarEfectos} disabled={aprobado || comp.estado !== "CARGADO" || busy !== ""}
-          title="Paso 2: aplica los efectos marcados (cuenta, stock y costo). Solo con los datos confirmados."
+          title="Paso 2: Aprobar = SÍ. Aplica cuenta, stock y costo según la regla del proveedor para este tipo. Solo con los datos confirmados."
           className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
           {busy === "aprobar" ? "Aplicando…" : "2 · Aplicar efectos"}
         </button>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={conEfectos} /> Cuenta corriente</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={conEfectos} /> Stock</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={conEfectos} /> Costo</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled title="Lo fija la regla del proveedor para este tipo" /> Cuenta corriente</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled title="Lo fija la regla del proveedor para este tipo" /> Stock</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled title="Lo fija la regla del proveedor para este tipo" /> Costo</label>
       </div>
 
       {previa && (
@@ -502,13 +503,10 @@ Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
               <li>Sin cambio: <b>{previa.igual}</b></li>
               <li>Nuevos (sin costo previo): <b>{previa.nuevo}</b></li>
             </ul>
-            <p>{previa.comparar
-              ? "La regla de este proveedor es comparar: los costos no se aplican solos. Después confirmalos con el botón Actualizar de cada renglón."
-              : "Con costos: reemplaza el costo base (sin descuento ni IVA) de esos productos con el de este comprobante, también si baja. No modifica comprobantes ni historial anteriores."}</p>
+            <p>Se aplican solos los costos que suben y los nuevos (costo base sin descuento ni IVA). Los que bajan no se aplican: decidilos después con el botón Actualizar de cada renglón. No modifica comprobantes ni historial anteriores.</p>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" autoFocus onClick={cancelarEfectos} className="rounded-lg border border-line px-4 py-2 font-semibold">Cancelar (no aplicar nada)</button>
-              <button type="button" onClick={() => enviarEfectos(false)} className="rounded-lg border border-line px-4 py-2 font-semibold">Aplicar sin costos</button>
-              {!previa.comparar && <button type="button" onClick={() => enviarEfectos(true)} className="rounded-lg bg-accent px-4 py-2 font-semibold text-white">Aplicar con costos</button>}
+              <button type="button" onClick={() => enviarEfectos()} className="rounded-lg bg-accent px-4 py-2 font-semibold text-white">Aprobar</button>
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-// Editar y borrar comprobantes: regla del descuento y rutas /editar, /confirmar y /borrar-previa.
+// Editar y borrar comprobantes: regla del descuento y rutas /editar, /aprobar y /borrar-previa.
 // Sin base ni red: sesión y cliente de Supabase sustituidos por stubs. No ejecuta la migración SQL.
 import { pathToFileURL } from "node:url";
 import * as nodeModule from "node:module";
@@ -21,7 +21,7 @@ type Resolve = (spec: string, ctx: unknown, next: Resolve) => { url: string; for
 const { NextRequest } = await import("next/server.js");
 const importar = (r: string) => import(pathToFileURL(`${REPO}/app/api/admin/comprobantes/[id]/${r}/route.ts`).href);
 const editar: typeof import("../app/api/admin/comprobantes/[id]/editar/route") = await importar("editar");
-const confirmar: typeof import("../app/api/admin/comprobantes/[id]/confirmar/route") = await importar("confirmar");
+const confirmar: typeof import("../app/api/admin/comprobantes/[id]/aprobar/route") = await importar("aprobar");
 const previa: typeof import("../app/api/admin/comprobantes/[id]/borrar-previa/route") = await importar("borrar-previa");
 
 type G = typeof globalThis & { sesionPrueba?: unknown; adminPrueba?: unknown };
@@ -118,35 +118,41 @@ await caso("editar: descuento negativo responde 400", async () => {
   assert.equal((await editar.POST(pedido({ descuento: -1 }), params)).status, 400);
 });
 
-// --- confirmar: el cuadre usa el descuento general ---
-await caso("confirmar: descuento ya incluido en renglones y total mal no cuadra", async () => {
-  sesion(conComprobante({ ...borrador, descuento: 25, total_comprobante: 121, imputa_cta_cte: true }, (l) => (l.nombre === "items_compra" ? ok([renglon]) : undefined)));
+// --- aprobar: los efectos salen de la regla del proveedor + tipo ---
+const regla = (cta: string, stock: string, costo = "sin_accion") => ({ accion_cta_cte: cta, accion_stock: stock, accion_costo: costo });
+const conRegla = (r: Record<string, string> | null) => (l: Llamada) => (l.nombre === "regla_impacto_proveedor" ? ok(r) : undefined);
+const RESULTADO = { estado: "APROBADO", regla: true, accion_cta_cte: "sin_accion", accion_stock: "suma", accion_costo: "sin_accion", cta_cte: null, stock_aplicados: 1, costos_aplicados: 0, bajas: [] };
+
+// --- aprobar: el cuadre usa el descuento general ---
+await caso("aprobar: descuento ya incluido en renglones y total mal no cuadra", async () => {
+  const log = sesion(conComprobante({ ...borrador, descuento: 25, total_comprobante: 121 }, (l) => conRegla(regla("suma", "sin_accion"))(l) ?? (l.nombre === "items_compra" ? ok([renglon]) : undefined)));
   const res = await confirmar.POST(pedido({}), params);
   assert.equal(res.status, 422);
   assert.match((await res.json()).error, /No cuadra/);
+  assert.ok(!log.some((l) => l.tipo === "rpc"));
 });
-await caso("confirmar: resta sólo el descuento general y aprueba", async () => {
-  const log = sesion(conComprobante({ ...borrador, descuento: 25, total_comprobante: 106, imputa_cta_cte: true, imputa_stock: false },
-    (l) => (l.nombre === "items_compra" && l.cols?.includes("descuento_pct") ? ok([renglon]) : undefined)));
+await caso("aprobar: resta sólo el descuento general y aprueba con aprobar_comprobante", async () => {
+  const log = sesion(conComprobante({ ...borrador, descuento: 25, total_comprobante: 106 },
+    (l) => conRegla(regla("suma", "sin_accion"))(l) ?? (l.nombre === "items_compra" && l.cols?.includes("descuento_pct") ? ok([renglon]) : undefined)));
   await confirmar.POST(pedido({}), params);
-  assert.ok(log.some((l) => l.nombre === "resolver_comprobante"));
+  assert.deepEqual(log.find((l) => l.nombre === "aprobar_comprobante")!.args, { p_id: 7, p_aprobar: true, p_nota: null });
+  validarContraEsquema(log.filter((l) => l.tipo === "rpc"));
 });
 
-// --- confirmar: comprobantes que sólo mueven stock (sin precios) ---
+// --- aprobar: comprobantes que sólo mueven stock (sin precios) ---
 // Como el 740: sin total, sin cuenta corriente, con renglones vinculados.
 const soloStock = {
   ...comprobante, tipo_comprobante: "COMPROBANTE_X", numero_comprobante: "1159493", estado: "BORRADOR", cta_cte_aplicada_at: null,
   subtotal: 0, total_iva: 0, total_comprobante: 0, imputa_cta_cte: false, imputa_stock: true, imputa_costo: false,
 };
 const sinPrecio = { id_item: 1, id_producto: 4, cantidad: 10, precio_unitario: 0, importe_total: 0, factor_unidad: 1, estado_coincidencia: "COINCIDE" };
-// Responde como la base: la consulta de "sin vincular" (filtro is) sale vacía y los flags reflejan lo aprobado.
-function baseConfirmar(comp: Record<string, unknown>, items: Record<string, unknown>[], extra?: (l: Llamada) => ReturnType<Responder> | undefined) {
-  let flags: Record<string, unknown> = comp;
+// Responde como la base: la consulta de "sin vincular" (filtro is) sale vacía; la regla, la que se pase.
+function baseConfirmar(comp: Record<string, unknown>, items: Record<string, unknown>[], r: Record<string, string> | null = regla("sin_accion", "suma"), extra?: (l: Llamada) => ReturnType<Responder> | undefined) {
   return sesion((l) => {
-    const e = extra?.(l);
+    const e = extra?.(l) ?? conRegla(r)(l);
     if (e) return e;
-    if (l.nombre === "resolver_comprobante") flags = { ...comp, imputa_cta_cte: l.args!.p_cta_cte, imputa_stock: l.args!.p_stock, confirmacion_costos: l.args!.p_costo ? { productos: 1 } : null };
-    if (l.nombre === "comprobantes_compra" && l.op === "select") return ok(l.cols === "*" ? comp : flags);
+    if (l.nombre === "aprobar_comprobante") return ok(RESULTADO);
+    if (l.nombre === "comprobantes_compra" && l.op === "select") return ok(comp);
     if (l.nombre === "items_compra") return ok(l.filtros.some((f) => f[0] === "is") ? [] : items);
     return ok([]);
   });
@@ -155,21 +161,45 @@ const nombres = (log: Llamada[]) => log.map((l) => l.nombre);
 
 await caso("solo stock: paso 1 sin total confirma y no aplica nada", async () => {
   const log = baseConfirmar(soloStock, [sinPrecio]);
-  assert.equal((await confirmar.POST(pedido({ paso: 1, cta_cte: false }), params)).status, 200);
+  assert.equal((await confirmar.POST(pedido({ paso: 1 }), params)).status, 200);
   assert.ok(!log.some((l) => l.tipo === "rpc"));
 });
-await caso("solo stock: paso 2 sin total ni cuadre suma stock y no toca cuenta ni costos", async () => {
+await caso("aprobar SÍ: una sola llamada a aprobar_comprobante; cuenta, stock y costo no se aplican desde la web", async () => {
   const log = baseConfirmar({ ...soloStock, estado: "CARGADO", subtotal: 50 }, [sinPrecio]);
-  const res = await confirmar.POST(pedido({ paso: 2, cta_cte: false, stock: true }), params);
+  const res = await confirmar.POST(pedido({ aprobar: true }), params);
   assert.equal(res.status, 200);
-  assert.deepEqual(log.find((l) => l.nombre === "ingresar_mercaderia")!.args, { p_id_producto: 4, p_cantidad: 10, p_nota: "comprobante:7:item:1" });
-  assert.equal(log.find((l) => l.nombre === "resolver_comprobante")!.args!.p_costo, false);
-  assert.ok(!nombres(log).some((n) => n === "aplicar_cta_cte" || n === "aplicar_costos_comprobantes" || n === "movimientos_cuenta_proveedor"));
+  assert.deepEqual(log.filter((l) => l.tipo === "rpc").map((l) => l.nombre), ["aprobar_comprobante"]);
+  assert.ok(!nombres(log).some((n) => ["ingresar_mercaderia", "aplicar_cta_cte", "aplicar_costos_comprobantes", "resolver_comprobante", "corregir_impacto_comprobante", "movimientos_cuenta_proveedor", "movimientos_stock"].includes(n)));
+  assert.ok(((await res.json()).pasos as { detalle: string }[]).some((p) => /Stock \(suma\)/.test(p.detalle)));
+});
+await caso("aprobar NO: aprobar_comprobante con p_aprobar false, sin controles ni efectos", async () => {
+  const log = baseConfirmar({ ...soloStock, estado: "CARGADO", numero_comprobante: "BORRADOR-1" }, [sinPrecio]);
+  const res = await confirmar.POST(pedido({ aprobar: false, nota: "dudoso" }), params);
+  assert.equal(res.status, 200);
+  assert.deepEqual(log.filter((l) => l.tipo === "rpc").map((l) => l.args), [{ p_id: 7, p_aprobar: false, p_nota: "dudoso" }]);
+  assert.ok(!log.some((l) => l.op === "insert" || l.op === "update"));
+});
+await caso("aprobar sin la migración: 409 con la ruta de la migración y nada aplicado", async () => {
+  baseConfirmar({ ...soloStock, estado: "CARGADO" }, [sinPrecio], regla("sin_accion", "suma"), (l) => (l.nombre === "aprobar_comprobante" ? falla("PGRST202") : undefined));
+  const res = await confirmar.POST(pedido({}), params);
+  assert.equal(res.status, 409);
+  assert.match((await res.json()).error, /20261129_aprobar_unico\.sql/);
+});
+await caso("aprobar: el rechazo de la base (P0001) llega como 422", async () => {
+  baseConfirmar({ ...soloStock, estado: "CARGADO" }, [sinPrecio], regla("sin_accion", "suma"), (l) => (l.nombre === "aprobar_comprobante" ? falla("P0001", "El comprobante todavía tiene ítems sin vincular") : undefined));
+  const res = await confirmar.POST(pedido({}), params);
+  assert.equal(res.status, 422);
+  assert.match((await res.json()).error, /sin vincular/);
+});
+await caso("aprobado: 409 y no llama a la base", async () => {
+  const log = baseConfirmar({ ...soloStock, estado: "APROBADO" }, [sinPrecio]);
+  assert.equal((await confirmar.POST(pedido({}), params)).status, 409);
+  assert.ok(!log.some((l) => l.tipo === "rpc"));
 });
 await caso("solo stock: sin renglones o con renglones sin producto no avanza", async () => {
   for (const items of [[], [sinPrecio, { ...sinPrecio, id_item: 2, id_producto: null, estado_coincidencia: "CREAR_NUEVO" }]]) {
     const log = baseConfirmar({ ...soloStock, estado: "CARGADO" }, items);
-    const res = await confirmar.POST(pedido({ paso: 2 }), params);
+    const res = await confirmar.POST(pedido({}), params);
     assert.equal(res.status, 422);
     assert.match((await res.json()).error, /vinculados a un producto/);
     assert.ok(!log.some((l) => l.tipo === "rpc"));
@@ -179,17 +209,17 @@ await caso("solo stock: igual exige el número", async () => {
   baseConfirmar({ ...soloStock, numero_comprobante: "BORRADOR-1" }, [sinPrecio]);
   assert.equal((await confirmar.POST(pedido({ paso: 1 }), params)).status, 422);
 });
-await caso("con cuenta corriente y total 0 no avanza en ningún paso (no hay movimientos en 0)", async () => {
-  for (const [estado, paso] of [["BORRADOR", 1], ["CARGADO", 1], ["CARGADO", 2]] as const) {
-    const log = baseConfirmar({ ...soloStock, estado }, [sinPrecio]);
-    const res = await confirmar.POST(pedido({ paso, cta_cte: true }), params);
+await caso("regla con cuenta corriente y total 0 no avanza en ningún paso (no hay movimientos en 0)", async () => {
+  for (const [estado, paso] of [["BORRADOR", 1], ["CARGADO", 1], ["CARGADO", undefined]] as const) {
+    const log = baseConfirmar({ ...soloStock, estado }, [sinPrecio], regla("suma", "suma"));
+    const res = await confirmar.POST(pedido({ paso }), params);
     assert.equal(res.status, 422);
     assert.match((await res.json()).error, /total/i);
     assert.ok(!log.some((l) => l.tipo === "rpc" || l.op === "insert" || l.op === "update"));
   }
 });
 
-// --- confirmar: costos en el paso 2 ---
+// --- aprobar: vista previa de costos ---
 const conPrecios = { ...soloStock, estado: "CARGADO", tipo_comprobante: "FACTURA_X", imputa_stock: false };
 const fila = (id_item: number, id_producto: number, precio: number, importe = precio) =>
   ({ id_item, id_producto, cantidad: 1, precio_unitario: precio, importe_total: importe, factor_unidad: 1, estado_coincidencia: "COINCIDE" });
@@ -197,33 +227,23 @@ const renglonesPrecio = [fila(1, 1, 150), fila(2, 2, 50), fila(3, 3, 100), fila(
 const conBase = (l: Llamada) => (l.nombre === "productos" ? ok([1, 2, 3].map((id) => ({ id_producto: id, costo_base: 100 }))) : undefined);
 
 await caso("previa de costos: cuenta suben, bajan, sin cambio y nuevos; los 0 no cuentan y no aplica nada", async () => {
-  const log = baseConfirmar(conPrecios, renglonesPrecio, conBase);
-  const res = await confirmar.POST(pedido({ paso: 2, previa_costos: true }), params);
-  assert.deepEqual((await res.json()).previa, { sube: 1, baja: 1, igual: 1, nuevo: 1, total: 4, comparar: false });
+  const log = baseConfirmar(conPrecios, renglonesPrecio, regla("sin_accion", "sin_accion", "suma"), conBase);
+  const res = await confirmar.POST(pedido({ previa_costos: true }), params);
+  assert.deepEqual((await res.json()).previa, { sube: 1, baja: 1, igual: 1, nuevo: 1, total: 4, aplica: true });
   assert.ok(!log.some((l) => l.tipo === "rpc" || l.op === "insert" || l.op === "update"));
   validarContraEsquema(log.filter((l) => l.nombre === "productos"));
 });
+await caso("previa de costos: sin costo en la regla, aplica = false", async () => {
+  baseConfirmar(conPrecios, renglonesPrecio, null, conBase);
+  assert.equal((await (await confirmar.POST(pedido({ previa_costos: true }), params)).json()).previa.aplica, false);
+});
 await caso("previa de costos: una nota no actualiza costos", async () => {
-  baseConfirmar({ ...conPrecios, tipo_comprobante: "NOTA_CREDITO_X" }, renglonesPrecio, conBase);
-  assert.equal((await (await confirmar.POST(pedido({ paso: 2, previa_costos: true }), params)).json()).previa.total, 0);
+  baseConfirmar({ ...conPrecios, tipo_comprobante: "NOTA_CREDITO_X" }, renglonesPrecio, regla("sin_accion", "sin_accion", "suma"), conBase);
+  assert.equal((await (await confirmar.POST(pedido({ previa_costos: true }), params)).json()).previa.total, 0);
 });
-await caso("paso 2 respeta aplicar_costos y nunca usa aplicar_costos_comprobantes (podría tomar otro comprobante)", async () => {
-  for (const aplicar of [true, false, undefined]) {
-    const log = baseConfirmar(conPrecios, renglonesPrecio);
-    assert.equal((await confirmar.POST(pedido({ paso: 2, aplicar_costos: aplicar }), params)).status, 200);
-    assert.equal(log.find((l) => l.nombre === "resolver_comprobante")!.args!.p_costo, aplicar === true);
-    assert.ok(!nombres(log).includes("aplicar_costos_comprobantes"));
-  }
-});
-await caso("regla comparar: aunque pidan costos, resolver_comprobante recibe p_costo = false", async () => {
-  const log = baseConfirmar(conPrecios, renglonesPrecio, (l) => (l.nombre === "regla_impacto_proveedor" ? ok({ accion_costo: "compara" }) : undefined));
-  const res = await confirmar.POST(pedido({ paso: 2, aplicar_costos: true }), params);
-  assert.equal(log.find((l) => l.nombre === "resolver_comprobante")!.args!.p_costo, false);
-  assert.match(JSON.stringify(await res.json()), /comparar/);
-});
-await caso("si no se puede leer la regla de costo, no se aplica nada", async () => {
-  const log = baseConfirmar(conPrecios, renglonesPrecio, (l) => (l.nombre === "regla_impacto_proveedor" ? falla("57014") : undefined));
-  assert.equal((await confirmar.POST(pedido({ paso: 2, aplicar_costos: true }), params)).status, 500);
+await caso("si no se puede leer la regla, no se aplica nada", async () => {
+  const log = baseConfirmar(conPrecios, renglonesPrecio, null, (l) => (l.nombre === "regla_impacto_proveedor" ? falla("57014") : undefined));
+  assert.equal((await confirmar.POST(pedido({}), params)).status, 500);
   assert.ok(!log.some((l) => l.tipo === "rpc"));
 });
 

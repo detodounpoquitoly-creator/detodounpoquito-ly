@@ -19,7 +19,6 @@ type CostoAviso = { nombre: string; precio_anterior: number | null; precio_nuevo
 
 
 const sb = supabaseBrowser();
-const I = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const BTN = "rounded-md border border-line px-3 py-2 text-sm font-medium hover:bg-hover";
 const money = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
 
@@ -29,7 +28,6 @@ export default function ComprobantesPage() {
   const [comps, setComps] = useState<Comp[]>([]);
   const [filtProv, setFiltProv] = useState("");
   const [filtTipo, setFiltTipo] = useState("");
-  const [refresco, setRefresco] = useState(0); // remonta filas si se cancela un cambio
   const [msg, setMsg] = useState("");
   const [editandoComp, setEditandoComp] = useState<number | null>(null);
   const [nuevo, setNuevo] = useState(false);
@@ -71,24 +69,15 @@ export default function ComprobantesPage() {
   const sentidoAccion = (accion: string | null | undefined): "Suma" | "Resta" | null =>
     accion === "suma" ? "Suma" : accion === "resta" ? "Resta" : null;
 
-  // Cambio desde la grilla: pide confirmación antes de guardar.
-  async function cambiarComp(c: Comp, cambios: Partial<Record<"estado" | "imputa_stock" | "imputa_cta_cte", string | boolean>>, etiqueta: string) {
-    if (!window.confirm(`¿Confirmar: ${labelTipoComprobante(c.tipo_comprobante)} ${c.numero_comprobante} → ${etiqueta}?`)) {
-      setRefresco((n) => n + 1);
-      return;
-    }
-    const r = await fetch(`/api/admin/comprobantes/${c.id_comprobante}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(cambios),
+  // Aprobar único: /aprobar → aprobar_comprobante (cuenta, stock y costo según la regla del proveedor + tipo).
+  async function aprobarComp(c: Comp) {
+    if (!window.confirm(`¿Aprobar ${labelTipoComprobante(c.tipo_comprobante)} ${c.numero_comprobante}? Aplica cuenta, stock y costo según la regla del proveedor.`)) return;
+    const r = await fetch(`/api/admin/comprobantes/${c.id_comprobante}/aprobar`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aprobar: true }),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      setMsg(j.error ?? "Error al guardar el cambio");
-      setRefresco((n) => n + 1);
-      return;
-    }
-    setMsg("✓ Cambio guardado.");
+    if (!r.ok) { setMsg(j.error ?? "No se pudo aprobar"); return; }
+    setMsg(`✓ Aprobado. ${((j.pasos ?? []) as { detalle: string }[]).map((p) => p.detalle).join(" · ")}`);
     cargar();
   }
 
@@ -150,33 +139,19 @@ export default function ComprobantesPage() {
                 const sentidoCta = sentidoAccion(c.accion_cta_cte);
                 const aprobado = c.estado === "APROBADO";
                 return (
-                  <tr key={`${c.id_comprobante}-${refresco}`} className="border-t border-line hover:bg-hover">
+                  <tr key={c.id_comprobante} className="border-t border-line hover:bg-hover">
                     <td className="p-2 whitespace-nowrap">{new Date(c.fecha_comprobante + "T12:00").toLocaleDateString("es-AR")}</td>
                     <td className="p-2">{c.proveedores?.razon_social ?? "—"}</td>
                     <td className="p-2">{labelTipoComprobante(c.tipo_comprobante)}</td>
                     <td className="p-2">{c.numero_comprobante}</td>
                     <td className="p-2">
-                      <select className={I + " min-w-28"} value={aprobado ? "APROBADO" : c.estado === "REVISAR" ? "REVISAR" : "CARGADO"}
-                        onChange={(e) => cambiarComp(c, { estado: e.target.value }, e.target.value === "APROBADO" ? "Aprobado" : e.target.value === "REVISAR" ? "Revisar" : "Pendiente")}>
-                        <option value="CARGADO">Pendiente</option>
-                        <option value="REVISAR">REVISAR</option>
-                        <option value="APROBADO">Aprobado</option>
-                      </select>
+                      <span className="inline-flex items-center gap-2">
+                        {aprobado ? "Aprobado" : c.estado === "REVISAR" ? "REVISAR" : "Pendiente"}
+                        {c.estado !== "APROBADO" && c.estado !== "ANULADO" && <button className={BTN + " text-xs"} onClick={() => aprobarComp(c)}>Aprobar</button>}
+                      </span>
                     </td>
-                    <td className="p-2">
-                      <select className={I + " min-w-28"} value={c.imputa_stock ? "on" : "off"}
-                        onChange={(e) => cambiarComp(c, { imputa_stock: e.target.value === "on" }, `Stock: ${e.target.value === "on" ? (sentidoStock ?? "Sin regla") : "Sin acción"}`)}>
-                        <option value="off">Sin acción</option>
-                        <option value="on" disabled={!sentidoStock}>{sentidoStock ?? "Sin regla (a Revisión)"}</option>
-                      </select>
-                    </td>
-                    <td className="p-2">
-                      <select className={I + " min-w-28"} value={c.imputa_cta_cte ? "on" : "off"}
-                        onChange={(e) => cambiarComp(c, { imputa_cta_cte: e.target.value === "on" }, `Cuenta: ${e.target.value === "on" ? (sentidoCta ?? "Sin regla") : "Sin acción"}`)}>
-                        <option value="off">Sin acción</option>
-                        <option value="on" disabled={!sentidoCta}>{sentidoCta ?? "Sin regla (a Revisión)"}</option>
-                      </select>
-                    </td>
+                    <td className="p-2" title="Lo fija la regla del proveedor para este tipo">{sentidoStock ?? "Sin acción"}</td>
+                    <td className="p-2" title="Lo fija la regla del proveedor para este tipo">{sentidoCta ?? "Sin acción"}</td>
                     <td className="p-2 text-right whitespace-nowrap">{money(Number(c.total_comprobante))}</td>
                     <td className="p-2">
                       <span className="inline-flex items-start gap-1">

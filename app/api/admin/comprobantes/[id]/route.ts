@@ -68,7 +68,8 @@ export async function GET(
   }
 }
 
-// PUT: editar campos del comprobante (imputa_cta_cte, fechas, totales, estado)
+// PUT: editar campos del comprobante (fechas, totales, nota). No aprueba ni aplica efectos:
+// aprobar va solo por /api/admin/comprobantes/[id]/aprobar (aprobar_comprobante, paso 3). Los efectos salen de la regla.
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -83,14 +84,14 @@ export async function PUT(
     if (!idComp) return NextResponse.json({ error: 'Comprobante inválido' }, { status: 400 });
 
     const body = await request.json();
+    if (body.estado !== undefined || body.imputa_cta_cte !== undefined || body.imputa_stock !== undefined) {
+      return NextResponse.json({ error: 'El estado y los efectos no se cambian acá: usá Aprobar (los efectos salen de la regla del proveedor).' }, { status: 400 });
+    }
     const upd: Record<string, unknown> = {};
-    const campos = ['fecha_comprobante','tipo_comprobante','numero_comprobante','subtotal','total_iva','total_percepciones','total_comprobante','estado','nota_revision'] as const;
+    const campos = ['fecha_comprobante','tipo_comprobante','numero_comprobante','subtotal','total_iva','total_percepciones','total_comprobante','nota_revision'] as const;
     for (const c of campos) if (body[c] !== undefined) upd[c] = body[c];
+    if (Object.keys(upd).length === 0) return NextResponse.json({ error: 'Nada para guardar' }, { status: 400 });
 
-    const corrige = body.imputa_cta_cte !== undefined || body.imputa_stock !== undefined;
-    if (Object.keys(upd).length === 0 && !corrige) return NextResponse.json({ error: 'Nada para guardar' }, { status: 400 });
-
-    // Flags actuales: 404 si el comprobante no existe (antes de cualquier validación o escritura).
     const { data: actual, error: errActual } = await supabase
       .from('comprobantes_compra')
       .select('imputa_cta_cte,imputa_stock')
@@ -99,29 +100,13 @@ export async function PUT(
     if (errActual) throw errActual;
     if (!actual) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
 
-    // Aprobar con este endpoint aplica el mismo control que /api/revision/aprobar: no se aprueba con ítems sin vincular.
-    // Se valida ANTES de la RPC para no dejar cuenta corriente/stock aplicados si la aprobación se rechaza.
-    if (upd.estado === 'APROBADO') {
-      const { data: sinVincular, error: errCheck } = await supabase
-        .from('items_compra')
-        .select('id_item')
-        .eq('id_comprobante', idComp)
-        .is('id_producto', null)
-        .not('estado_coincidencia', 'in', '("CREAR_NUEVO","IGNORAR","DESCARTADO")')
-        .limit(1);
-      if (errCheck) throw errCheck;
-      if (sinVincular && sinVincular.length > 0) {
-        return NextResponse.json({ error: 'El comprobante todavía tiene ítems sin vincular' }, { status: 422 });
-      }
-    }
-
-    // Corrección de impacto + campos en UNA transacción (actualizar_comprobante): si algo falla, no queda nada aplicado.
-    const { data: corr, error: errRpc } = await supabase.rpc('actualizar_comprobante', {
+    // Solo campos (p_corrige = false): actualizar_comprobante ya no llama a corregir_impacto_comprobante desde la web.
+    const { error: errRpc } = await supabase.rpc('actualizar_comprobante', {
       p_id: idComp,
       p_upd: upd,
-      p_corrige: corrige,
-      p_cta: body.imputa_cta_cte ?? actual.imputa_cta_cte,
-      p_stock: body.imputa_stock ?? actual.imputa_stock,
+      p_corrige: false,
+      p_cta: actual.imputa_cta_cte,
+      p_stock: actual.imputa_stock,
       p_usuario: user.email ?? user.id,
       p_motivo: typeof body.motivo === 'string' ? body.motivo : null,
     });
@@ -145,17 +130,7 @@ export async function PUT(
     if (error) throw error;
     if (!data) return NextResponse.json({ error: 'Comprobante no encontrado' }, { status: 404 });
 
-    // Conteos de la corrección (solo si se corrigió impacto): para que la UI pueda avisar qué se aplicó o revirtió.
-    const c = (corr ?? {}) as Record<string, number>;
-    const conteos = corrige
-      ? {
-          aplicaciones_cta: c.aplicaciones_cta ?? 0,
-          reversas_cta: c.reversas_cta ?? 0,
-          aplicaciones_stock: c.aplicaciones_stock ?? 0,
-          reversas_stock: c.reversas_stock ?? 0,
-        }
-      : {};
-    return NextResponse.json({ ...data, ...conteos });
+    return NextResponse.json(data);
   } catch (error) {
     console.error('Error actualizando comprobante:', error);
     return NextResponse.json({ error: 'Error al actualizar comprobante' }, { status: 500 });

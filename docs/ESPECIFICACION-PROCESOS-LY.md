@@ -93,3 +93,20 @@ TS tolera migración no aplicada (42703/PGRST204). tsc + npm test x2 (1 falla ya
 - Base: trigger, signo, corregir_impacto y fijar_accion (solo firma de 7) leen solo la regla. Sin regla = sin efecto.
 - Web: Ingresos toma Suma/Resta de `accion_stock`; POST comprobantes toma el signo de la regla; se quitaron del editor de proveedor "Documento que impacta cuenta corriente" y "Afecta stock".
 - Falta decisión de Ly: tipos "X" y "COMPROBANTE X" (3 comprobantes, proveedores 12 y 25) no existen en `tipos_comprobante` → quedan sin regla.
+
+### Paso 3 — Hecho (27/11): Aprobar único
+- Migración: `supabase/migrations/20261129_aprobar_unico.sql` (la corre Ly). Crea `aprobar_comprobante(p_id, p_aprobar, p_nota, p_sin_costo)`.
+  - SÍ: APROBADO + cuenta corriente (`aplicar_cta_cte` solo de ese comprobante, signo de la regla) + stock por ítem con marca
+    `comprobante:<id>:item:<id>` (suma = `ingresar_mercaderia`, resta = SALIDA; respeta la marca vieja COMPRA) + costo (X del renglón,
+    solo si sube o no había; las bajas vuelven en `bajas` para Actualizar/Descartar en el panel). Todo según `regla_impacto_proveedor.accion_*`,
+    en una transacción (si un paso falla no queda nada). Sin regla = aprueba sin efectos. Valida número, total (si hay cta) e ítems sin vincular.
+  - NO: queda REVISAR, sin efectos.
+- Web: un solo camino `POST /api/admin/comprobantes/[id]/aprobar` (Revisión, Detalle/Unificado, Recibidos, grillas de Drive, Comprobantes
+  recibidos y Compras, Editar comprobante). Cargar comprobante (`procesar-comprobante`) llama a la misma función (los renglones "Descartar" van en `p_sin_costo`).
+- Quitados: `/api/admin/comprobantes/[id]/confirmar` y `/api/revision/aprobar` (apartados en `app/panel/laboratorio/_guardados`), `resolver_comprobante`
+  desde la web, el selector de estado de las grillas y Editar comprobante → `corregir_impacto_comprobante` (el PUT ya no acepta `estado` ni `imputa_*`).
+  En la base quedan sin uso `resolver_comprobante` y `corregir_impacto_comprobante` (no se borran).
+- Efectos en pantalla: las casillas Cuenta/Stock/Costo quedan solo para ver (las fija la regla). En las grillas de Compras y Comprobantes recibidos
+  Stock/Cuenta muestran el sentido de la regla; en la grilla de Drive cambiar el efecto guarda solo la regla (no revierte efectos ya aplicados).
+- Sin migración aplicada: Aprobar responde 409 con la ruta; Cargar comprobante deja CARGADO sin efectos.
+- Fuera de este paso: `POST /api/admin/comprobantes` (sin llamador) sigue aplicando stock y cuenta por su cuenta.
