@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import PaginaLegal from "@/components/legal/pagina-legal";
 import { NEGOCIO, direccionCompleta, waLink } from "@/lib/negocio";
 
-export const metadata: Metadata = { title: "Envíos y pagos · De Todo Un Poquito", description: "Formas de entrega y medios de pago de De TODO \"un poquito\"." };
+export const metadata: Metadata = { title: "Envíos y pagos · De Todo Un Poquito", description: "Formas de entrega y medios de pago de Forraje DE TODO \"un poquito\"." };
 
 export default function EnviosYPagos() {
   return (

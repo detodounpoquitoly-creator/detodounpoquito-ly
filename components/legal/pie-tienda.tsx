@@ -76,7 +76,7 @@ export default async function PieTienda() {
           </ul>
         </nav>
       </div>
-      <p className="mt-6 text-center text-xs">© {new Date().getFullYear()} {NEGOCIO.nombreComercial} · {NEGOCIO.ciudad}</p>
+      <p className="mt-6 text-center text-xs">© {new Date().getFullYear()} {NEGOCIO.nombreCorto} · {NEGOCIO.ubicacionPie}</p>
     </footer>
   );
 }
