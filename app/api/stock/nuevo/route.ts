@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
 import { usuarioActual } from "@/lib/supabase/server";
+import { vincularRenglon } from "@/lib/vincular-renglon";
 import { costosHijo, precioConMargen, ivaDeProducto, totalYAlta } from "@/lib/calculos-costos";
 import { ALICUOTAS_IVA, aCentena, IDS_ENVASES, envaseDe, esQuimico, costoFraccion, margenDe, margenSugerido, precioReventaCentena } from "@/lib/reglas-precios";
 
@@ -143,7 +144,9 @@ export async function POST(req: NextRequest) {
     });
   }
   if (id_item) {
-    await sb.from("items_compra").update({ id_producto: prod.id_producto, estado_coincidencia: "MANUAL" }).eq("id_item", id_item);
+    // Misma lógica que Vincular (alias, propagación y stock si el comprobante está aprobado).
+    const v = await vincularRenglon(sb, { id_item, id_producto: prod.id_producto, usuario: user.email ?? undefined });
+    if (!v.ok) return NextResponse.json({ ok: true, id_producto: prod.id_producto, aviso: `Producto creado, pero no se vinculó el renglón: ${v.error}` });
   }
   return NextResponse.json({ ok: true, id_producto: prod.id_producto });
 }
