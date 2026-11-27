@@ -135,7 +135,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
       continue;
     }
-    const cantidad = num(it.cantidad), precio = num(it.precio_unitario), dto = num(it.descuento_pct), importe = num(it.importe_total);
+    const cantidad = num(it.cantidad), precio = num(it.precio_unitario), dto = num(it.descuento_pct), importe = num(it.importe_total ?? 0); // se recalcula abajo
     if (![cantidad, precio, dto, importe].every(finito) || cantidad <= 0 || precio < 0 || dto < 0 || dto >= 100 || importe < 0) {
       errores.push(`Ítem ${it.id_item}: importes inválidos`); continue;
     }
