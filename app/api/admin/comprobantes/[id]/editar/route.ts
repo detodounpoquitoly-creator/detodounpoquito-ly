@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
+import { calcular } from "@/lib/calculos-costos";
 
 // Guarda los datos editables de un comprobante (cabecera + renglones) y deja auditoría.
 // Funciona con o sin las columnas nuevas de Fase 3a: si la base todavía no las tiene,
@@ -140,7 +141,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     const base: Record<string, unknown> = {
       cantidad, precio_unitario: precio, descuento_pct: dto,
-      importe_total: Math.round(cantidad * precio * (1 - dto / 100) * 100) / 100,
+      // Cálculo único (lib/calculos-costos): X = cantidad·precio, menos D% (sin impuestos).
+      importe_total: calcular({ X: cantidad * precio, descPct: dto, ivaPct: 0, piibbPct: 0, pivaPct: 0 }).total,
     };
     const extra = { ...base, iva_pct: num(it.iva_pct ?? 21), perc_iibb: num(it.perc_iibb ?? 0), perc_iva: num(it.perc_iva ?? 0) };
     let r = await sb.from("items_compra").update(extra).eq("id_item", it.id_item).eq("id_comprobante", idComp);
