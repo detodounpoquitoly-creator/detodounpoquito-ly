@@ -1,0 +1,67 @@
+# Procesos únicos: comprobantes, proveedores/saldos, stock/costos
+
+## Contexto
+Ly pide: tablas, procesos y tareas ÚNICAS, sin duplicados; definir qué info hay y preguntar el resto;
+saldo inicial → movimientos → saldo final sin quedar a medias; "sin coincidencia" revisado una sola vez y guardado.
+OJO: la copia local está 303 commits atrás de origin/main. El diseño y los cambios se hacen sobre origin/main (worktree).
+
+## Lo que hay hoy (resumen del inventario)
+- Cargar comprobante: 5 caminos (manual→procesarComprobante, POST /api/admin/comprobantes sin uso, Drive ciclo/fire, ciclo-nuevo sin uso, borrador).
+- Aprobar: 5 caminos que hacen pasos distintos (/confirmar completo; resolver_comprobante solo; /api/revision/aprobar solo estado; selector de estado en grillas; EditarComprobante→corregir_impacto).
+- Cta cte: 7 escritores, 3 saldos de partida distintos (saldo_deuda / último saldo_resultante / 0). No existe saldo inicial.
+- Reglas de impacto en 5 lugares (proveedores.documento_cta_cte, regla.afecta_*, regla.accion_*, tipos_comprobante.movimiento, lib/tipos-comprobante.ts).
+- Stock: 2 marcas (INGRESO por ítem / COMPRA por comprobante). Costos: 6 caminos.
+- Alias: se pierde en 12 casos (crear producto no guarda alias; 1 alias por producto+proveedor; descartes no se recuerdan; normalización distinta; COINCIDE vs COINCIDENCIA).
+- Basura: ciclo `_nuevo` (5 tablas + función), propuestas_mapeo, confirmaciones, tmp_ocr, registrar_compra, cargar_comprobante_compra, obtener_*, funciones de precio huérfanas, ~15 pantallas/rutas/componentes sin uso.
+
+## Definido por Ly (2026-11-27)
+- Saldo inicial: sale de la planilla de Ly (falta: ruta del archivo y fecha de corte).
+- Aprobar = SÍ: cuenta corriente + stock + costo, todo según la regla del proveedor (y tipo). NO = nada.
+- Sin coincidencia: se vincula UNA vez (buscando o con sugerido) y queda guardado.
+- Grilla "MOVIMIENTOS / COMPROBANTES" (* = requerido), en este orden:
+  IdComprobantes | Fecha | Fecha Comprobante | Tipo | Numero | Proveedor | Cuit | Subtotal | Descuento | IVA | Perc. IIBB |
+  Perc. IVA | Total* | Efectos* (Cta*, Sto*, Cto*) | Nota | Estado | Modificacion (Fecha y hora, Usuario)
+- "3.3 INGRESOS" (* requerido): *IdIngreso *IdProducto *Producto *ICantidad *UnitCosto *Descuento *Iva *PIibb *Piva
+  *UnitTotal Vencimiento *Proveedor *Comprobante *Fecha Insumo *Estado *TipoComp *Total *Efecto *Sto *Cto Nota EAN *Usuario *FechaU
+  Comparaciones: ActUnitCosto ActDescuento ActIva ActPIibb ActPiva ActUnitTotal ActIdProveedor
+  - UnitCosto > ActUnitCosto → actualizar al finalizar en Panel Revisión (Confirmar).
+  - UnitCosto < ActUnitCosto → aviso en Panel Revisión: Sugerencia / Actualizar / Descartar.
+- Archivos (web o carpeta proveedores): ORIGINAL → ORIGINALOCR.CSV.
+  1. Con confirmación de Lista o Comprobante Tipo + Proveedor + Fecha + Número → sigue.
+  - Sin confirmación: CSV a "OCR para confirmar papelera"; ORIGINAL a "sin csv", se rehace su ocr.csv a raíz (reinicia en 1) y ORIGINAL a "OCR para confirmar papelera".
+  2.1 Listas: Encabezado, Productos, Costos X; comparar BaseProductos = ListaProducto (o alias), BaseCostos X / ListaCosto X.
+  2.2 Lista > Base → actualizar al finalizar en Panel Revisión (Confirmar). 2.3 Lista < Base → aviso: Sugerencia / Actualizar / Descartar.
+- Carga de Documentos (archivo o cámara e imagen) → búsqueda de coincidencias por Proveedor, Tipo de Comprobante/Lista, Fecha, Número → tabla Ingresos (comprobante) o tabla Lista (lista, para comparar diferencias por producto).
+- Nueva vista Productos, columnas en orden: Sku IdProducto Producto Costo Descuento ImpDesc Iva ImpIva PIibb ImpPIibb Piva ImpPiva
+  Total StMin Ingresos Stock StockConfirmado Vencimiento Compra IdProveedor IdMarca IdCategoria MargPub MargRev MargOfe Cantidad
+  IdUnidMed IdFracciones UnidFactor Web Imagen IdSeccion Descripcion PrecioPublico PrecioReventa PrecioOferta EAN UltimaModificacion
+  Usuario Estado(Activo si/no) FechaAlta Borrar/Editar Insumo "Nombre en el Proveedor"
+  Fórmulas: Costo = sin desc, sin IVA, sin PIIBB, sin PIVA. ImpDesc = Costo×D%.
+  ImpIva / ImpPIibb / ImpPiva = (Costo o Costo−ImpDesc, según el comprobante)×%. Total = Costo − ImpDesc + ImpIva + ImpPIibb + ImpPiva. Costo Final = Total.
+- CARPETA PROVEEDORES (Drive): https://drive.google.com/drive/folders/1nWyhew24-ncPnjTNdFjL24IkuRBl-C0N
+  — una subcarpeta por proveedor (Indulimp, Nestle, Plasticos Sudamericanos, Productos Quimicos, Cromochemical, …; hay más páginas).
+  El flujo ORIGINAL → ORIGINALOCR.CSV → confirmación corre sobre estas subcarpetas.
+- Pendiente de preguntar al implementar: ruta y fecha de la planilla de saldos; cuándo la base del IVA/percepciones es Costo y cuándo Costo−Desc (¿dato del proveedor, del tipo o del papel?).
+- Tabla Proveedor, columnas: IdProveedor | Proveedor | Cuit | Telefono | Celular | Mail | Contacto | Nota | Alta |
+  Estado | Saldo | Fecha Modificacion | Usuario
+- Además: "Comprobantes Tipos y Efectos" (reglas) y "Seleccionar productos" con Filtros y Check Productos.
+
+## Pasos (en worktree desde origin/main, un PR por paso, migraciones las corre Ly)
+1. Lista de borrado (tablas `_nuevo`, funciones/rutas/pantallas sin uso) → Ly la aprueba → se borra.
+2. Reglas únicas: `regla_impacto_proveedor.accion_cta_cte/stock/costo` como única fuente (requeridos + CHECK); quitar las otras 4.
+3. Aprobar único: una sola función que aplica cta cte + stock (marca por ítem) + costo según regla; todos los botones la usan; se quitan los otros 4 caminos.
+4. Saldo: tabla de saldo inicial por proveedor + fecha cargada de la planilla; saldo = inicial + movimientos posteriores; saldo_deuda se recalcula de ahí; control de cuadre por proveedor.
+5. Sin coincidencia: alias guardado al vincular, crear producto o descartar; un solo estado "coincide"; sugerido en pantalla.
+6. Grilla Comprobantes, tabla Proveedor, 3.3 Ingresos y vista Productos exactamente con las columnas y fórmulas de arriba, editables.
+7. Flujo de archivos ORIGINAL → OCR.CSV con confirmación, y Listas con comparación; mayor = actualizar al confirmar, menor = aviso (Sugerencia/Actualizar/Descartar) en Panel Revisión único.
+Primer entregable: guardar esta especificación en `docs/ESPECIFICACION-PROCESOS-LY.md` (en el worktree) para que no se pierda.
+
+## Diseño objetivo
+- 1 tabla de reglas proveedor+tipo (regla_impacto_proveedor.accion_*), con requeridos y CHECK.
+- 1 proceso de aprobar = SÍ/NO, siempre cadena completa (cta cte + stock + costo) o nada.
+- 1 libro de cta cte: saldo inicial por proveedor y fecha + movimientos = saldo final; saldo_deuda derivado.
+- 1 memoria de sin coincidencia: se resuelve una vez (vincular / crear / descartar) y se guarda para el próximo.
+- Lista de borrado previa, aprobada por Ly antes de tocar nada.
+
+## Verificación
+tsc, lint, test (dos veces); consultas de solo lectura para cuadrar saldo inicial + movimientos = saldo_deuda por proveedor.
