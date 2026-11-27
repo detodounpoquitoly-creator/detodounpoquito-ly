@@ -427,10 +427,6 @@ export default function ProveedoresPage() {
       {comprobantePara && (
         <NuevoComprobante inicial={comprobantePara} onCerrar={() => setComprobantePara(null)} onListo={recargar} />
       )}
-      {editandoComprobante && (
-        <EditarComprobante idComprobante={editandoComprobante} onCerrar={() => setEditandoComprobante(null)} onListo={recargar} />
-      )}
-
       {/* Modal: Confirmar borrar proveedor */}
       {borrandoProv && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
@@ -538,6 +534,11 @@ export default function ProveedoresPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Va después del modal Cuenta: se abre desde ahí y tiene que quedar encima (misma capa z-50). */}
+      {editandoComprobante && (
+        <EditarComprobante idComprobante={editandoComprobante} onCerrar={() => setEditandoComprobante(null)} onListo={recargar} />
       )}
     </div>
   );

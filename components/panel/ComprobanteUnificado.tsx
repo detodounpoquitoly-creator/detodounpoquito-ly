@@ -107,7 +107,15 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const dtoRenglones = descuentoRenglones(filas.map((f) => ({ cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto })));
   const dtoEscrito = descuento.trim() === "" ? null : num(descuento);
   const dtoGeneral = descuentoGeneral(dtoEscrito, dtoRenglones);
-  const fh = (v?: string | null) => (v ? new Date(v).toLocaleString("es-AR") : "—");
+  // Misma salida en servidor (UTC) y navegador: si trae zona horaria se muestra en hora de Argentina;
+  // si no (fecha_registro es timestamp sin zona) se muestra tal cual está guardada.
+  const fh = (v?: string | null) => {
+    if (!v) return "—";
+    const conZona = /(z|[+-]\d\d(:?\d\d)?)$/i.test(v);
+    const d = new Date(conZona ? v : `${v.replace(" ", "T")}Z`);
+    if (isNaN(d.getTime())) return v;
+    return d.toLocaleString("es-AR", { timeZone: conZona ? "America/Argentina/Buenos_Aires" : "UTC", hourCycle: "h23" });
+  };
   const sumaItems = r2(filas.reduce((a, f) => a + f.importe, 0));
   const subtotalN = num(subtotal), ivaN = num(iva), percIibbN = num(percIibb), percIvaN = num(percIva), totalN = num(total);
   const percTotal = r2(percIibbN + percIvaN);
