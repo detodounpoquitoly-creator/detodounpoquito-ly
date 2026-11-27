@@ -17,11 +17,14 @@ export type Fila = {
 
 const money = (n: number) => Number(n || 0).toLocaleString("es-AR", { style: "currency", currency: "ARS" });
 const num = (n: number) => Number(n || 0).toLocaleString("es-AR", { maximumFractionDigits: 2 });
-// fecha_carga es `date` ("AAAA-MM-DD"): se arma el texto sin pasar por Date, así servidor (UTC) y
-// navegador (Argentina) muestran el mismo día. Antes el navegador la corría un día para atrás.
+// fecha_carga es `date` ("AAAA-MM-DD") y ultima_modificacion es timestamp SIN zona ("AAAA-MM-DDTHH:MM:SS"):
+// en los dos casos se arma el texto con el día guardado, sin pasar por Date. new Date() lee lo que no
+// tiene zona como hora local, y el servidor (UTC) y el navegador (Argentina) daban días distintos
+// en los registros de 00 a 03 h → error de hidratación #418.
 const f = (d: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d ?? "");
-  if (m && d.length === 10) return `${Number(m[3])}/${Number(m[2])}/${m[1]}`;
+  const conZona = /(z|[+-]\d\d(:?\d\d)?)$/i.test((d ?? "").slice(10));
+  if (m && !conZona) return `${Number(m[3])}/${Number(m[2])}/${m[1]}`;
   return d ? new Date(d).toLocaleDateString("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }) : "—";
 };
 const th = "p-2 text-left text-xs font-semibold text-muted whitespace-nowrap";
