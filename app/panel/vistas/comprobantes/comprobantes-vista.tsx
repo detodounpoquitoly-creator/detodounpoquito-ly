@@ -30,7 +30,7 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
     (async () => {
       const sb = supabaseBrowser();
       const [c, p, it] = await Promise.all([
-        sb.from("comprobantes_compra").select("*").order("id_comprobante", { ascending: false }).limit(1000),
+        sb.from("comprobantes_compra").select("*").order("fecha_comprobante", { ascending: false, nullsFirst: false }).order("id_comprobante", { ascending: false }).limit(1000),
         sb.from("proveedores").select("id_proveedor,razon_social,cuit"),
         sb.from("items_compra").select("id_comprobante,cantidad,precio_unitario,descuento_pct").gt("descuento_pct", 0).limit(20000),
       ]);
