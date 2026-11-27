@@ -30,6 +30,7 @@ const frags = partirAyuda(readFileSync(`${REPO}/content/ayuda.html`, "utf8"));
 assert.ok(frags.length >= 60, `tarjetas: ${frags.length}`);
 assert.ok(!frags.some((f: { id: string }) => f.id === "datos-no-confirmados"), "excluye datos no confirmados");
 assert.ok(buscarAyuda("crear producto", frags).length > 0, "encuentra crear producto");
+assert.equal(buscarAyuda("¿Cómo creo un producto?", frags)[0].id, "crear-producto");
 assert.equal(buscarAyuda("zzzxxx", frags).length, 0);
 const b = await ejecutarHerramienta(sb({ panel_productos: [{ nombre: "Alimento perro", stock_actual: 4, precio_publico: 100, precio_oferta: 90 }] }), "buscar_producto", { texto: "perro" }, ADMIN);
 assert.deepEqual(b.resultado, [{ producto: "Alimento perro", stock: 4, precio: 90 }]);

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
 import { tablaAsistente } from "@/lib/asistente";
-import { herramientasPara, ejecutarHerramienta, type Cliente, type Propuesta, type Quien } from "@/lib/asistente-tools";
+import { herramientasPara, ejecutarHerramienta, type Cliente, type Propuesta, type Enlace, type Quien } from "@/lib/asistente-tools";
 
 // Asistente del administrador. El proveedor de IA sale de IA_PROVEEDOR: groq (default) | grok | anthropic.
 // Si la llamada falla, se devuelve el error real (no hay respuestas predefinidas).
@@ -78,10 +78,11 @@ async function llamarAnthropic(key: string, modelo: string, messages: Mensaje[],
 // y el modelo contesta con datos reales. Máximo 3 vueltas. Nada se escribe: preparar_venta solo propone.
 const SYSTEM_HERRAMIENTAS =
   "Sos el asistente de un Pet Shop, hablás en español rioplatense y respondés corto y concreto. " +
-  "Para cómo hacer algo en el panel usá consultar_ayuda y citá el enlace. Para stock, precios, saldos de proveedores o ventas SIEMPRE usá las herramientas: nunca inventes datos. " +
+  "Para cómo hacer algo en el panel usá consultar_ayuda. Escribí texto plano: sin Markdown, sin asteriscos y sin direcciones web (el enlace lo agrega la pantalla). Para stock, precios, saldos de proveedores o ventas SIEMPRE usá las herramientas: nunca inventes datos. " +
   "Si una herramienta no devuelve datos, decilo tal cual. Para vender usá preparar_venta (no registra nada; el administrador confirma).";
 
-async function responderConHerramientas(sb: unknown, quien: Quien, url: string, key: string, modelo: string, messages: Mensaje[], extra: string): Promise<{ texto: string; propuesta?: Propuesta }> {
+async function responderConHerramientas(sb: unknown, quien: Quien, url: string, key: string, modelo: string, messages: Mensaje[], extra: string): Promise<{ texto: string; propuesta?: Propuesta; enlace?: Enlace }> {
+  let enlace: Enlace | undefined;
   type Msg = Record<string, unknown>;
   const conv: Msg[] = [{ role: "system", content: SYSTEM_HERRAMIENTAS + extra }, ...messages];
   let propuesta: Propuesta | undefined;
@@ -94,13 +95,14 @@ async function responderConHerramientas(sb: unknown, quien: Quien, url: string, 
     if (!res.ok) throw new Error(`${new URL(url).host} respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const msg = (await res.json())?.choices?.[0]?.message as { content?: string; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } | undefined;
     const llamadas = msg?.tool_calls ?? [];
-    if (!llamadas.length) return { texto: String(msg?.content ?? "").trim() || "No tengo una respuesta para eso.", propuesta };
+    if (!llamadas.length) return { texto: String(msg?.content ?? "").replace(/\*\*/g, "").replace(/<?https?:\/\/[^\s>]+>?/g, "").trim() || "No tengo una respuesta para eso.", propuesta, enlace };
     conv.push({ role: "assistant", content: msg?.content ?? "", tool_calls: llamadas });
     for (const l of llamadas) {
       let args: Record<string, unknown> = {};
       try { args = JSON.parse(l.function.arguments || "{}"); } catch { /* argumentos inválidos: la herramienta pedirá los datos */ }
       const r = await ejecutarHerramienta(sb as Cliente, l.function.name, args, quien);
       if (r.propuesta) propuesta = r.propuesta;
+      if (r.enlace) enlace = r.enlace;
       conv.push({ role: "tool", tool_call_id: l.id, content: JSON.stringify(r.resultado).slice(0, 3000) });
     }
   }
@@ -180,7 +182,7 @@ export async function POST(req: NextRequest) {
       const r = proveedor === "grok"
         ? await responderConHerramientas(sb, { rol, permisos }, "https://api.x.ai/v1/chat/completions", clave(["XAI_API_KEY", "GROK_API_KEY", "Grock_API_Key"]), process.env.XAI_MODEL || "grok-3-mini", messages, extra)
         : await responderConHerramientas(sb, { rol, permisos }, "https://api.groq.com/openai/v1/chat/completions", clave(["GROQ_API_KEY", "Grock_API_Key"]), process.env.GROQ_MODEL || "openai/gpt-oss-20b", messages, extra);
-      return NextResponse.json({ texto: r.texto, propuesta: r.propuesta });
+      return NextResponse.json({ texto: r.texto, propuesta: r.propuesta, enlace: r.enlace });
     }
     interpretacion = await consultarIA(messages, SYSTEM + extra, imagen);
   } catch (e) {
