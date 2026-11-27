@@ -266,6 +266,7 @@ export default function SaphirusStock({ admin, nombre, plantilla, importacionesI
         </div>
         <div className={styles.acciones}>
           <a className={styles.boton} href="https://saphirus-walker-stocks.vercel.app" target="_blank" rel="noopener">Abrir catálogo</a>
+          <a className={styles.boton} href="/panel/saphirus-catalogo">Catálogo Stock</a>
           <button className={styles.botonPrimario} onClick={descargarPlantilla}>Descargar plantilla</button>
         </div>
       </div>

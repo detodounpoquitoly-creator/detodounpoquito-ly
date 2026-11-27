@@ -1350,6 +1350,54 @@ export type Database = {
           },
         ]
       }
+      saphirus_catalogo: {
+        Row: {
+          aroma: string
+          cantidad: number
+          created_at: string
+          ean: string | null
+          fecha_actualizacion: string
+          id: number
+          id_producto: number
+          imagen_url: string | null
+          marca: string | null
+          nombre: string
+          sku: string | null
+          tamano: string
+          usuario_actualizacion: string | null
+        }
+        Insert: {
+          aroma?: string
+          cantidad?: number
+          created_at?: string
+          ean?: string | null
+          fecha_actualizacion?: string
+          id?: number
+          id_producto: number
+          imagen_url?: string | null
+          marca?: string | null
+          nombre: string
+          sku?: string | null
+          tamano?: string
+          usuario_actualizacion?: string | null
+        }
+        Update: {
+          aroma?: string
+          cantidad?: number
+          created_at?: string
+          ean?: string | null
+          fecha_actualizacion?: string
+          id?: number
+          id_producto?: number
+          imagen_url?: string | null
+          marca?: string | null
+          nombre?: string
+          sku?: string | null
+          tamano?: string
+          usuario_actualizacion?: string | null
+        }
+        Relationships: []
+      }
       productos: {
         Row: {
           codigo_ean: string | null

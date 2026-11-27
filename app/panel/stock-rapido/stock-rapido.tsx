@@ -189,9 +189,15 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
             </a>
             <Link
               href="/panel/saphirus-stock"
-              className="rounded-lg bg-fg px-3 py-2 text-xs font-semibold text-panel hover:opacity-90"
+              className="rounded-lg border border-line bg-panel px-3 py-2 text-xs font-semibold hover:bg-hover"
             >
               Cargar catálogo
+            </Link>
+            <Link
+              href="/panel/saphirus-catalogo"
+              className="rounded-lg bg-fg px-3 py-2 text-xs font-semibold text-panel hover:opacity-90"
+            >
+              Catálogo Stock
             </Link>
           </div>
         </div>
