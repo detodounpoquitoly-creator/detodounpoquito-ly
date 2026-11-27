@@ -103,16 +103,6 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
   // El "✓ Agregado" del botón dura un momento y vuelve a "Agregar".
   useEffect(() => { if (recien === null) return; const t = setTimeout(() => setRecien(null), 1400); return () => clearTimeout(t); }, [recien]);
 
-  // Cantidad por sección para el panel lateral (cuenta sobre todo el catálogo).
-  // "Todas" no cuenta los fraccionados; "Fraccionados" cuenta solo los productos padre.
-  // seccionesDeProducto depende de productos (padresPorId)
-  const conteosSeccion = useMemo<Conteos>(() => {
-    const padres = new Set(productos.filter((h) => h.es_fraccion && h.id_producto_padre != null).map((h) => h.id_producto_padre));
-    const c: Conteos = { "": productos.filter((p) => !p.es_fraccion && tieneImagen(p)).length, [SECCION_FRACCIONADOS]: productos.filter((p) => padres.has(p.id_producto)).length };
-    for (const p of productos) for (const s of seccionesDeProducto(p)) c[s] = (c[s] ?? 0) + 1;
-    return c;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productos]);
   const termino = q.trim().toLowerCase();
   // Fraccionados: los que tienen padre visible se despliegan bajo el padre; el resto se lista suelto.
   const catalogoIds = new Set(productos.map((p) => p.id_producto));
@@ -137,6 +127,16 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
     const propias = seccionesDe(p).filter((s) => !s.startsWith("alimentos") && !s.startsWith("accesorios"));
     return [...new Set([...seccionesPadre, ...propias])];
   };
+  // Cantidad por sección para el panel lateral (cuenta sobre todo el catálogo).
+  // "Todas" no cuenta los fraccionados; "Fraccionados" cuenta solo los productos padre.
+  // Va DESPUÉS de seccionesDeProducto: si se usa antes de declararla, la tienda se rompe al cargar.
+  const conteosSeccion = useMemo<Conteos>(() => {
+    const padres = new Set(productos.filter((h) => h.es_fraccion && h.id_producto_padre != null).map((h) => h.id_producto_padre));
+    const c: Conteos = { "": productos.filter((p) => !p.es_fraccion && tieneImagen(p)).length, [SECCION_FRACCIONADOS]: productos.filter((p) => padres.has(p.id_producto)).length };
+    for (const p of productos) for (const s of seccionesDeProducto(p)) c[s] = (c[s] ?? 0) + 1;
+    return c;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productos]);
   // "Todas" no muestra fraccionados (viven bajo su padre).
   const enSeccion = (p: Prod) => {
     if (seccion === "") return !p.es_fraccion;
