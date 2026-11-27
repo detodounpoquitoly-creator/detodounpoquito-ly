@@ -183,6 +183,13 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
       });
   }, [verCostos]);
 
+  // Proveedores para el desplegable (se guarda productos.id_proveedor).
+  const [proveedores, setProveedores] = useState<{ id_proveedor: number; razon_social: string }[]>([]);
+  useEffect(() => {
+    supabaseBrowser().from("proveedores").select("id_proveedor,razon_social").order("razon_social")
+      .then((r) => setProveedores(r.data ?? []));
+  }, []);
+
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [creado, setCreado] = useState<ProductoCreado | null>(null);
@@ -241,7 +248,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
           es_fraccion: false, tipo_fraccion: d.fraccionado ? d.tipoFraccion : null, cantidad_fraccion: d.fraccionado ? Number(d.presentacion) : null,
           stock_minimo: Number(d.stockMinimo) || 0, stock_actual: Number(d.stockInicial) || 0, estado: d.estado, visible_web: d.visibleWeb,
           tiene_iva: d.tieneIva, iva_pct: base.iva_pct, costo_base: Number(d.costoNeto) > 0 ? Number(d.costoNeto) : null, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct, descuento_pct: Number(d.descuento) || 0,
-          descripcion: d.descripcion.trim() || null, imagen_url: d.imagen.trim() || null,
+          descripcion: d.descripcion.trim() || null, imagen_url: d.imagen.trim() || null, seccion: d.seccion.trim() || null, id_proveedor: Number(d.proveedor) || null,
         },
         precios: { costo_unitario: totalYAlta({ costo_base: d.costoNeto, descuento_pct: d.descuento, iva_pct: base.iva_pct, percepcion_pct: base.percepcion_pct, retencion_pct: base.retencion_pct }, costo), precio_publico: Number(d.precioPublico) || 0, precio_reventa: Number(d.precioReventa) || 0 },
         id_item: idItem ?? null,
@@ -319,7 +326,12 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
                 {CATEGORIAS.map((c) => <option key={c}>{c}</option>)}
               </select>
             </Campo>
-            <Campo titulo="Proveedor"><input className={inputCls} value={d.proveedor} onChange={(e) => set("proveedor", e.target.value)} placeholder="Distribuidora..." /></Campo>
+            <Campo titulo="Proveedor">
+              <select className={inputCls} value={d.proveedor} onChange={(e) => set("proveedor", e.target.value)}>
+                <option value="">Sin proveedor</option>
+                {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
+              </select>
+            </Campo>
             <Campo titulo="Sección"><input className={inputCls} value={d.seccion} onChange={(e) => set("seccion", e.target.value)} placeholder="Alimentos..." /></Campo>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
