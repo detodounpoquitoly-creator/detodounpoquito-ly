@@ -1,9 +1,11 @@
 "use client";
 
-import { calcular } from "@/lib/calculos-costos";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
+import { descuentoGeneral, descuentoRenglones, leerImporte, totalCuadre } from "@/lib/comprobante-cuadre";
+import type { PreviaCostos } from "@/lib/previa-costos";
 
 type Comp = {
   id_comprobante: number; id_proveedor: number; tipo_comprobante: string; numero_comprobante: string; fecha_comprobante: string;
@@ -12,6 +14,7 @@ type Comp = {
   id_archivo_drive: string | null; perc_iibb?: number | null; perc_iva?: number | null; retenciones?: number | null;
   imputa_costo?: boolean | null; fecha_registro?: string | null; fecha_modificacion?: string | null;
   usuario_modificacion?: string | null; usuario_responsable?: string | null; aprobado_por?: string | null;
+  descuento?: number | null;
 };
 type ItemDb = {
   id_item: number; id_producto: number | null; descripcion_original: string; cantidad: number; precio_unitario: number;
@@ -19,26 +22,59 @@ type ItemDb = {
   iva_pct?: number | null; perc_iibb?: number | null; perc_iva?: number | null;
 };
 type Fila = { id_item: number; descripcion: string; id_producto: number | null; cantidad: number; precio: number; dto: number; iva: number; importe: number; factor: number };
+type CampoNum = "cantidad" | "precio" | "dto" | "iva" | "importe" | "factor";
+type Proveedor = { id_proveedor: number; razon_social: string; cuit: string | null };
 type Prod = { id_producto: number; nombre: string };
 type Costo = { id_producto: number; costo_unitario: number };
 
 const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
 const r2 = (n: number) => Math.round(n * 100) / 100;
-// Importe del renglón con el cálculo único (lib/calculos-costos): X = cantidad·precio, menos D% (sin impuestos).
-const calcImporte = (cantidad: number, precio: number, dto: number) =>
-  calcular({ X: cantidad * precio, descPct: dto, ivaPct: 0, piibbPct: 0, pivaPct: 0 }).total;
-const num = (v: string) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+const calcImporte = (cantidad: number, precio: number, dto: number) => r2(cantidad * precio * (1 - dto / 100));
+const num = (v: string) => { const n = leerImporte(String(v)); return Number.isFinite(n) ? n : 0; };
 
-export default function ComprobanteUnificado({ comp, items, proveedor, cuit, productos, costos, imagenUrl }: {
-  comp: Comp; items: ItemDb[]; proveedor: string; cuit: string | null; productos: Prod[]; costos: Costo[]; imagenUrl: string | null;
+// Campo numérico de renglón: mientras se escribe conserva el texto (para poder tipear decimales).
+function NumeroInput({ valor, onValor, ...props }: { valor: number; onValor: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+  const [texto, setTexto] = useState<string | null>(null);
+  return (
+    <input {...props} inputMode="decimal" value={texto ?? String(valor)}
+      onChange={(e) => { setTexto(e.target.value); onValor(e.target.value); }}
+      onBlur={() => setTexto(null)} />
+  );
+}
+
+// Vínculo del renglón con un producto: se busca por nombre. Vacío = sin vincular.
+function ProductoInput({ id, nombre, onElegir, className, etiqueta }: { id: number | null; nombre: string; onElegir: (id: number | null) => void; className: string; etiqueta: string }) {
+  const [texto, setTexto] = useState<string | null>(null);
+  return (
+    <input className={className} list="catalogo-productos" aria-label={etiqueta} placeholder="Sin vincular: escribí para buscar"
+      value={texto ?? (id ? `${nombre} #${id}` : "")}
+      onChange={(e) => {
+        const v = e.target.value;
+        const m = v.match(/#(\d+)$/);
+        if (!v.trim()) { onElegir(null); setTexto(""); } else if (m) { onElegir(Number(m[1])); setTexto(null); } else setTexto(v);
+      }}
+      onBlur={() => setTexto(null)} />
+  );
+}
+
+export default function ComprobanteUnificado({ comp, items, proveedor, cuit, proveedores, productos, catalogo, costos, imagenUrl }: {
+  comp: Comp; items: ItemDb[]; proveedor: string; cuit: string | null; proveedores: Proveedor[]; productos: Prod[]; catalogo: Prod[]; costos: Costo[]; imagenUrl: string | null;
 }) {
+  const aprobado = comp.estado === "APROBADO";
+  // Aprobado o ya en la cuenta corriente: se guarda en una sola transacción que ajusta deuda y stock.
+  const conEfectos = aprobado || !!comp.cta_cte_aplicada_at;
+  const [idProveedor, setIdProveedor] = useState(comp.id_proveedor);
   const [tipo, setTipo] = useState(comp.tipo_comprobante);
   const [numero, setNumero] = useState(comp.numero_comprobante);
   const [fecha, setFecha] = useState(comp.fecha_comprobante);
   const [subtotal, setSubtotal] = useState(String(comp.subtotal));
   const [iva, setIva] = useState(String(comp.total_iva));
-  const [percIibb, setPercIibb] = useState(String(comp.perc_iibb ?? comp.total_percepciones ?? 0));
+  // Cargas viejas: las percepciones están sólo en total_percepciones.
+  const [percIibbInicial] = useState(() => String(!Number(comp.perc_iibb) && !Number(comp.perc_iva) ? comp.total_percepciones ?? 0 : comp.perc_iibb ?? 0));
+  const [percIibb, setPercIibb] = useState(percIibbInicial);
   const [percIva, setPercIva] = useState(String(comp.perc_iva ?? 0));
+  // Descuento escrito a mano. Vacío = se muestra la suma de los descuentos de los renglones.
+  const [descuento, setDescuento] = useState(comp.descuento != null ? String(comp.descuento) : "");
   // Retención de cabecera: columna existente `retenciones` (importe en pesos, no suma al total). Sí = importe > 0; con Sí el importe es obligatorio.
   const [retencion, setRetencion] = useState(String(comp.retenciones ?? 0));
   const [siRet, setSiRet] = useState(Number(comp.retenciones ?? 0) > 0);
@@ -56,38 +92,52 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     cantidad: Number(i.cantidad), precio: Number(i.precio_unitario), dto: Number(i.descuento_pct),
     iva: Number(i.iva_pct ?? 21), importe: Number(i.importe_total), factor: Number(i.factor_unidad) || 1,
   })));
+  const original = useMemo(() => new Map(items.map((i) => [i.id_item, i])), [items]);
   const [msg, setMsg] = useState("");
   const [aplicando, setAplicando] = useState<number | null>(null);
   const router = useRouter();
   const [busy, setBusy] = useState<"" | "guardar" | "aprobar">("");
+  // Costos que cambiarían: con datos, está abierto el diálogo del paso 2.
+  const [previa, setPrevia] = useState<(PreviaCostos & { comparar: boolean }) | null>(null);
 
-  const nombreProd = useMemo(() => new Map(productos.map((p) => [p.id_producto, p.nombre])), [productos]);
+  const nombreProd = useMemo(() => new Map([...catalogo, ...productos].map((p) => [p.id_producto, p.nombre])), [catalogo, productos]);
   const costoProd = useMemo(() => new Map(costos.map((c) => [c.id_producto, Number(c.costo_unitario)])), [costos]);
 
-  const descuentoTotal = r2(filas.reduce((a, f) => a + f.cantidad * f.precio * f.dto / 100, 0));
+  const dtoRenglones = descuentoRenglones(filas.map((f) => ({ cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto })));
+  const dtoEscrito = descuento.trim() === "" ? null : num(descuento);
+  const dtoGeneral = descuentoGeneral(dtoEscrito, dtoRenglones);
   const fh = (v?: string | null) => (v ? new Date(v).toLocaleString("es-AR") : "—");
   const sumaItems = r2(filas.reduce((a, f) => a + f.importe, 0));
   const subtotalN = num(subtotal), ivaN = num(iva), percIibbN = num(percIibb), percIvaN = num(percIva), totalN = num(total);
   const percTotal = r2(percIibbN + percIvaN);
-  const totalCalc = r2(subtotalN + ivaN + percTotal);
+  const totalCalc = totalCuadre({ subtotal: subtotalN, descuentoGeneral: dtoGeneral, iva: ivaN, percepciones: percTotal });
   // Sin renglones cargados no hay suma que comparar: solo se exige que subtotal + IVA + percepciones = total.
   const okItems = filas.length === 0 || Math.abs(sumaItems - subtotalN) <= 1;
   const okTotal = Math.abs(totalCalc - totalN) <= 1;
-  const editable = comp.estado !== "APROBADO";
   const esBorrador = comp.estado === "BORRADOR";
   // El número es el del comprobante (en una transferencia, el de operación): un ID del sistema no cuenta.
   const faltaNumero = numero.trim().length === 0 || /^(BORRADOR|TRANSF)-/.test(numero.trim());
-  const faltaTotal = !(totalN > 0);
+  // El total sólo se exige si va a la cuenta corriente: los que sólo mueven stock no traen precios.
+  const faltaTotal = ctaCte && !(totalN > 0);
   // Ly: una transferencia (pago de Mercado Pago) no tiene renglones ni IVA: el importe ES el total.
   // El OCR la rotuló FACTURA_A; al corregir el tipo a TRANSFERENCIA se aprueba sin cuadre de ítems.
   const esTransferencia = /transferencia/i.test(tipo);
+  const exigeCuadre = ctaCte && !esTransferencia;
+  const soloStock = stock && !ctaCte && !esTransferencia;
 
-  function setFila(id: number, campo: "cantidad" | "precio" | "dto" | "iva", valor: string) {
+  function setDato(id: number, datos: Partial<Pick<Fila, "descripcion" | "id_producto">>) {
+    setFilas((xs) => xs.map((f) => (f.id_item === id ? { ...f, ...datos } : f)));
+  }
+
+  function setFila(id: number, campo: CampoNum, valor: string) {
     setFilas((xs) => xs.map((f) => {
       if (f.id_item !== id) return f;
       const n = campo === "iva" ? Math.min(100, Math.max(0, num(valor))) : Math.max(0, num(valor));
       const nueva = { ...f, [campo]: n } as Fila;
-      nueva.importe = calcImporte(nueva.cantidad, nueva.precio, nueva.dto);
+      // El importe sólo se recalcula si cambia algo que lo forma (se puede corregir a mano).
+      if (campo === "cantidad" || campo === "precio" || campo === "dto") {
+        if (n !== f[campo]) nueva.importe = calcImporte(nueva.cantidad, nueva.precio, nueva.dto);
+      }
       return nueva;
     }));
   }
@@ -102,16 +152,17 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
       const iibb = ultimo ? r2(percIibbN - acumIibb) : r2(percIibbN * (f.importe / base));
       const piv = ultimo ? r2(percIvaN - acumIva) : r2(percIvaN * (f.importe / base));
       acumIibb = r2(acumIibb + iibb); acumIva = r2(acumIva + piv);
+      // Con efectos aplicados no se re-prorratea lo guardado salvo que cambie el total de la cabecera.
+      const guardado = conEfectos ? original.get(f.id_item) : undefined;
       return {
         id_item: f.id_item,
-        iibb: percFila[f.id_item]?.iibb ?? iibb,
-        iva: percFila[f.id_item]?.iva ?? piv,
+        iibb: percFila[f.id_item]?.iibb ?? (guardado && percIibb === percIibbInicial ? Number(guardado.perc_iibb ?? 0) : iibb),
+        iva: percFila[f.id_item]?.iva ?? (guardado && percIva === String(comp.perc_iva ?? 0) ? Number(guardado.perc_iva ?? 0) : piv),
       };
     });
   }
   const perc = percPorFila();
   const percSiSinImporte = filas.some((f, idx) => ((siPerc[`${f.id_item}:iibb`] ?? false) && !((perc[idx]?.iibb ?? 0) > 0)) || ((siPerc[`${f.id_item}:iva`] ?? false) && !((perc[idx]?.iva ?? 0) > 0)));
-  const puedeAprobar = editable && !faltaTotal && !faltaNumero && !percSiSinImporte && !retSinImporte && (esTransferencia || (okItems && okTotal));
 
   // Ly: P.IIBB y P.IVA se editan por renglón igual que Dto % e IVA %; el total de la cabecera sigue
   // la suma de los renglones para que el cuadre no se rompa.
@@ -127,6 +178,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
   // Aplica el costo del renglón (el que muestra la columna "Costo comp.") al producto, con su historial.
   async function aplicarCosto(idItem: number, costo: number) {
+    if (!(costo > 0)) return; // un importe en 0 nunca pisa un costo
     // Alerta de sobrescritura: reemplaza el costo vigente del producto. Solo a futuro; no toca comprobantes ni historial anteriores.
     const it = filas.find((x) => x.id_item === idItem);
     const prodNombre = it?.id_producto ? nombreProd.get(it.id_producto) ?? "el producto" : "el producto";
@@ -145,16 +197,37 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   }
 
   async function guardar(): Promise<boolean> {
+    // Un importe mal escrito no puede guardarse como 0.
+    const textos: [string, string][] = [["Subtotal", subtotal], ["Descuento", descuento], ["IVA", iva], ["Perc. IIBB", percIibb], ["Perc. IVA", percIva], ["Retención", retencion], ["Total", total]];
+    const malos = textos.filter(([, v]) => v.trim() !== "" && !Number.isFinite(leerImporte(v))).map(([k]) => k);
+    if (malos.length) { setMsg(`Revisá estos importes, no son un número: ${malos.join(", ")}.`); return false; }
+    if (conEfectos) {
+      const avisos: string[] = [];
+      if (totalN !== Number(comp.total_comprobante) || idProveedor !== comp.id_proveedor || tipo !== comp.tipo_comprobante || numero !== comp.numero_comprobante) {
+        avisos.push(comp.cta_cte_aplicada_at ? "Cambiaste total, proveedor, tipo o número: se ajustan la deuda y su movimiento en la cuenta corriente." : "Cambiaste total, proveedor, tipo o número (no está en la cuenta corriente: la deuda no cambia).");
+      }
+      if (filas.some((f) => { const o = original.get(f.id_item)!; return f.cantidad !== Number(o.cantidad) || f.factor !== (Number(o.factor_unidad) || 1); })) {
+        avisos.push("Cambiaste cantidades: si ese renglón ya ingresó stock, se ajusta la diferencia.");
+      }
+      if (exigeCuadre && (!okItems || !okTotal)) avisos.push("Atención: los importes NO CUADRAN.");
+      if (!window.confirm(`Este comprobante ya está ${aprobado ? "APROBADO" : "en la cuenta corriente"}. ¿Guardar los cambios?\n\n${avisos.join("\n")}${avisos.length ? "\n\n" : ""}Los costos de los productos no cambian solos.`)) return false;
+    }
     setBusy("guardar"); setMsg("");
     const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/editar`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         tipo_comprobante: tipo, numero_comprobante: numero,
-        fecha_comprobante: fecha, subtotal: subtotalN, total_iva: ivaN, perc_iibb: percIibbN, perc_iva: percIvaN, retenciones: siRet ? num(retencion) : 0,
+        fecha_comprobante: fecha, id_proveedor: idProveedor, subtotal: subtotalN,
+        // Sin columna en la base y sin nada escrito no se manda.
+        ...(comp.descuento !== undefined || dtoEscrito !== null ? { descuento: dtoEscrito } : {}), total_iva: ivaN, perc_iibb: percIibbN, perc_iva: percIvaN, retenciones: siRet ? num(retencion) : 0,
         total_comprobante: totalN, nota_revision: nota, imputa_costo: costo, imputa_cta_cte: ctaCte, imputa_stock: stock,
         items: filas.map((f, idx) => ({
           id_item: f.id_item, cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto,
           importe_total: f.importe, iva_pct: f.iva, perc_iibb: perc[idx].iibb, perc_iva: perc[idx].iva,
+          // Estos tres sólo viajan si se cambiaron.
+          ...(f.descripcion !== original.get(f.id_item)!.descripcion_original ? { descripcion_original: f.descripcion } : {}),
+          ...(f.factor !== (Number(original.get(f.id_item)!.factor_unidad) || 1) ? { factor_unidad: f.factor } : {}),
+          ...(f.id_producto !== original.get(f.id_item)!.id_producto ? { id_producto: f.id_producto } : {}),
         })),
       }),
     });
@@ -162,7 +235,9 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     setBusy("");
     if (!res.ok && res.status !== 207) { setMsg(data.error ?? "No se pudo guardar"); return false; }
     if (res.status === 207) { setMsg(`Guardado con avisos: ${(data.errores ?? []).join("; ")}`); return true; }
-    setMsg("Cambios guardados.");
+    setMsg(conEfectos
+      ? `Cambios guardados.${(data.deuda ?? []).length ? ` Deuda ajustada: ${(data.deuda as { cambio: number }[]).map((d) => `${d.cambio >= 0 ? "+" : ""}${money(d.cambio)}`).join(" / ")}.` : ""}${(data.stock ?? []).length ? ` Stock ajustado en ${data.stock.length} renglón(es).` : ""}`
+      : "Cambios guardados.");
     router.refresh();
     return true;
   }
@@ -175,7 +250,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     if (!ok) return;
     setBusy("aprobar"); setMsg("");
     const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paso: 1 }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paso: 1, cta_cte: ctaCte }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy("");
@@ -184,58 +259,50 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     router.refresh();
   }
 
+  const pedirPaso2 = (extra: { aplicar_costos?: boolean; previa_costos?: boolean }) =>
+    fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paso: 2, nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock, ...extra }),
+    });
+
   // Paso 2: aplicar los efectos (cuenta, stock y costo) sobre un comprobante ya confirmado.
   async function aplicarEfectos() {
-    if (!okTotal && !esTransferencia) { setMsg("Subtotal + IVA + percepciones no es igual al total: revisá los importes."); return; }
+    if (faltaNumero) { setMsg("Falta el número del comprobante: no se puede avanzar."); return; }
+    if (faltaTotal) { setMsg("Falta el total: sin total no se imputa a la cuenta corriente."); return; }
+    if (retSinImporte) { setMsg("La retención está en Sí sin importe: cargá el importe (mayor a 0) o dejala en No."); return; }
+    if (percSiSinImporte) { setMsg("Hay percepciones marcadas en Sí sin importe: cargá el importe (mayor a 0) o dejalas en No."); return; }
+    if (exigeCuadre && !okTotal) { setMsg("Subtotal − descuento general + IVA + percepciones no es igual al total: revisá los importes."); return; }
+    if (soloStock) {
+      const activos = filas.filter((f) => !["DESCARTADO", "IGNORAR"].includes(original.get(f.id_item)?.estado_coincidencia ?? ""));
+      if (!activos.length || activos.some((f) => !f.id_producto)) { setMsg("Para sumar stock, el comprobante tiene que tener renglones y todos vinculados a un producto."); return; }
+    }
     const ok = await guardar();
     if (!ok) return;
+    // Casilla Costo destildada: no se tocan costos y no se pregunta nada.
+    if (!costo || esTransferencia) { await enviarEfectos(false); return; }
+    // La vista previa la arma el servidor con lo recién guardado; no aplica nada.
     setBusy("aprobar"); setMsg("");
-    const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ paso: 2, nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock }),
-    });
+    const res = await pedirPaso2({ previa_costos: true });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.previa) { setBusy(""); setMsg(data.error ?? "No se pudo revisar los costos: no se aplicó ningún efecto."); return; }
+    const p = data.previa as PreviaCostos & { comparar: boolean };
+    if (p.total === 0) { await enviarEfectos(false, "No hay costos para aplicar (renglones sin precio o comprobante que no actualiza costos)."); return; }
+    setPrevia(p);
+  }
+
+  async function enviarEfectos(aplicarCostos: boolean, aviso = "") {
+    setPrevia(null); setBusy("aprobar"); setMsg("");
+    const res = await pedirPaso2({ aplicar_costos: aplicarCostos });
     const data = await res.json().catch(() => ({}));
     setBusy("");
     if (!res.ok) { setMsg(data.error ?? "No se pudieron aplicar los efectos"); return; }
-    setMsg("Efectos aplicados (paso 2). " + ((data.pasos ?? []) as { detalle: string }[]).map((p) => p.detalle).join(" · "));
+    setMsg(`Efectos aplicados (paso 2). ${aviso ? `${aviso} ` : ""}` + ((data.pasos ?? []) as { detalle: string }[]).map((p) => p.detalle).join(" · "));
     router.refresh();
   }
 
-  async function aprobar() {
-    if (faltaNumero) { setMsg("Completá el número del comprobante antes de aprobar."); return; }
-    if (faltaTotal) { setMsg("Completá el total del comprobante antes de aprobar."); return; }
-    if (retSinImporte) { setMsg("La retención está en Sí sin importe: cargá el importe (mayor a 0) o dejala en No."); return; }
-    if (percSiSinImporte) { setMsg("Hay percepciones marcadas en Sí sin importe: cargá el importe (mayor a 0) o dejalas en No."); return; }
-    if (!esTransferencia && (!okItems || !okTotal)) { setMsg("Revisá los cuadres antes de aprobar (los importes tienen que cerrar)."); return; }
-    const ok = await guardar();
-    if (!ok) return;
-    // Confirmación previa del efecto de costo (Sí/No). Aceptar = Sí; Cancelar = No: se aprueba igual, sin tocar costos.
-    let aplicarCostos = false;
-    if (!esTransferencia) {
-      let sube = 0, baja = 0, igual = 0, nuevo = 0;
-      for (const f of filas) {
-        if (!f.id_producto || !(f.factor > 0)) continue;
-        const nuevoX = r2(f.precio / f.factor);
-        const act = costoProd.get(f.id_producto);
-        if (!(act && act > 0)) nuevo++; else if (nuevoX > act + 0.005) sube++; else if (nuevoX < act - 0.005) baja++; else igual++;
-      }
-      if (sube + baja + nuevo > 0) {
-        // Tres salidas explícitas: (1) Cancelar aquí = NO aprobar; (2) Aceptar aquí y luego Sí = aprobar con costos; (3) Aceptar y luego No = aprobar sin costos.
-        const resumen = `Suben: ${sube} · Bajan: ${baja} · Sin cambio: ${igual} · Sin costo previo: ${nuevo}`;
-        if (!window.confirm(`¿Aprobar este comprobante?\n\n${resumen}\n\nCancelar = NO aprobar (los cambios editados ya quedaron guardados). Aceptar = continuar con la aprobación.`)) { setMsg("Aprobación cancelada."); return; }
-        aplicarCostos = window.confirm(
-          `¿Aprobar CON costos o SIN costos?\n\nCon costos: se aplica el costo base (sin descuento ni IVA) de los productos. Solo este comprobante y a futuro: no modifica comprobantes ni historial anteriores. Reemplaza los costos vigentes: ¿es a propósito o fue sin querer?\n\nAceptar = aprobar CON costos · Cancelar = aprobar SIN costos (la aprobación sigue adelante).`);
-      }
-    }
-    setBusy("aprobar"); setMsg("");
-    const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/confirmar`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock, aplicar_costos: aplicarCostos }),
-    });
-    const data = await res.json().catch(() => ({}));
-    setBusy("");
-    if (!res.ok) { setMsg(data.error ?? "No se pudo aprobar"); return; }
-    setMsg("Aprobado. " + ((data.pasos ?? []) as { detalle: string }[]).map((p) => p.detalle).join(" · "));
+  function cancelarEfectos() {
+    setPrevia(null); setBusy("");
+    setMsg("Cancelado: no se aplicó ningún efecto (los cambios editados quedaron guardados).");
   }
 
   const input = "w-full rounded-lg border border-line bg-panel px-2 py-1.5 text-sm";
@@ -250,24 +317,34 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <span className="rounded bg-hover px-2 py-0.5 text-xs font-semibold">{comp.estado}</span>
         {comp.cta_cte_aplicada_at && <span className="rounded bg-hover px-2 py-0.5 text-xs">cuenta corriente aplicada</span>}
         {comp.id_archivo_drive && <span className="text-xs text-muted">imagen: {comp.id_archivo_drive}</span>}
+        <span className="ml-auto">
+          <BorrarComprobante id={comp.id_comprobante} onListo={() => { router.push("/panel/ingreso/revision"); router.refresh(); }} />
+        </span>
       </div>
+
+      {conEfectos && (
+        <p className="rounded-lg border border-line bg-hover px-3 py-2 text-sm">
+          Podés editarlo igual. Al guardar, si cambia el total, proveedor, tipo o número se ajusta la deuda; si cambia una cantidad que ya ingresó stock, se ajusta la diferencia.
+          Los efectos (cuenta, stock y costo) se cambian desde la grilla y los costos de los productos no se modifican solos.
+        </p>
+      )}
 
       <div className="grid gap-3 rounded-xl border border-line bg-panel p-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="text-xs text-muted">IdComprobantes *<input className={input} value={comp.id_comprobante} readOnly /></label>
         <label className="text-xs text-muted">Fecha *<input className={input} value={fh(comp.fecha_registro)} readOnly /></label>
-        <label className="text-xs text-muted">Proveedor *<input className={input} value={proveedor} readOnly /></label>
-        <label className="text-xs text-muted">Cuit<input className={input} value={cuit ?? "—"} readOnly /></label>
-        <label className="text-xs text-muted">Tipo *<input className={input} value={tipo} onChange={(e) => setTipo(e.target.value.toUpperCase())} disabled={!editable} /></label>
-        <label className="text-xs text-muted">Numero *<input className={input} value={numero} onChange={(e) => setNumero(e.target.value)} disabled={!editable} /></label>
-        <label className="text-xs text-muted">Fecha Comprobante *<input className={input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!editable} /></label>
-        <label className="text-xs text-muted">Subtotal<input className={numInput} value={subtotal} onChange={(e) => setSubtotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
-        <label className="text-xs text-muted">Descuento<input className={numInput} value={money(descuentoTotal)} readOnly /></label>
-        <label className="text-xs text-muted">IVA<input className={numInput} value={iva} onChange={(e) => setIva(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
-        <label className="text-xs text-muted">Perc. IIBB<input className={numInput} value={percIibb} onChange={(e) => setPercIibb(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
-        <label className="text-xs text-muted">Perc. IVA<input className={numInput} value={percIva} onChange={(e) => setPercIva(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
-        <div className="text-xs text-muted"><label className="flex items-center gap-1"><input type="checkbox" checked={siRet} onChange={(e) => { setSiRet(e.target.checked); if (!e.target.checked) setRetencion("0"); }} disabled={!editable} />Retención (Sí/No)</label>{siRet && <input className={numInput} value={retencion} onChange={(e) => setRetencion(e.target.value)} disabled={!editable} inputMode="decimal" aria-invalid={retSinImporte} placeholder="Importe (obligatorio si es Sí)" title="La retención no suma al total del comprobante" />}{retSinImporte && <p className="mt-1 text-xs text-accent">Si marcás Sí, cargá el importe (mayor a 0).</p>}</div>
-        <label className="text-xs text-muted">Total *<input className={numInput} value={total} onChange={(e) => setTotal(e.target.value)} disabled={!editable} inputMode="decimal" /></label>
-        <label className="text-xs text-muted">Nota<input className={input} value={nota} onChange={(e) => setNota(e.target.value)} disabled={!editable} /></label>
+        <label className="text-xs text-muted">Proveedor *<select className={input} value={idProveedor} onChange={(e) => setIdProveedor(Number(e.target.value))}>{proveedores.some((p) => p.id_proveedor === comp.id_proveedor) ? null : <option value={comp.id_proveedor}>{proveedor}</option>}{proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}</select></label>
+        <label className="text-xs text-muted">Cuit<input className={input} value={(idProveedor === comp.id_proveedor ? cuit : proveedores.find((p) => p.id_proveedor === idProveedor)?.cuit) ?? "—"} readOnly /></label>
+        <label className="text-xs text-muted">Tipo *<input className={input} value={tipo} onChange={(e) => setTipo(e.target.value.toUpperCase())} /></label>
+        <label className="text-xs text-muted">Numero *<input className={input} value={numero} onChange={(e) => setNumero(e.target.value)} /></label>
+        <label className="text-xs text-muted">Fecha Comprobante *<input className={input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
+        <label className="text-xs text-muted">Subtotal<input className={numInput} value={subtotal} onChange={(e) => setSubtotal(e.target.value)} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Descuento<input className={numInput} value={descuento} onChange={(e) => setDescuento(e.target.value)} inputMode="decimal" placeholder={money(dtoRenglones)} title="Descuento total del comprobante. Vacío = suma de los descuentos de los renglones." /><span className="mt-1 block">{dtoEscrito === null ? `Vacío: suma de renglones ${money(dtoRenglones)}` : `Escrito ${money(dtoEscrito)} − renglones ${money(dtoRenglones)} = descuento general ${money(dtoGeneral)}`}</span></label>
+        <label className="text-xs text-muted">IVA<input className={numInput} value={iva} onChange={(e) => setIva(e.target.value)} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Perc. IIBB<input className={numInput} value={percIibb} onChange={(e) => setPercIibb(e.target.value)} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Perc. IVA<input className={numInput} value={percIva} onChange={(e) => setPercIva(e.target.value)} inputMode="decimal" /></label>
+        <div className="text-xs text-muted"><label className="flex items-center gap-1"><input type="checkbox" checked={siRet} onChange={(e) => { setSiRet(e.target.checked); if (!e.target.checked) setRetencion("0"); }} />Retención (Sí/No)</label>{siRet && <input className={numInput} value={retencion} onChange={(e) => setRetencion(e.target.value)} inputMode="decimal" aria-invalid={retSinImporte} placeholder="Importe (obligatorio si es Sí)" title="La retención no suma al total del comprobante" />}{retSinImporte && <p className="mt-1 text-xs text-accent">Si marcás Sí, cargá el importe (mayor a 0).</p>}</div>
+        <label className="text-xs text-muted">Total{ctaCte ? " *" : ""}<input className={numInput} value={total} onChange={(e) => setTotal(e.target.value)} inputMode="decimal" /></label>
+        <label className="text-xs text-muted">Nota<input className={input} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
         <label className="text-xs text-muted">Estado *<input className={input} value={comp.estado} readOnly /></label>
         <label className="text-xs text-muted">Modificación (fecha y hora)<input className={input} value={fh(comp.fecha_modificacion)} readOnly /></label>
         <label className="text-xs text-muted">Usuario<input className={input} value={comp.usuario_modificacion ?? comp.aprobado_por ?? comp.usuario_responsable ?? "—"} readOnly /></label>
@@ -275,8 +352,11 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
       {esBorrador && (
         <p className="rounded-lg border border-line bg-hover px-3 py-2 text-sm">
-          Borrador: completá {faltaNumero ? "el número" : ""}{faltaNumero && faltaTotal ? " y " : ""}{faltaTotal ? "el total" : ""}
-          {!faltaNumero && !faltaTotal ? "los datos y aprobá" : ""}. Después agregá los renglones.
+          Borrador: {faltaNumero || faltaTotal
+            ? `completá ${[faltaNumero && "el número", faltaTotal && "el total"].filter(Boolean).join(" y ")}`
+            : "confirmá los datos y aplicá los efectos"}.
+          {filas.length === 0 ? " Después agregá los renglones." : ""}
+          {soloStock ? " No imputa a cuenta corriente: no hace falta el total." : ""}
         </p>
       )}
 
@@ -293,12 +373,17 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         </div>
       )}
 
+      <datalist id="catalogo-productos">
+        {catalogo.map((p) => <option key={p.id_producto} value={`${p.nombre} #${p.id_producto}`} />)}
+      </datalist>
+
       <div className="overflow-x-auto rounded-xl border border-line">
         <table className="w-full text-sm">
           <thead className="bg-hover">
             <tr className="text-left">
               <th className="p-2">Producto / descripción</th>
               <th className="p-2 text-right">Cant.</th>
+              <th className="p-2 text-right" title="Unidades de stock por cada unidad facturada">Factor</th>
               <th className="p-2 text-right">Precio</th>
               <th className="p-2 text-right">Dto %</th>
               <th className="p-2 text-right">IVA %</th>
@@ -317,21 +402,23 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
               const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
               // Costo comp. = costo BRUTO limpio (sin descuento, IVA ni percepciones): precio_unitario / factor_unidad.
               const unitario = f.factor > 0 ? r2(f.precio / f.factor) : 0;
-              const dif = actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
+              // Sin precio (0) no hay costo que comparar ni aplicar.
+              const dif = unitario > 0 && actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
               return (
                 <tr key={f.id_item} className="border-t border-line">
                   <td className="p-2">
-                    <p className="font-medium">{f.id_producto ? nombreProd.get(f.id_producto) ?? f.descripcion : f.descripcion}</p>
-                    <p className="text-xs text-muted">{f.descripcion}{f.id_producto ? "" : " · sin vincular"}</p>
+                    <ProductoInput className={`${input} min-w-64 font-medium`} etiqueta={`Producto del renglón ${f.id_item}`} id={f.id_producto} nombre={f.id_producto ? nombreProd.get(f.id_producto) ?? "Producto" : ""} onElegir={(id) => setDato(f.id_item, { id_producto: id })} />
+                    <input className={`${input} mt-1 text-xs`} aria-label={`Descripción del renglón ${f.id_item}`} value={f.descripcion} maxLength={250} onChange={(e) => setDato(f.id_item, { descripcion: e.target.value })} />
                   </td>
-                  <td className="p-2"><input className={`${numInput} w-[60px]`} value={f.cantidad} onChange={(e) => setFila(f.id_item, "cantidad", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
-                  <td className="p-2"><input className={`${numInput} w-28`} value={f.precio} onChange={(e) => setFila(f.id_item, "precio", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
-                  <td className="p-2"><input className={`${numInput} w-[60px]`} value={f.dto} onChange={(e) => setFila(f.id_item, "dto", e.target.value)} disabled={!editable} inputMode="decimal" /></td>
-                  <td className="p-2"><select className={`${numInput} w-24`} value={String(f.iva)} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} disabled={!editable} title="IVA del renglón: No (0%) o Sí con su alícuota">{[0, 10.5, 21, 27].includes(f.iva) ? null : <option value={String(f.iva)}>Sí {f.iva}%</option>}<option value="0">No</option><option value="10.5">Sí 10,5%</option><option value="21">Sí 21%</option><option value="27">Sí 27%</option></select></td>
-                  <td className="p-2 text-right font-semibold">{money(f.importe)}</td>
+                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Cantidad" valor={f.cantidad} onValor={(v) => setFila(f.id_item, "cantidad", v)} /></td>
+                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Factor" valor={f.factor} onValor={(v) => setFila(f.id_item, "factor", v)} /></td>
+                  <td className="p-2"><NumeroInput className={`${numInput} w-28`} aria-label="Precio" valor={f.precio} onValor={(v) => setFila(f.id_item, "precio", v)} /></td>
+                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Descuento %" valor={f.dto} onValor={(v) => setFila(f.id_item, "dto", v)} /></td>
+                  <td className="p-2"><select className={`${numInput} w-24`} value={String(f.iva)} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} title="IVA del renglón: No (0%) o Sí con su alícuota">{[0, 10.5, 21, 27].includes(f.iva) ? null : <option value={String(f.iva)}>Sí {f.iva}%</option>}<option value="0">No</option><option value="10.5">Sí 10,5%</option><option value="21">Sí 21%</option><option value="27">Sí 27%</option></select></td>
+                  <td className="p-2"><NumeroInput className={`${numInput} w-28 font-semibold`} aria-label="Importe" valor={f.importe} onValor={(v) => setFila(f.id_item, "importe", v)} /></td>
                   <td className="p-2 text-right">{money(r2(f.importe * f.iva / 100))}</td>
-                  <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iibb`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iibb", "0"); }} disabled={!editable} />Sí</label>{(siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iibb ?? 0} onChange={(e) => setPerc(f.id_item, "iibb", e.target.value)} disabled={!editable} inputMode="decimal" title="Percepción IIBB de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iibb ?? 0) > 0)} />}</td>
-                  <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iva`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iva", "0"); }} disabled={!editable} />Sí</label>{(siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iva ?? 0} onChange={(e) => setPerc(f.id_item, "iva", e.target.value)} disabled={!editable} inputMode="decimal" title="Percepción IVA de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iva ?? 0) > 0)} />}</td>
+                  <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iibb`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iibb", "0"); }} />Sí</label>{(siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iibb ?? 0} onChange={(e) => setPerc(f.id_item, "iibb", e.target.value)} inputMode="decimal" title="Percepción IIBB de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iibb ?? 0) > 0)} />}</td>
+                  <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iva`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iva", "0"); }} />Sí</label>{(siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iva ?? 0} onChange={(e) => setPerc(f.id_item, "iva", e.target.value)} inputMode="decimal" title="Percepción IVA de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iva ?? 0) > 0)} />}</td>
                   <td className="p-2 text-right">{actual != null ? money(actual) : "—"}</td>
                   <td className="p-2 text-right font-semibold">{money(unitario)}</td>
                   <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-green-600"}`}
@@ -341,7 +428,11 @@ Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
                     {dif == null ? "—" : `${dif > 0 ? "+" : ""}${dif.toFixed(1)}%`}
                   </td>
                   <td className="p-2 text-right">
-                    {actual != null && f.id_producto && Math.abs(actual - unitario) > 0.01 ? (
+                    {f.id_producto !== original.get(f.id_item)?.id_producto ? (
+                      <span className="text-xs text-muted">guardá primero</span>
+                    ) : !(unitario > 0) ? (
+                      <span className="text-xs text-muted">sin precio</span>
+                    ) : actual != null && f.id_producto && Math.abs(actual - unitario) > 0.01 ? (
                       <button
                         type="button"
                         onClick={() => aplicarCosto(f.id_item, unitario)}
@@ -362,33 +453,57 @@ Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
         </table>
       </div>
 
+      {!ctaCte && !esTransferencia && <p className="text-sm text-muted">No imputa a cuenta corriente: el total y el cuadre de abajo son informativos, no frenan.</p>}
       <div className="grid gap-2 text-sm sm:grid-cols-2">
         <p>Suma de ítems: <b>{money(sumaItems)}</b> / Subtotal: <b>{money(subtotalN)}</b>{" "}
           <span className={okItems ? "font-bold text-green-600" : "font-bold text-accent"}>{okItems ? "CUADRA" : "NO CUADRA"}</span></p>
-        <p>Subtotal + IVA + percepciones: <b>{money(totalCalc)}</b> / Total: <b>{money(totalN)}</b>{" "}
+        <p>Subtotal{dtoGeneral > 0 ? ` − descuento general ${money(dtoGeneral)}` : ""} + IVA + percepciones: <b>{money(totalCalc)}</b> / Total: <b>{money(totalN)}</b>{" "}
           <span className={okTotal ? "font-bold text-green-600" : "font-bold text-accent"}>{okTotal ? "CUADRA" : "NO CUADRA"}</span></p>
       </div>
+      <p className="text-xs text-muted">Regla del descuento: el subtotal ya viene con los descuentos de los renglones. Si escribís un Descuento (el total del comprobante), sólo se resta lo que supera a esos descuentos, así no se resta dos veces. Las retenciones no suman. No cambia costos.</p>
 
-      {msg && <p className="text-sm font-semibold">{msg}</p>}
+      {msg && <p role="status" className="text-sm font-semibold">{msg}</p>}
 
       <div className="flex flex-wrap items-center gap-3">
-        <button onClick={guardar} disabled={!editable || busy !== ""} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-40">
+        <button onClick={guardar} disabled={busy !== ""} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-40">
           {busy === "guardar" ? "Guardando…" : "Guardar cambios"}
         </button>
-        <button onClick={confirmarDatos} disabled={!editable || comp.estado === "CARGADO" || faltaTotal || faltaNumero || busy !== ""}
+        <button onClick={confirmarDatos} disabled={aprobado || comp.estado === "CARGADO" || faltaTotal || faltaNumero || busy !== ""}
           title="Paso 1: confirma los requeridos (proveedor, fecha, tipo, número, fecha del comprobante y total). No aplica efectos."
           className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
           {comp.estado === "CARGADO" ? "Datos confirmados ✓" : "1 · Confirmar datos"}
         </button>
-        <button onClick={aplicarEfectos} disabled={!editable || comp.estado !== "CARGADO" || busy !== ""}
+        <button onClick={aplicarEfectos} disabled={aprobado || comp.estado !== "CARGADO" || busy !== ""}
           title="Paso 2: aplica los efectos marcados (cuenta, stock y costo). Solo con los datos confirmados."
           className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
           {busy === "aprobar" ? "Aplicando…" : "2 · Aplicar efectos"}
         </button>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={!editable} /> Cuenta corriente</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={!editable} /> Stock</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={!editable} /> Costo</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={conEfectos} /> Cuenta corriente</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={conEfectos} /> Stock</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={conEfectos} /> Costo</label>
       </div>
+
+      {previa && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onKeyDown={(e) => { if (e.key === "Escape") cancelarEfectos(); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="titulo-costos" className="max-h-[85vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-xl border border-line bg-panel p-4 text-sm">
+            <h2 id="titulo-costos" className="text-base font-bold">Aplicar efectos: costos de este comprobante</h2>
+            <ul className="grid grid-cols-2 gap-1">
+              <li>Suben: <b>{previa.sube}</b></li>
+              <li>Bajan: <b>{previa.baja}</b></li>
+              <li>Sin cambio: <b>{previa.igual}</b></li>
+              <li>Nuevos (sin costo previo): <b>{previa.nuevo}</b></li>
+            </ul>
+            <p>{previa.comparar
+              ? "La regla de este proveedor es comparar: los costos no se aplican solos. Después confirmalos con el botón Actualizar de cada renglón."
+              : "Con costos: reemplaza el costo base (sin descuento ni IVA) de esos productos con el de este comprobante, también si baja. No modifica comprobantes ni historial anteriores."}</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" autoFocus onClick={cancelarEfectos} className="rounded-lg border border-line px-4 py-2 font-semibold">Cancelar (no aplicar nada)</button>
+              <button type="button" onClick={() => enviarEfectos(false)} className="rounded-lg border border-line px-4 py-2 font-semibold">Aplicar sin costos</button>
+              {!previa.comparar && <button type="button" onClick={() => enviarEfectos(true)} className="rounded-lg bg-accent px-4 py-2 font-semibold text-white">Aplicar con costos</button>}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

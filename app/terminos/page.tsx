@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import PaginaLegal from "@/components/legal/pagina-legal";
 import { NEGOCIO, direccionCompleta, waLink } from "@/lib/negocio";
 
-export const metadata: Metadata = { title: "Términos y condiciones · De Todo Un Poquito", description: "Condiciones de uso de la tienda online de De TODO \"un poquito\" Forraje." };
+export const metadata: Metadata = { title: "Términos y condiciones · De Todo Un Poquito", description: "Condiciones de uso de la tienda online de Forraje DE TODO \"un poquito\"." };
 
 export default function Terminos() {
   return (

@@ -1,21 +1,46 @@
 import { NextRequest, NextResponse } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
-import { calcular } from "@/lib/calculos-costos";
 
 // Guarda los datos editables de un comprobante (cabecera + renglones) y deja auditoría.
 // Funciona con o sin las columnas nuevas de Fase 3a: si la base todavía no las tiene,
 // reintenta sin ellas (código 42703 / PGRST204).
+// Aprobado (o con cuenta corriente aplicada): todo va en una sola transacción por editar_comprobante_aprobado,
+// que ajusta deuda y stock. Sin esa función (migración sin aplicar) no se edita.
 
 type ItemIn = {
-  id_item: number; cantidad?: number; precio_unitario?: number; descuento_pct?: number; importe_total?: number;
-  // Vinculación: con `id_producto` (número o null) el renglón se vincula/desvincula y se crea el alias del proveedor.
-  id_producto?: number | null;
+  id_item: number; cantidad: number; precio_unitario: number; descuento_pct: number; importe_total: number;
   iva_pct?: number | null; perc_iibb?: number | null; perc_iva?: number | null;
+  // Sólo vienen si se cambiaron en la pantalla.
+  descripcion_original?: string; factor_unidad?: number; id_producto?: number | null;
 };
 
 const sinColumna = (e: { code?: string } | null) => !!e && (e.code === "42703" || e.code === "PGRST204");
 const num = (v: unknown) => Number(v);
 const finito = (v: number) => Number.isFinite(v);
+const sinFuncion = (e: { code?: string }) => e.code === "42883" || e.code === "PGRST202";
+const MIGRACION = "supabase/migrations/20261126_comprobante_editar_borrar.sql";
+
+// Cambios opcionales del renglón: valida y devuelve sólo los que vinieron.
+function opcionales(it: ItemIn): { campos: Record<string, unknown>; error?: string } {
+  const campos: Record<string, unknown> = {};
+  if (it.descripcion_original !== undefined) {
+    const d = String(it.descripcion_original).trim();
+    if (!d || d.length > 250) return { campos, error: "descripción inválida" };
+    campos.descripcion_original = d;
+  }
+  if (it.factor_unidad !== undefined) {
+    if (!(num(it.factor_unidad) > 0)) return { campos, error: "el factor tiene que ser mayor a 0" };
+    campos.factor_unidad = num(it.factor_unidad);
+  }
+  if (it.id_producto !== undefined) {
+    if (it.id_producto !== null && !(Number.isInteger(it.id_producto) && it.id_producto > 0)) return { campos, error: "producto inválido" };
+    campos.id_producto = it.id_producto;
+  }
+  return { campos };
+}
+
+const importeDe = (it: ItemIn) =>
+  it.importe_total != null ? num(it.importe_total) : Math.round(num(it.cantidad) * num(it.precio_unitario) * (1 - num(it.descuento_pct) / 100) * 100) / 100;
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { user, rol, sb, nombre } = await usuarioActual();
@@ -32,34 +57,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { data: actual, error: errAct } = await sb.from("comprobantes_compra").select("*").eq("id_comprobante", idComp).maybeSingle();
   if (errAct) return NextResponse.json({ error: errAct.message }, { status: 500 });
   if (!actual) return NextResponse.json({ error: "Comprobante no encontrado" }, { status: 404 });
-  const autor = (nombre || user.email || "admin").slice(0, 150);
-  if (actual.estado === "APROBADO") {
-    // En un aprobado solo se corrige la nota o la vinculación de renglones (sin tocar importes).
-    const claves = Object.keys(body);
-    const soloVincular = claves.length === 1 && claves[0] === "items" && Array.isArray(body.items) && body.items.length > 0
-      && (body.items as ItemIn[]).every((it) => it.cantidad === undefined && it.id_producto !== undefined);
-    if (!soloVincular) {
-      if (claves.length === 1 && claves[0] === "nota_revision") {
-        const nota = typeof body.nota_revision === "string" ? body.nota_revision.trim() || null : null;
-        let u = await sb.from("comprobantes_compra").update({ nota_revision: nota, fecha_modificacion: new Date().toISOString(), usuario_modificacion: autor }).eq("id_comprobante", idComp);
-        if (u.error && sinColumna(u.error)) u = await sb.from("comprobantes_compra").update({ nota_revision: nota }).eq("id_comprobante", idComp);
-        if (u.error) return NextResponse.json({ error: u.error.message }, { status: 500 });
-        await sb.from("auditoria").insert({
-          modulo: "COMPRAS", accion: "EDITAR_COMPROBANTE", usuario_responsable: autor,
-          descripcion: `Nota del comprobante ${actual.numero_comprobante} (id ${idComp}) editada`,
-          datos_anteriores: { nota_revision: actual.nota_revision }, datos_nuevos: { nota_revision: nota },
-        });
-        return NextResponse.json({ ok: true });
-      }
-      return NextResponse.json({ error: "El comprobante está aprobado: no se editan datos. Corregí el impacto desde la grilla." }, { status: 409 });
-    }
-  }
+  const aprobado = actual.estado === "APROBADO" || !!actual.cta_cte_aplicada_at;
 
   const fecha = String(body.fecha_comprobante ?? actual.fecha_comprobante);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return NextResponse.json({ error: "Fecha inválida" }, { status: 400 });
 
-  const tipo = String(body.tipo_comprobante ?? actual.tipo_comprobante).trim().toUpperCase();
-  const numero = String(body.numero_comprobante ?? actual.numero_comprobante).trim();
+  // Si no cambiaron se dejan tal cual están (normalizarlos contaría como cambio en un aprobado).
+  const tipo = body.tipo_comprobante == null || body.tipo_comprobante === actual.tipo_comprobante
+    ? String(actual.tipo_comprobante) : String(body.tipo_comprobante).trim().toUpperCase();
+  const numero = body.numero_comprobante == null || body.numero_comprobante === actual.numero_comprobante
+    ? String(actual.numero_comprobante) : String(body.numero_comprobante).trim();
   if (!tipo || tipo.length > 20) return NextResponse.json({ error: "Tipo de comprobante inválido" }, { status: 400 });
   if (!numero || numero.length > 30) return NextResponse.json({ error: "Número de comprobante inválido" }, { status: 400 });
 
@@ -72,6 +79,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const retenciones = num(body.retenciones ?? actual.retenciones ?? 0);
   if (![subtotal, iva, percIibb, percIva, total, retenciones].every(finito) || subtotal < 0 || iva < 0 || percIibb < 0 || percIva < 0 || total < 0 || retenciones < 0) {
     return NextResponse.json({ error: "Importes inválidos" }, { status: 400 });
+  }
+  // Descuento escrito a mano: sólo se toca si vino en el pedido. null = vuelve a la suma de renglones.
+  const mandaDescuento = body.descuento !== undefined;
+  const descuento = body.descuento === null ? null : num(body.descuento);
+  if (mandaDescuento && descuento !== null && !(finito(descuento) && descuento >= 0)) {
+    return NextResponse.json({ error: "Descuento inválido" }, { status: 400 });
   }
 
   const cabeceraBase: Record<string, unknown> = {
@@ -89,6 +102,45 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!Number.isInteger(idProv) || idProv <= 0) return NextResponse.json({ error: "Proveedor inválido" }, { status: 400 });
     cabeceraBase.id_proveedor = idProv;
   }
+  const items = Array.isArray(body.items) ? (body.items as ItemIn[]) : [];
+
+  if (aprobado) {
+    // Sólo las claves que vinieron en el pedido: un guardado parcial no pisa el resto.
+    const cab: Record<string, unknown> = {};
+    for (const k of ["tipo_comprobante", "numero_comprobante", "fecha_comprobante", "subtotal", "total_iva", "total_comprobante", "id_proveedor"]) {
+      if (body[k] != null) cab[k] = cabeceraBase[k];
+    }
+    if (body.nota_revision !== undefined) cab.nota_revision = cabeceraBase.nota_revision;
+    if (body.perc_iibb != null || body.perc_iva != null) {
+      Object.assign(cab, { perc_iibb: percIibb, perc_iva: percIva, total_percepciones: cabeceraBase.total_percepciones });
+    }
+    if (body.retenciones != null) cab.retenciones = retenciones;
+    if (mandaDescuento) cab.descuento = descuento;
+
+    const filas: Record<string, unknown>[] = [];
+    for (const it of items) {
+      const op = opcionales(it);
+      const valores = { cantidad: num(it.cantidad), precio_unitario: num(it.precio_unitario), descuento_pct: num(it.descuento_pct), importe_total: importeDe(it) };
+      if (!Number.isInteger(it.id_item) || !Object.values(valores).every(finito) || op.error) {
+        return NextResponse.json({ error: `Renglón ${it.id_item}: ${op.error ?? "importes inválidos"}. No se guardó nada.` }, { status: 400 });
+      }
+      const extra: Record<string, unknown> = {};
+      for (const k of ["iva_pct", "perc_iibb", "perc_iva"] as const) if (it[k] != null) extra[k] = num(it[k]);
+      filas.push({ id_item: it.id_item, ...valores, ...extra, ...op.campos });
+    }
+
+    // La función registra la auditoría y valida es_admin() con la sesión del usuario.
+    const r = await sb.rpc("editar_comprobante_aprobado", { p_id: idComp, p_cab: cab, p_items: filas });
+    if (r.error) {
+      if (sinFuncion(r.error)) return NextResponse.json({ error: `Para editar un comprobante aprobado falta correr en Supabase ${MIGRACION}. No se guardó nada.` }, { status: 409 });
+      if (r.error.code === "23505") return NextResponse.json({ error: "Ya existe un comprobante con ese tipo y número para el proveedor" }, { status: 409 });
+      if (r.error.code === "P0001") return NextResponse.json({ error: `${r.error.message.replace(/\.$/, "")}. No se guardó nada.` }, { status: 422 });
+      return NextResponse.json({ error: r.error.message }, { status: 500 });
+    }
+    const res = (r.data ?? {}) as { deuda?: unknown[]; stock?: unknown[] };
+    return NextResponse.json({ ok: true, deuda: res.deuda ?? [], stock: res.stock ?? [] });
+  }
+
   const cabeceraExtra: Record<string, unknown> = { ...cabeceraBase, perc_iibb: percIibb, perc_iva: percIva, retenciones };
   if (typeof body.imputa_costo === "boolean") cabeceraExtra.imputa_costo = body.imputa_costo;
   // Efectos: se guardan con el borrador para que sobrevivan a recargar la página.
@@ -101,10 +153,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const conModificacion = {
     ...cabeceraExtra,
     fecha_modificacion: new Date().toISOString(),
-    usuario_modificacion: autor,
+    usuario_modificacion: (nombre || user.email || "admin").slice(0, 150),
   };
 
-  let up = await sb.from("comprobantes_compra").update(conModificacion).eq("id_comprobante", idComp);
+  const errores: string[] = [];
+  const avisoDescuento = `El descuento no se guardó: falta correr ${MIGRACION}`;
+  let up = await sb.from("comprobantes_compra").update(mandaDescuento ? { ...conModificacion, descuento } : conModificacion).eq("id_comprobante", idComp);
+  if (mandaDescuento && up.error && sinColumna(up.error)) {
+    if (descuento !== null) errores.push(avisoDescuento);
+    up = await sb.from("comprobantes_compra").update(conModificacion).eq("id_comprobante", idComp);
+  }
   if (up.error && sinColumna(up.error)) up = await sb.from("comprobantes_compra").update(cabeceraExtra).eq("id_comprobante", idComp);
   if (up.error && sinColumna(up.error)) up = await sb.from("comprobantes_compra").update(cabeceraBase).eq("id_comprobante", idComp);
   if (up.error) {
@@ -112,38 +170,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: up.error.message }, { status: 500 });
   }
 
-  const items = Array.isArray(body.items) ? (body.items as ItemIn[]) : [];
-  const errores: string[] = [];
   for (const it of items) {
     if (!Number.isInteger(it.id_item)) { errores.push("Ítem sin id"); continue; }
-    if (it.cantidad === undefined && it.id_producto !== undefined) {
-      // Solo vinculación del renglón con un producto (o desvinculación con null).
-      const idProd = it.id_producto === null ? null : Number(it.id_producto);
-      if (idProd !== null && (!Number.isInteger(idProd) || idProd <= 0)) { errores.push(`Ítem ${it.id_item}: producto inválido`); continue; }
-      const v = await sb.from("items_compra")
-        .update({ id_producto: idProd, estado_coincidencia: idProd ? "COINCIDENCIA" : "PENDIENTE" })
-        .eq("id_item", it.id_item).eq("id_comprobante", idComp)
-        .select("descripcion_original").maybeSingle();
-      if (v.error) { errores.push(`Ítem ${it.id_item}: ${v.error.message}`); continue; }
-      if (!v.data) { errores.push(`Ítem ${it.id_item}: no encontrado`); continue; }
-      const idProv = (cabeceraBase.id_proveedor as number | undefined) ?? actual.id_proveedor;
-      if (idProd && idProv) {
-        await sb.from("alias_producto_proveedor").upsert(
-          { descripcion_original: v.data.descripcion_original, id_producto: idProd, id_proveedor: idProv },
-          { onConflict: "descripcion_original,id_proveedor", ignoreDuplicates: true },
-        );
-      }
-      continue;
-    }
-    const cantidad = num(it.cantidad), precio = num(it.precio_unitario), dto = num(it.descuento_pct), importe = num(it.importe_total ?? 0); // se recalcula abajo
+    const cantidad = num(it.cantidad), precio = num(it.precio_unitario), dto = num(it.descuento_pct), importe = importeDe(it);
     if (![cantidad, precio, dto, importe].every(finito) || cantidad <= 0 || precio < 0 || dto < 0 || dto >= 100 || importe < 0) {
       errores.push(`Ítem ${it.id_item}: importes inválidos`); continue;
     }
-    const base: Record<string, unknown> = {
-      cantidad, precio_unitario: precio, descuento_pct: dto,
-      // Cálculo único (lib/calculos-costos): X = cantidad·precio, menos D% (sin impuestos).
-      importe_total: calcular({ X: cantidad * precio, descPct: dto, ivaPct: 0, piibbPct: 0, pivaPct: 0 }).total,
-    };
+    const op = opcionales(it);
+    if (op.error) { errores.push(`Ítem ${it.id_item}: ${op.error}`); continue; }
+    // El importe se guarda como lo muestra la pantalla (se puede corregir a mano).
+    const base: Record<string, unknown> = { cantidad, precio_unitario: precio, descuento_pct: dto, importe_total: importe, ...op.campos };
+    if ("id_producto" in op.campos) base.estado_coincidencia = op.campos.id_producto ? "COINCIDENCIA" : "PENDIENTE";
     const extra = { ...base, iva_pct: num(it.iva_pct ?? 21), perc_iibb: num(it.perc_iibb ?? 0), perc_iva: num(it.perc_iva ?? 0) };
     let r = await sb.from("items_compra").update(extra).eq("id_item", it.id_item).eq("id_comprobante", idComp);
     if (r.error && sinColumna(r.error)) r = await sb.from("items_compra").update(base).eq("id_item", it.id_item).eq("id_comprobante", idComp);
@@ -153,12 +190,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   await sb.from("auditoria").insert({
     modulo: "COMPRAS", accion: "EDITAR_COMPROBANTE",
     descripcion: `Comprobante ${actual.numero_comprobante} (id ${idComp}) editado` + (errores.length ? ` con ${errores.length} error(es)` : ""),
-    usuario_responsable: autor,
+    usuario_responsable: (nombre || user.email || "admin").slice(0, 150),
     datos_anteriores: {
       subtotal: actual.subtotal, total_iva: actual.total_iva, total_percepciones: actual.total_percepciones,
       total_comprobante: actual.total_comprobante, nota_revision: actual.nota_revision,
     },
-    datos_nuevos: { subtotal, total_iva: iva, perc_iibb: percIibb, perc_iva: percIva, total_comprobante: total, items: items.length, errores },
+    datos_nuevos: { subtotal, ...(mandaDescuento ? { descuento } : {}), total_iva: iva, perc_iibb: percIibb, perc_iva: percIva, total_comprobante: total, items: items.length, errores },
   });
 
   if (errores.length) return NextResponse.json({ ok: false, errores }, { status: 207 });
