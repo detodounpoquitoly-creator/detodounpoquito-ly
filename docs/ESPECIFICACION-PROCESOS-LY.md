@@ -81,3 +81,9 @@ Base (migración nueva, la corre Ly):
   `clasificar_documento`, `marcar_archivo_impactado`, `validar_todos_costos`, `validar_costos_producto`, `vincular_duplicados`,
   `recalcular_precio_venta` (+ `margen_sugerido`, `norm_text`), vistas `items_compra_pendientes_limpios`, `precios_venta`
 NO se borra (sí se usa): `cargar-lista.tsx` (Cargar documentos y Drive), `/api/revision/aprobar` (se reemplaza en el paso 3).
+
+## Paso 2 — Reglas únicas (brief para la próxima sesión)
+Fuente única: `regla_impacto_proveedor` (proveedor+tipo) con accion_cta_cte / accion_stock / accion_costo NOT NULL + CHECK.
+Dejar sin uso (no borrar): proveedores.documento_cta_cte/afecta_stock, regla.afecta_*, tipos_comprobante.movimiento, lib/tipos-comprobante.ts movimientoDeTipo.
+Migración nueva: completar reglas faltantes con la lógica actual, trigger calc_imputa_cta_cte, signo_cta_cte_comprobante y corregir_impacto_comprobante leen solo la regla.
+TS tolera migración no aplicada (42703/PGRST204). tsc + npm test x2 (1 falla ya existe en main). Tipo X: preguntar a Ly.
