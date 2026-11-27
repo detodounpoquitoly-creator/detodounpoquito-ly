@@ -61,6 +61,12 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
   const [descuento, setDescuento] = useState<{ pct:number; motivo:string } | null>(null);
   // El asistente se abre solo cuando el cliente aprieta «Ayudame a elegir».
   const [asistente, setAsistente] = useState(false);
+  // Con el asistente abierto se oculta el botón flotante de WhatsApp (tapaba «Saltar»).
+  useEffect(() => {
+    if (!asistente) return;
+    document.body.dataset.asistente = "1";
+    return () => { delete document.body.dataset.asistente; };
+  }, [asistente]);
   const [menuMovil, setMenuMovil] = useState(false);
   const [recien, setRecien] = useState<number | null>(null); // producto recién agregado: su botón muestra "✓ Agregado" un momento
 
