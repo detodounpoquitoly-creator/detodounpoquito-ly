@@ -79,22 +79,13 @@ export default function ComprobantesVista({ rol }: { rol: string }) {
       dato = v;
     }
     if (key === "numero" && (/^(BORRADOR|TRANSF)-/.test(String(valor).trim()) || !String(valor).trim())) return "Es el número que trae el comprobante (no un ID del sistema)";
-    if (key === "nota" && x.estado === "APROBADO") {
-      const sb = supabaseBrowser();
-      const { data: { user } } = await sb.auth.getUser();
-      const { error } = await sb.from("comprobantes_compra").update({
-        nota_revision: String(valor).trim() || null, fecha_modificacion: new Date().toISOString(),
-        usuario_modificacion: (user?.user_metadata?.nombre ?? user?.email ?? "panel").toString().slice(0, 150),
-      }).eq("id_comprobante", id);
-      if (error) return error.message;
-    } else {
-      const r = await fetch(`/api/admin/comprobantes/${id}/editar`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ [cfg.campo]: dato }),
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok && r.status !== 207) return j.error ?? "No se pudo guardar";
-    }
+    // Único camino de edición (/editar): valida y deja auditoría; en un aprobado solo acepta la nota.
+    const r = await fetch(`/api/admin/comprobantes/${id}/editar`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [cfg.campo]: dato }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok && r.status !== 207) return j.error ?? "No se pudo guardar";
     setMsg("Guardado");
     setRev((n) => n + 1);
     return null;

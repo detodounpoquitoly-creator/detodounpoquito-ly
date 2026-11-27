@@ -149,10 +149,10 @@ export default function EditarComprobante({
   const vincularProducto = async (idItem: number, idProducto: number) => {
     setVinculando(idItem);
     try {
-      const res = await fetch(`/api/admin/comprobantes/${idComprobante}/items`, {
-        method: "PUT",
+      const res = await fetch(`/api/admin/comprobantes/${idComprobante}/editar`, {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_item: idItem, id_producto: idProducto }),
+        body: JSON.stringify({ items: [{ id_item: idItem, id_producto: idProducto }] }),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || `Error ${res.status}`); }
       setBuscarEnItem(null);
@@ -169,10 +169,10 @@ export default function EditarComprobante({
   const desvincularProducto = async (idItem: number) => {
     setVinculando(idItem);
     try {
-      const res = await fetch(`/api/admin/comprobantes/${idComprobante}/items`, {
-        method: "PUT",
+      const res = await fetch(`/api/admin/comprobantes/${idComprobante}/editar`, {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_item: idItem, id_producto: null }),
+        body: JSON.stringify({ items: [{ id_item: idItem, id_producto: null }] }),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Error"); }
       cargar();
