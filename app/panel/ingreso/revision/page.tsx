@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import RevisionComprobantes from '@/components/admin/RevisionComprobantes';
 import { usuarioActual } from '@/lib/supabase/server';
+import BotonControlado from './boton-controlado';
 
 export const metadata = { title: 'Revisión de comprobantes | De Todo Un Poquito' };
 
@@ -24,6 +25,7 @@ export default async function Page() {
               <li key={a.id_archivo_drive} className="flex flex-wrap items-center gap-2">
                 <a className="underline" target="_blank" rel="noopener noreferrer" href={`https://drive.google.com/file/d/${a.id_archivo_drive}/view`}>{a.nombre ?? a.id_archivo_drive}</a>
                 <span className="text-xs text-muted">{a.fecha_documento ?? "sin fecha"}</span>
+                <BotonControlado id={a.id_archivo_drive} />
               </li>
             ))}
           </ul>
