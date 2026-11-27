@@ -140,6 +140,8 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
   // "Todas" no muestra fraccionados (viven bajo su padre).
   const enSeccion = (p: Prod) => {
     if (seccion === "") return !p.es_fraccion;
+    // Fraccionado con padre en el catálogo: se ve dentro de la tarjeta del padre, no como tarjeta suelta.
+    if (p.es_fraccion && p.id_producto_padre != null && catalogoIds.has(p.id_producto_padre)) return false;
     const secs = seccionesDeProducto(p);
     return secs.includes(seccion);
   };
