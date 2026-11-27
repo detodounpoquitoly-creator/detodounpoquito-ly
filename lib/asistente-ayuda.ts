@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-export type Fragmento = { id: string; titulo: string; texto: string };
+export type Fragmento = { id: string; titulo: string; texto: string; roles: string[] };
 const EXCLUIDAS = new Set(["datos-no-confirmados"]);
 
 const sinTildes = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -21,9 +21,10 @@ export function partirAyuda(html: string): Fragmento[] {
   const salida: Fragmento[] = [];
   for (const m of html.matchAll(/<details class="card"[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/details>/g)) {
     if (EXCLUIDAS.has(m[1])) continue;
+    const roles = (m[0].match(/data-roles="([^"]*)"/)?.[1] ?? "").split(/\s+/);
     const titulo = aTexto(m[2].match(/<summary[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? m[1]);
     const cuerpo = aTexto(m[2].replace(/<summary[\s\S]*?<\/summary>/, ""));
-    if (cuerpo) salida.push({ id: m[1], titulo, texto: cuerpo.slice(0, 1800) });
+    if (cuerpo) salida.push({ id: m[1], titulo, texto: cuerpo.slice(0, 1800), roles });
   }
   return salida;
 }

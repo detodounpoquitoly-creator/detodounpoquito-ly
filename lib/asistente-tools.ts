@@ -2,7 +2,7 @@
 // sesión del usuario (RLS) y el modelo redacta con datos reales. Ninguna escribe: preparar_venta solo
 // propone y el administrador confirma en el chat.
 
-import { buscarAyuda } from "@/lib/asistente-ayuda";
+import { buscarAyuda, fragmentosAyuda } from "@/lib/asistente-ayuda";
 
 type Resp ={ data: unknown; error: { message: string } | null };
 type Q = {
@@ -61,20 +61,28 @@ export const HERRAMIENTAS = [
   },
 ] as const;
 
+export type Quien = { rol: string | null; permisos: string[] };
+// Permiso que exige cada herramienta (las demás son para cualquier persona del staff).
+const REQUIERE: Record<string, string> = { preparar_venta: "ventas", saldo_proveedor: "proveedores" };
+const habilitada = (n: string, q: Quien) => q.rol === "administrador" || !REQUIERE[n] || (q.rol === "vendedor" && q.permisos.includes(REQUIERE[n]));
+export const herramientasPara = (q: Quien) => HERRAMIENTAS.filter((h) => habilitada(h.function.name, q));
+
 const limpiar = (s: unknown) => String(s ?? "").replace(/[%,()"*]/g, " ").trim().slice(0, 80);
 
 export async function ejecutarHerramienta(
   sb: Cliente,
   nombre: string,
   args: Record<string, unknown>,
+  quien: Quien,
 ): Promise<{ resultado: unknown; propuesta?: Propuesta }> {
+  if (!habilitada(nombre, quien)) return { resultado: { error: "Tu usuario no tiene permiso para eso. Pedíselo al administrador." } };
   if (nombre === "buscar_producto") {
     const t = limpiar(args.texto);
     if (!t) return { resultado: { error: "Falta el texto a buscar." } };
     const r = (await sb.from("panel_productos").select("id_producto,nombre,stock_actual,precio_publico,precio_oferta").eq("estado", "ACTIVO").ilike("nombre", `%${t}%`).limit(8)) as Resp;
     if (r.error) return { resultado: { error: r.error.message } };
     const filas = (r.data as Record<string, unknown>[] | null) ?? [];
-    return { resultado: filas.length ? filas.map((p) => ({ producto: p.nombre, stock: p.stock_actual, precio: p.precio_oferta ?? p.precio_publico })) : { aviso: `Sin resultados para "${t}".` } };
+    return { resultado: filas.length ? filas.map((p) => ({ producto: p.nombre, stock: p.stock_actual, precio: p.precio_oferta ?? p.precio_publico ?? "sin precio disponible" })) : { aviso: `Sin resultados para "${t}".` } };
   }
   if (nombre === "stock_bajo") {
     const r = (await sb.from("v_stock_bajo").select("nombre,stock_actual").order("nombre").limit(25)) as Resp;
@@ -91,12 +99,12 @@ export async function ejecutarHerramienta(
     for (const pr of provs) {
       // saldo_deuda es la deuda (positivo); saldo_resultante de los movimientos mezcla signos y no se usa.
       const c = (await sb.from("cuentas_proveedor").select("saldo_deuda").eq("id_proveedor", pr.id_proveedor).maybeSingle()) as Resp;
-      salida.push({ proveedor: pr.razon_social, deuda: (c.data as { saldo_deuda?: number } | null)?.saldo_deuda ?? 0 });
+      salida.push({ proveedor: pr.razon_social, deuda: (c.data as { saldo_deuda?: number } | null)?.saldo_deuda ?? "sin dato" });
     }
     return { resultado: salida };
   }
   if (nombre === "consultar_ayuda") {
-    const f = buscarAyuda(String(args.tema ?? ""));
+    const f = buscarAyuda(String(args.tema ?? ""), fragmentosAyuda().filter((x) => quien.rol === "administrador" || x.roles.includes(quien.rol ?? "")));
     if (!f.length) return { resultado: { aviso: "No hay nada en la ayuda sobre eso." } };
     return { resultado: f.map((x) => ({ titulo: x.titulo, texto: x.texto, enlace: `/panel/ayuda#${x.id}` })) };
   }

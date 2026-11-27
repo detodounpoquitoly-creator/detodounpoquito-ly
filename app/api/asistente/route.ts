@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
 import { tablaAsistente } from "@/lib/asistente";
-import { HERRAMIENTAS, ejecutarHerramienta, type Cliente, type Propuesta } from "@/lib/asistente-tools";
+import { herramientasPara, ejecutarHerramienta, type Cliente, type Propuesta, type Quien } from "@/lib/asistente-tools";
 
 // Asistente del administrador. El proveedor de IA sale de IA_PROVEEDOR: groq (default) | grok | anthropic.
 // Si la llamada falla, se devuelve el error real (no hay respuestas predefinidas).
@@ -81,7 +81,7 @@ const SYSTEM_HERRAMIENTAS =
   "Para cómo hacer algo en el panel usá consultar_ayuda y citá el enlace. Para stock, precios, saldos de proveedores o ventas SIEMPRE usá las herramientas: nunca inventes datos. " +
   "Si una herramienta no devuelve datos, decilo tal cual. Para vender usá preparar_venta (no registra nada; el administrador confirma).";
 
-async function responderConHerramientas(sb: unknown, url: string, key: string, modelo: string, messages: Mensaje[], extra: string): Promise<{ texto: string; propuesta?: Propuesta }> {
+async function responderConHerramientas(sb: unknown, quien: Quien, url: string, key: string, modelo: string, messages: Mensaje[], extra: string): Promise<{ texto: string; propuesta?: Propuesta }> {
   type Msg = Record<string, unknown>;
   const conv: Msg[] = [{ role: "system", content: SYSTEM_HERRAMIENTAS + extra }, ...messages];
   let propuesta: Propuesta | undefined;
@@ -89,7 +89,7 @@ async function responderConHerramientas(sb: unknown, url: string, key: string, m
     const res = await fetch(url, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: modelo, messages: conv, tools: HERRAMIENTAS, tool_choice: vuelta < 3 ? "auto" : "none", temperature: 0.1 }),
+      body: JSON.stringify({ model: modelo, messages: conv, tools: herramientasPara(quien), tool_choice: vuelta < 3 ? "auto" : "none", temperature: 0.1 }),
     });
     if (!res.ok) throw new Error(`${new URL(url).host} respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const msg = (await res.json())?.choices?.[0]?.message as { content?: string; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } | undefined;
@@ -99,7 +99,7 @@ async function responderConHerramientas(sb: unknown, url: string, key: string, m
     for (const l of llamadas) {
       let args: Record<string, unknown> = {};
       try { args = JSON.parse(l.function.arguments || "{}"); } catch { /* argumentos inválidos: la herramienta pedirá los datos */ }
-      const r = await ejecutarHerramienta(sb as Cliente, l.function.name, args);
+      const r = await ejecutarHerramienta(sb as Cliente, l.function.name, args, quien);
       if (r.propuesta) propuesta = r.propuesta;
       conv.push({ role: "tool", tool_call_id: l.id, content: JSON.stringify(r.resultado).slice(0, 3000) });
     }
@@ -122,7 +122,7 @@ async function consultarIA(messages: Mensaje[], system: string, imagen?: Imagen)
   } else if (proveedor === "groq") {
     raw = await llamarOpenAICompatible(
       "https://api.groq.com/openai/v1/chat/completions",
-      clave(["GROQ_API_KEY"]),
+      clave(["GROQ_API_KEY", "Grock_API_Key"]),
       process.env.GROQ_MODEL || "openai/gpt-oss-20b",
       messages,
       system,
@@ -154,9 +154,9 @@ async function consultarIA(messages: Mensaje[], system: string, imagen?: Imagen)
 }
 
 export async function POST(req: NextRequest) {
-  const { sb, user, rol } = await usuarioActual();
+  const { sb, user, rol, permisos } = await usuarioActual();
   if (!user) return NextResponse.json({ error: "Tenés que iniciar sesión." }, { status: 401 });
-  if (rol !== "administrador") return NextResponse.json({ error: "Solo el administrador puede usar el chat." }, { status: 403 });
+  if (rol !== "administrador" && rol !== "vendedor") return NextResponse.json({ error: "No tenés permiso para usar el asistente." }, { status: 403 });
 
   const body = await req.json().catch(() => ({}));
   const entrada: { rol?: string; texto?: string }[] = Array.isArray(body?.mensajes) ? body.mensajes : [];
@@ -178,8 +178,8 @@ export async function POST(req: NextRequest) {
     const proveedor = (process.env.IA_PROVEEDOR || "groq").trim().toLowerCase();
     if (!imagen && (proveedor === "groq" || proveedor === "grok")) {
       const r = proveedor === "grok"
-        ? await responderConHerramientas(sb, "https://api.x.ai/v1/chat/completions", clave(["XAI_API_KEY", "GROK_API_KEY", "Grock_API_Key"]), process.env.XAI_MODEL || "grok-3-mini", messages, extra)
-        : await responderConHerramientas(sb, "https://api.groq.com/openai/v1/chat/completions", clave(["GROQ_API_KEY"]), process.env.GROQ_MODEL || "openai/gpt-oss-20b", messages, extra);
+        ? await responderConHerramientas(sb, { rol, permisos }, "https://api.x.ai/v1/chat/completions", clave(["XAI_API_KEY", "GROK_API_KEY", "Grock_API_Key"]), process.env.XAI_MODEL || "grok-3-mini", messages, extra)
+        : await responderConHerramientas(sb, { rol, permisos }, "https://api.groq.com/openai/v1/chat/completions", clave(["GROQ_API_KEY", "Grock_API_Key"]), process.env.GROQ_MODEL || "openai/gpt-oss-20b", messages, extra);
       return NextResponse.json({ texto: r.texto, propuesta: r.propuesta });
     }
     interpretacion = await consultarIA(messages, SYSTEM + extra, imagen);
