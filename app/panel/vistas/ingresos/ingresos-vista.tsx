@@ -100,6 +100,9 @@ export default function IngresosVista({ rol }: { rol: string }) {
           _efecto: [c.imputa_cta_cte ? "Cta" : null, c.imputa_stock ? "Stock" : null, c.imputa_costo ? "Costo" : null].filter(Boolean).join(" · ") || "—",
           _nota: c.nota_revision,
         };
+      }).sort((a, b) => { // más reciente primero por fecha del comprobante; sin fecha al final
+        const fa = String(a._fecha ?? ""), fb = String(b._fecha ?? "");
+        return fa === fb ? n(b._id_ingreso) - n(a._id_ingreso) : !fa ? 1 : !fb ? -1 : fb.localeCompare(fa);
       }));
       setCargando(false);
     })();
