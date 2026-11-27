@@ -22,7 +22,7 @@ type ItemInput = {
 // POST: crear nuevo comprobante con ítems, stock, cta_cte y costos opcionales
 export async function POST(request: NextRequest) {
   try {
-    const { user, rol } = await usuarioActual();
+    const { user, rol, sb } = await usuarioActual();
     if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     if (rol !== 'administrador' && rol !== 'vendedor') {
       return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
@@ -121,7 +121,8 @@ export async function POST(request: NextRequest) {
         for (const f of itemsIns ?? []) {
           if (!f.id_producto) continue;
           const cant = Number(f.cantidad) * Number(f.factor_unidad || 1);
-          const { error: errStock } = await supabase.rpc('ingresar_mercaderia', {
+          // Con la sesión del usuario: la RPC valida el permiso 'ingreso' con auth.uid().
+          const { error: errStock } = await sb.rpc('ingresar_mercaderia', {
             p_id_producto: f.id_producto, p_cantidad: cant, p_nota: `comprobante:${id_comprobante}:item:${f.id_item}`,
           });
           if (errStock) throw errStock;
