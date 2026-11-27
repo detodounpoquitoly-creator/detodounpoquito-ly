@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
+import { vincularRenglon } from "@/lib/vincular-renglon";
 
 // POST /api/mapeo/vincular
 // body: { id_item: number, id_producto: number | null, guardar_alias: boolean, factor_unidad?: number }
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
     guardar_alias?: boolean;
     factor_unidad?: number;
   };
-  const { id_item, id_producto, guardar_alias } = body;
+  const { id_item, id_producto } = body; // guardar_alias ya no se usa: el alias se crea siempre, sin pisar.
   const factor = Number(body.factor_unidad);
   if (!id_item) return NextResponse.json({ error: "id_item requerido" }, { status: 400 });
 
@@ -44,61 +45,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, accion: "CREAR_NUEVO" });
   }
 
-  // Obtener proveedor del comprobante (necesario para alias y propagación)
-  const { data: comp } = await sb
-    .from("comprobantes_compra")
-    .select("id_proveedor")
-    .eq("id_comprobante", item.id_comprobante)
-    .single();
-
-  // Vincular el ítem individual
-  const { error: errUpdate } = await sb
-    .from("items_compra")
-    .update({ id_producto, estado_coincidencia: "MANUAL", ...(factor > 0 ? { factor_unidad: factor } : {}) })
-    .eq("id_item", id_item);
-  if (errUpdate) return NextResponse.json({ error: errUpdate.message }, { status: 500 });
-
-  let propagados = 0;
-
-  if (guardar_alias && item.descripcion_original && comp?.id_proveedor) {
-    // Upsert alias
-    await sb.from("alias_producto_proveedor").upsert(
-      {
-        id_proveedor: comp.id_proveedor,
-        descripcion_original: item.descripcion_original,
-        id_producto,
-        usuario_responsable: user.email,
-      },
-      { onConflict: "id_proveedor,descripcion_original" }
-    );
-
-    // Propagar a todos los ítems duplicados sin vincular del mismo proveedor+descripción
-    const { data: propagacion } = await sb.rpc("vincular_duplicados", {
-      p_id_proveedor: comp.id_proveedor,
-      p_descripcion: item.descripcion_original,
-      p_id_producto: id_producto,
-      p_excluir_item: id_item,
-    });
-    propagados = propagacion ?? 0;
-  }
-
-  // Ítems "para crear" con la misma descripción del mismo proveedor: vincular_duplicados excluye CREAR_NUEVO.
-  if (comp?.id_proveedor && item.descripcion_original) {
-    const { data: iguales } = await sb.from("items_compra").select("id_item, comprobantes_compra!inner(id_proveedor)")
-      .eq("comprobantes_compra.id_proveedor", comp.id_proveedor).eq("descripcion_original", item.descripcion_original)
-      .is("id_producto", null).eq("estado_coincidencia", "CREAR_NUEVO").neq("id_item", id_item);
-    const ids = (iguales ?? []).map((x) => x.id_item);
-    if (ids.length) {
-      const { error } = await sb.from("items_compra")
-        .update({ id_producto, estado_coincidencia: "MANUAL", ...(factor > 0 ? { factor_unidad: factor } : {}) })
-        .in("id_item", ids);
-      if (!error) propagados += ids.length;
-    }
-  }
-
-  // Vincular NO modifica costos por sí solo: solo con confirmación previa explícita (aplicar_costos: true).
-  const confirmaCostos = (body as Record<string, unknown>).aplicar_costos === true;
-  const costos = confirmaCostos ? await sb.rpc("aplicar_costos_comprobantes", { p_productos: [id_producto] }) : null;
-
-  return NextResponse.json({ ok: true, accion: "MANUAL", propagados, costos_actualizados: costos?.data ?? 0, costos_pendientes_de_confirmar: !confirmaCostos });
+  // Lógica única de vincular (lib/vincular-renglon.ts): MANUAL, alias sin pisar, propagación y costo solo confirmado.
+  const r = await vincularRenglon(sb, {
+    id_item, id_producto, usuario: user.email ?? undefined,
+    ...(factor > 0 ? { factor_unidad: factor } : {}),
+    aplicar_costos: (body as Record<string, unknown>).aplicar_costos === true,
+  });
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+  return NextResponse.json({ ok: true, accion: "MANUAL", propagados: r.propagados, costos_actualizados: r.costos_actualizados, stock: r.stock });
 }

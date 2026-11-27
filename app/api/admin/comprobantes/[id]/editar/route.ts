@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
+import { vincularRenglon } from "@/lib/vincular-renglon";
 
 // Guarda los datos editables de un comprobante (cabecera + renglones) y deja auditoría.
 // Funciona con o sin las columnas nuevas de Fase 3a: si la base todavía no las tiene,
@@ -105,35 +106,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   const items = Array.isArray(body.items) ? (body.items as ItemIn[]) : [];
 
-  // Vinculación sola (borrador o aprobado): se completan los importes guardados del renglón para que siga el
-  // camino de siempre (en un aprobado, editar_comprobante_aprobado ajusta el stock) y después se crea el alias.
-  const vincular = items.filter((it) => it.cantidad === undefined && it.id_producto !== undefined);
-  if (vincular.length) {
-    const ids = vincular.map((it) => it.id_item);
-    const sel = (cols: string) => sb.from("items_compra").select(cols).eq("id_comprobante", idComp).in("id_item", ids);
-    let q = await sel("id_item,cantidad,precio_unitario,descuento_pct,importe_total,iva_pct,perc_iibb,perc_iva");
-    if (q.error && sinColumna(q.error)) q = await sel("id_item,cantidad,precio_unitario,descuento_pct,importe_total");
-    if (q.error) return NextResponse.json({ error: q.error.message }, { status: 500 });
-    const guardados = new Map(((q.data ?? []) as unknown as Record<string, unknown>[]).map((f) => [Number(f.id_item), f]));
-    for (const it of vincular) {
-      const f = guardados.get(it.id_item);
-      if (!f) return NextResponse.json({ error: `Renglón ${it.id_item}: no encontrado. No se guardó nada.` }, { status: 404 });
-      Object.assign(it, {
-        cantidad: f.cantidad, precio_unitario: f.precio_unitario, descuento_pct: f.descuento_pct, importe_total: f.importe_total,
-        iva_pct: f.iva_pct ?? null, perc_iibb: f.perc_iibb ?? null, perc_iva: f.perc_iva ?? null,
-      });
+  // Vinculación sola (borrador o aprobado): la misma lógica que Mapeo (lib/vincular-renglon.ts).
+  const usuario = (nombre || user.email || "admin").slice(0, 150);
+  const soloVincular = items.filter((it) => it.cantidad === undefined && it.id_producto !== undefined);
+  if (soloVincular.length) {
+    const { data: delComp } = await sb.from("items_compra").select("id_item").eq("id_comprobante", idComp).in("id_item", soloVincular.map((it) => it.id_item));
+    const propios = new Set((delComp ?? []).map((x) => Number(x.id_item)));
+    const stock: unknown[] = [];
+    for (const it of soloVincular) {
+      if (!propios.has(it.id_item)) return NextResponse.json({ error: `Renglón ${it.id_item}: no encontrado.` }, { status: 404 });
+      const v = await vincularRenglon(sb, { id_item: it.id_item, id_producto: it.id_producto ?? null, usuario });
+      if (!v.ok) return NextResponse.json({ error: `Renglón ${it.id_item}: ${v.error}` }, { status: v.status });
+      stock.push(...v.stock);
     }
+    const resto = items.filter((it) => !soloVincular.includes(it));
+    if (!resto.length && Object.keys(body).every((k) => k === "items")) return NextResponse.json({ ok: true, deuda: [], stock });
+    items.splice(0, items.length, ...resto);
   }
-  const idProvAlias = (cabeceraBase.id_proveedor as number | undefined) ?? actual.id_proveedor;
-  const crearAlias = async (idItem: number) => {
-    const it = vincular.find((v) => v.id_item === idItem);
-    if (!it?.id_producto || !idProvAlias) return;
-    const { data } = await sb.from("items_compra").select("descripcion_original").eq("id_item", idItem).eq("id_comprobante", idComp).maybeSingle();
-    if (!data?.descripcion_original) return;
-    await sb.from("alias_producto_proveedor").upsert(
-      { descripcion_original: data.descripcion_original, id_producto: it.id_producto, id_proveedor: idProvAlias },
-      { onConflict: "descripcion_original,id_proveedor", ignoreDuplicates: true },
-    );
+  // Renglones guardados completos (Revisión) que cambiaron de producto: después de guardar pasan por la misma lógica.
+  const vincularDespues = items.filter((it) => typeof it.id_producto === "number");
+  const terminarVinculos = async () => {
+    for (const it of vincularDespues) await vincularRenglon(sb, { id_item: it.id_item, id_producto: it.id_producto as number, usuario });
   };
 
   if (aprobado) {
@@ -169,7 +162,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (r.error.code === "P0001") return NextResponse.json({ error: `${r.error.message.replace(/\.$/, "")}. No se guardó nada.` }, { status: 422 });
       return NextResponse.json({ error: r.error.message }, { status: 500 });
     }
-    for (const it of vincular) await crearAlias(it.id_item);
+    await terminarVinculos();
     const res = (r.data ?? {}) as { deuda?: unknown[]; stock?: unknown[] };
     return NextResponse.json({ ok: true, deuda: res.deuda ?? [], stock: res.stock ?? [] });
   }
@@ -213,13 +206,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (op.error) { errores.push(`Ítem ${it.id_item}: ${op.error}`); continue; }
     // El importe se guarda como lo muestra la pantalla (se puede corregir a mano).
     const base: Record<string, unknown> = { cantidad, precio_unitario: precio, descuento_pct: dto, importe_total: importe, ...op.campos };
-    if ("id_producto" in op.campos) base.estado_coincidencia = op.campos.id_producto ? "COINCIDENCIA" : "PENDIENTE";
+    if ("id_producto" in op.campos) base.estado_coincidencia = op.campos.id_producto ? "MANUAL" : "PENDIENTE";
     const extra = { ...base, iva_pct: num(it.iva_pct ?? 21), perc_iibb: num(it.perc_iibb ?? 0), perc_iva: num(it.perc_iva ?? 0) };
     let r = await sb.from("items_compra").update(extra).eq("id_item", it.id_item).eq("id_comprobante", idComp);
     if (r.error && sinColumna(r.error)) r = await sb.from("items_compra").update(base).eq("id_item", it.id_item).eq("id_comprobante", idComp);
     if (r.error) errores.push(`Ítem ${it.id_item}: ${r.error.message}`);
-    else await crearAlias(it.id_item);
   }
+  if (!errores.some((e) => e.startsWith("Ítem"))) await terminarVinculos();
 
   await sb.from("auditoria").insert({
     modulo: "COMPRAS", accion: "EDITAR_COMPROBANTE",
