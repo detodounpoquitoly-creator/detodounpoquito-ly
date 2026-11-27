@@ -203,7 +203,7 @@ export default function VoiceAssistant() {
         setImagen(null);
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error ?? "Error en el asistente.");
-        setMsgs([...nuevos, { rol: "model", texto: j.texto, propuesta: j.propuesta ?? undefined }]);
+        setMsgs([...nuevos, { rol: "model", texto: j.texto, propuesta: j.propuesta ?? undefined, enlace: j.enlace ?? undefined }]);
         setCargando(false);
         return;
       }

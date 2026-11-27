@@ -12,6 +12,7 @@ type Q = {
 };
 export type Cliente = { from: (t: string) => Q };
 
+export type Enlace = { href: string; label: string };
 export type Propuesta = { tipo: "venta"; id_producto: number; nombre: string; cantidad: number };
 
 export const HERRAMIENTAS = [
@@ -77,7 +78,7 @@ export async function ejecutarHerramienta(
   nombre: string,
   args: Record<string, unknown>,
   quien: Quien,
-): Promise<{ resultado: unknown; propuesta?: Propuesta }> {
+): Promise<{ resultado: unknown; propuesta?: Propuesta; enlace?: Enlace }> {
   if (!habilitada(nombre, quien)) return { resultado: { error: "Tu usuario no tiene permiso para eso. Pedíselo al administrador." } };
   if (nombre === "buscar_producto") {
     const t = limpiar(args.texto);
@@ -109,7 +110,8 @@ export async function ejecutarHerramienta(
   if (nombre === "consultar_ayuda") {
     const f = buscarAyuda(String(args.tema ?? ""), fragmentosAyuda().filter((x) => quien.rol === "administrador" || x.roles.includes(quien.rol ?? "")));
     if (!f.length) return { resultado: { aviso: "No hay nada en la ayuda sobre eso." } };
-    return { resultado: f.map((x) => ({ titulo: x.titulo, texto: x.texto, enlace: `/panel/ayuda#${x.id}` })) };
+    // El enlace lo arma el servidor (el modelo lo inventaba). La ayuda va en un marco: no admite abrir una tarjeta por URL.
+    return { resultado: f.map((x) => ({ titulo: x.titulo, texto: x.texto })), enlace: { href: "/panel/ayuda", label: `Ver en Ayuda: ${f[0].titulo}` } };
   }
   if (nombre === "preparar_venta") {
     const t = limpiar(args.producto);
