@@ -20,8 +20,9 @@ function Item({ activo, onClick, icono, nombre, n, sub = false }: { activo: bool
 
 // Sección con subsecciones (acordeón): click abre/cierra los subs; click en un sub navega.
 function SeccionConSubs({
-  seccion, onSeccion, conteos, s, abiertos, toggleSubs,
+  seccion, onSeccion, conteos, s, abiertos, toggleSubs, activas,
 }: {
+  activas: string[];
   seccion: string;
   onSeccion: (key: string) => void;
   conteos: Conteos;
@@ -40,7 +41,7 @@ function SeccionConSubs({
         <span className="flex-1">{s.nombre}</span>
         <span className={`text-xs tabular-nums ${seccion === s.key ? "opacity-90" : "text-muted"}`}>{conteos[s.key] ?? 0}</span>
       </button>
-      {abierto && s.subs?.map((sub) => (
+      {abierto && s.subs?.filter((sub) => activas.includes(sub.key)).map((sub) => (
         <Item key={sub.key} activo={seccion === sub.key} onClick={() => onSeccion(sub.key)} icono={sub.icono} nombre={sub.nombre} n={conteos[sub.key] ?? 0} sub />
       ))}
     </div>
@@ -69,10 +70,11 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
   const { columnas } = useColumnas("tienda");
   const activas: string[] = keysTiendaActivas(columnas.map((c) => c.key));
   const defs = new Map<string, SeccionPanel | SeccionTienda>([]);
+  const keysSub = new Set<string>();
   for (const s of SECCIONES_PANEL) {
     defs.set(s.key, s);
     if (s.subs) {
-      for (const x of s.subs) defs.set(x.key, x);
+      for (const x of s.subs) { defs.set(x.key, x); keysSub.add(x.key); }
     }
   }
   // Estado del acordeón: qué secciones con subs están abiertas.
@@ -91,12 +93,13 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
       </button>
       <div className="flex flex-col gap-1">
         {activas.includes("todas") && <Item activo={seccion === ""} onClick={() => elegir("")} icono="✨" nombre="Todas" n={conteos[""] ?? 0} />}
-        {activas.filter((k) => k !== "todas").map((k) => {
+        {/* Las subsecciones se dibujan solo dentro de su acordeón, no sueltas. */}
+        {activas.filter((k) => k !== "todas" && !keysSub.has(k)).map((k) => {
           const d = defs.get(k);
           if (!d) return null;
           // Las secciones con subs se renderizan como acordeón.
           if ("subs" in d && d.subs && d.subs.length > 0) {
-            return <SeccionConSubs key={k} seccion={seccion} onSeccion={elegir} conteos={conteos} s={d} abiertos={abiertos} toggleSubs={toggleSubs} />;
+            return <SeccionConSubs key={k} activas={activas} seccion={seccion} onSeccion={elegir} conteos={conteos} s={d} abiertos={abiertos} toggleSubs={toggleSubs} />;
           }
           return (
             <div key={k} className="flex flex-col gap-1">
