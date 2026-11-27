@@ -2,10 +2,12 @@
 // Lo que no se conoce NO está acá: ver PENDIENTES_LEGALES al final.
 
 export const NEGOCIO = {
-  nombreComercial: 'De TODO "un poquito" Forraje',
-  nombreCorto: "De Todo Un Poquito",
-  rubro: "Forrajería y tienda de mascotas",
+  nombreComercial: 'Forraje DE TODO "un poquito"',
+  // Sin «Forraje»: se usa en el copyright del pie.
+  nombreCorto: 'DE TODO "un poquito"',
+  rubro: "Tienda de Mascotas",
   ciudad: "Villa Gobernador Gálvez",
+  ubicacionPie: "Villa Gobernador Gálvez · Rosario · Santa Fe · Argentina",
   direccion: "Av. San Martín 2566",
   razonSocial: "PINO LEE ANN",
   cuit: "23-93712391-4",
