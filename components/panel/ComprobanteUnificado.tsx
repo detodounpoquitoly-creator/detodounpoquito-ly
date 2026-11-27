@@ -1,5 +1,6 @@
 "use client";
 
+import { calcular } from "@/lib/calculos-costos";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -29,7 +30,7 @@ type Costo = { id_producto: number; costo_unitario: number };
 
 const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const calcImporte = (cantidad: number, precio: number, dto: number) => r2(cantidad * precio * (1 - dto / 100));
+const calcImporte = (cantidad: number, precio: number, dto: number) => calcular({ X: cantidad * precio, descPct: dto, ivaPct: 0, piibbPct: 0, pivaPct: 0 }).total;
 const num = (v: string) => { const n = leerImporte(String(v)); return Number.isFinite(n) ? n : 0; };
 
 // Campo numérico de renglón: mientras se escribe conserva el texto (para poder tipear decimales).
