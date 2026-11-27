@@ -17,7 +17,13 @@ export type Fila = {
 
 const money = (n: number) => Number(n || 0).toLocaleString("es-AR", { style: "currency", currency: "ARS" });
 const num = (n: number) => Number(n || 0).toLocaleString("es-AR", { maximumFractionDigits: 2 });
-const f = (d: string) => new Date(d).toLocaleDateString("es-AR");
+// fecha_carga es `date` ("AAAA-MM-DD"): se arma el texto sin pasar por Date, así servidor (UTC) y
+// navegador (Argentina) muestran el mismo día. Antes el navegador la corría un día para atrás.
+const f = (d: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d ?? "");
+  if (m && d.length === 10) return `${Number(m[3])}/${Number(m[2])}/${m[1]}`;
+  return d ? new Date(d).toLocaleDateString("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }) : "—";
+};
 const th = "p-2 text-left text-xs font-semibold text-muted whitespace-nowrap";
 const thr = "p-2 text-right text-xs font-semibold text-muted whitespace-nowrap";
 const td = "p-2 text-sm";
