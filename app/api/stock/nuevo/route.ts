@@ -20,7 +20,7 @@ type ProductoIn = {
   tipo_fraccion?: string | null; cantidad_fraccion?: number | null;
   stock_minimo?: number; stock_actual?: number; estado?: string; visible_web?: boolean;
   tiene_iva: boolean; iva_pct?: number; costo_base?: number | null; percepcion_pct?: number; retencion_pct?: number; descuento_pct?: number;
-  descripcion?: string | null; imagen_url?: string | null;
+  descripcion?: string | null; imagen_url?: string | null; seccion?: string | null; id_proveedor?: number | null;
 };
 type PreciosIn = { costo_unitario: number; precio_publico: number; precio_reventa: number };
 type FraccionIn = { nombre: string; cantidad: number; costo: number; precioPublico: number; precioReventa: number };
@@ -126,10 +126,20 @@ export async function POST(req: NextRequest) {
   if (puede("productos.stock")) fila.stock_minimo = Number(p.stock_minimo) || 0;
   if (puede("productos.publicar")) Object.assign(fila, { estado: p.estado || "ACTIVO", visible_web: !!p.visible_web });
   if (puede("productos.imagen") && p.imagen_url) fila.imagen_url = p.imagen_url;
+  // Sección (columna de 20261118_producto_seccion): misma regla que la grilla, casillero Datos.
+  if (puede("productos.datos") && p.seccion?.trim()) (fila as Record<string, unknown>).seccion = p.seccion.trim();
+  // Proveedor (columna de 20261128_producto_id_proveedor). Si Ly todavía no corrió la migración, se guarda sin él.
+  const idProveedor = Number(p.id_proveedor) > 0 ? Number(p.id_proveedor) : null;
+  const conProveedor = puede("productos.datos") && idProveedor != null;
+  if (conProveedor) (fila as Record<string, unknown>).id_proveedor = idProveedor;
   // Con el costo real cargado, el precio deja de ser "de referencia".
   if (puede("productos.costos") && precios.costo_unitario > 0) fila.precio_referencia = false;
 
-  const { data: prod, error: e1 } = await sb.from("productos").insert(fila).select("id_producto").single();
+  let { data: prod, error: e1 } = await sb.from("productos").insert(fila).select("id_producto").single();
+  if (e1 && conProveedor &&(e1.code === "42703" || e1.code === "PGRST204") && /id_proveedor/.test(e1.message)) {
+    delete (fila as Record<string, unknown>).id_proveedor;
+    ({ data: prod, error: e1 } = await sb.from("productos").insert(fila).select("id_producto").single());
+  }
   if (e1 || !prod) return err(e1?.message ?? "Error al insertar el producto", 500);
 
   // Criterio (b): precios.costo_unitario = Total Y calculado acá con la misma fórmula que importar-lista; sin costo base se usa el valor informado.

@@ -21,7 +21,7 @@ for (const f of readdirSync(`${REPO}/supabase/migrations`).filter((x) => x.endsW
     columnas.set(t[1], new Set(t[2].split("\n").map((l) => l.trim()).filter((l) => l && !/^(CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN)\b/i.test(l)).map((l) => l.split(" ")[0])));
     pendientesMigracion.add(`tabla ${t[1]} (${f})`);
   }
-  for (const a of m.matchAll(/alter table public\.(\w+) add column if not exists (\w+)/gi)) {
+  for (const a of m.matchAll(/alter table public\.(\w+)\s+add column if not exists (\w+)/gi)) {
     if (!columnas.get(a[1])?.has(a[2])) { columnas.get(a[1])?.add(a[2]); pendientesMigracion.add(`${a[1]}.${a[2]} (${f})`); }
   }
 }
