@@ -112,38 +112,19 @@ export async function POST(request: NextRequest) {
         accion: imputa_stock ? 'INGRESO' : null,
       }));
 
-      const { error: itemsErr } = await supabase.from('items_compra').insert(itemsInsert);
+      const { data: itemsIns, error: itemsErr } = await supabase.from('items_compra').insert(itemsInsert).select('id_item,id_producto,cantidad,factor_unidad');
       if (itemsErr) throw itemsErr;
 
-      // 3. Stock (si imputa_stock): actualiza productos y deja movimiento origen='COMPRA' con referencia = id del comprobante
-      //    (misma traza que registrar_compra en schema.sql), para que corregir_impacto_comprobante pueda revertirlo.
+      // 3. Stock (si imputa_stock): por la RPC única ingresar_mercaderia, renglón por renglón, con la misma marca que /confirmar
+      //    (comprobante:<id>:item:<id>), para que borrar_comprobante / corregir impacto lo encuentren y no se duplique.
       if (imputa_stock) {
-        for (const it of items) {
-          if (!it.id_producto) continue;
-          const { data: prod, error: errProd } = await supabase
-            .from('productos')
-            .select('stock_actual')
-            .eq('id_producto', it.id_producto)
-            .single();
-          if (errProd) throw errProd;
-
-          const stockResultante = Number(prod.stock_actual) + Number(it.cantidad);
-          const { error: errStock } = await supabase
-            .from('productos')
-            .update({ stock_actual: stockResultante })
-            .eq('id_producto', it.id_producto);
-          if (errStock) throw errStock;
-
-          const { error: errMovStock } = await supabase.from('movimientos_stock').insert({
-            id_producto: it.id_producto,
-            tipo_movimiento: 'ENTRADA',
-            cantidad: Number(it.cantidad),
-            stock_resultante: stockResultante,
-            origen: 'COMPRA',
-            referencia_id: String(id_comprobante),
-            usuario_responsable: user.email ?? user.id,
+        for (const f of itemsIns ?? []) {
+          if (!f.id_producto) continue;
+          const cant = Number(f.cantidad) * Number(f.factor_unidad || 1);
+          const { error: errStock } = await supabase.rpc('ingresar_mercaderia', {
+            p_id_producto: f.id_producto, p_cantidad: cant, p_nota: `comprobante:${id_comprobante}:item:${f.id_item}`,
           });
-          if (errMovStock) throw errMovStock;
+          if (errStock) throw errStock;
         }
       }
 

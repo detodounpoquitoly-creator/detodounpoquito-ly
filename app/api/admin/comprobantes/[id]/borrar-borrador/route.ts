@@ -23,8 +23,11 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Solo se pueden borrar borradores. Los comprobantes cargados/aprobados se corrigen desde la grilla." }, { status: 409 });
   }
 
-  await admin.from("items_compra").delete().eq("id_comprobante", idComp);
+  // Borrado único: borrar_comprobante (renglones, stock, cuenta corriente, avisos y auditoría en una transacción).
+  const { error: eDel } = await admin.rpc("borrar_comprobante", { p_id: idComp, p_usuario: (nombre || user.email || "admin").slice(0, 150) });
+  if (eDel) return NextResponse.json({ error: eDel.message }, { status: 500 });
 
+  // La RPC deja el archivo en 'revision': un borrador se marca 'procesado' para que el OCR no lo vuelva a traer.
   if (comp.id_archivo_drive) {
     const { data: arch } = await admin.from("archivos_procesados")
       .select("id_archivo_drive").eq("id_archivo_drive", comp.id_archivo_drive).maybeSingle();
@@ -40,13 +43,5 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   if (comp.imagen_path) {
     await admin.storage.from("comprobantes").remove([comp.imagen_path]);
   }
-  const { error: eDel } = await admin.from("comprobantes_compra").delete().eq("id_comprobante", idComp);
-  if (eDel) return NextResponse.json({ error: eDel.message }, { status: 500 });
-
-  await admin.from("auditoria").insert({
-    modulo: "COMPRAS", accion: "BORRAR_BORRADOR",
-    descripcion: `Borrador ${comp.numero_comprobante} (id ${idComp}) borrado. Original en Drive intacto.`,
-    usuario_responsable: (nombre || user.email || "admin").slice(0, 150),
-  });
   return NextResponse.json({ ok: true });
 }
