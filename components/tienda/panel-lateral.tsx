@@ -10,7 +10,7 @@ export type Conteos = Record<string, number>;
 function Item({ activo, onClick, icono, nombre, n, sub = false }: { activo: boolean; onClick: () => void; icono: string; nombre: string; n: number; sub?: boolean }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={activo}
-      className={`flex items-center gap-2 rounded-lg py-2 pr-3 text-left transition-all duration-200 active:scale-95 ${sub ? "pl-8 text-[13px]" : "px-3 text-sm"} ${activo ? "bg-accent font-semibold text-accent-fg shadow-md shadow-accent/20" : "hover:bg-hover"}`}>
+      className={`flex items-center gap-2 rounded-lg py-1 pr-3 text-left transition-all duration-200 active:scale-95 ${sub ? "pl-8 text-[13px]" : "px-3 text-sm"} ${activo ? "bg-accent font-semibold text-accent-fg shadow-md shadow-accent/20" : "hover:bg-hover"}`}>
       <span aria-hidden className={`${sub ? "text-sm" : "text-base"} leading-none`}>{icono}</span>
       <span className="flex-1">{nombre}</span>
       <span className={`text-xs tabular-nums ${activo ? "opacity-90" : "text-muted"}`}>{n}</span>
@@ -33,9 +33,9 @@ function SeccionConSubs({
   const abierto = abiertos.has(s.key);
   return (
     <div key={s.key} className="flex flex-col gap-1">
-      {s.key === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
+      {s.key === "hogar" && <p className="mt-1 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
       <button type="button" onClick={() => toggleSubs(s.key)} aria-expanded={abierto}
-        className="flex items-center gap-2 rounded-lg py-2 pr-3 text-left transition-all duration-200 active:scale-95 px-3 text-sm hover:bg-hover">
+        className="flex items-center gap-2 rounded-lg py-1 pr-3 text-left transition-all duration-200 active:scale-95 px-3 text-sm hover:bg-hover">
         <span aria-hidden className="text-base leading-none">{abierto ? "▾" : "▸"}</span>
         <span aria-hidden className="text-base leading-none">{s.icono}</span>
         <span className="flex-1">{s.nombre}</span>
@@ -88,10 +88,10 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
   const contenido = (
     <>
       <button type="button" onClick={onAsistente}
-        className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2.5 text-sm font-semibold text-accent-fg transition-transform duration-200 hover:-translate-y-0.5 active:scale-95">
+        className="mb-2 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg transition-transform duration-200 hover:-translate-y-0.5 active:scale-95">
         <Sparkles size={16} aria-hidden />Ayudame a elegir
       </button>
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-0.5">
         {activas.includes("todas") && <Item activo={seccion === ""} onClick={() => elegir("")} icono="✨" nombre="Todas" n={conteos[""] ?? 0} />}
         {/* Las subsecciones se dibujan solo dentro de su acordeón, no sueltas. */}
         {activas.filter((k) => k !== "todas" && !keysSub.has(k)).map((k) => {
@@ -103,7 +103,7 @@ export default function PanelLateral({ seccion, onSeccion, conteos, abiertoMovil
           }
           return (
             <div key={k} className="flex flex-col gap-1">
-              {k === "hogar" && <p className="mt-2 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
+              {k === "hogar" && <p className="mt-1 px-3 text-[11px] font-bold uppercase tracking-[0.15em] text-muted">Limpieza y entorno</p>}
               <Item activo={seccion === k} onClick={() => elegir(k)} icono={d.icono} nombre={d.nombre} n={conteos[k] ?? 0} />
             </div>
           );
