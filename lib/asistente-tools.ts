@@ -69,6 +69,9 @@ export const herramientasPara = (q: Quien) => HERRAMIENTAS.filter((h) => habilit
 
 const limpiar = (s: unknown) => String(s ?? "").replace(/[%,()"*]/g, " ").trim().slice(0, 80);
 
+// Cada palabra tiene que estar en el nombre, en cualquier orden: "exclnt gato 15kg" encuentra "EXCLNT ... Gato 15kg AR".
+const porPalabras = (q: Q, columna: string, texto: string) => texto.split(/\s+/).reduce((a, w) => a.ilike(columna, `%${w}%`), q);
+
 export async function ejecutarHerramienta(
   sb: Cliente,
   nombre: string,
@@ -79,7 +82,7 @@ export async function ejecutarHerramienta(
   if (nombre === "buscar_producto") {
     const t = limpiar(args.texto);
     if (!t) return { resultado: { error: "Falta el texto a buscar." } };
-    const r = (await sb.from("panel_productos").select("id_producto,nombre,stock_actual,precio_publico,precio_oferta").eq("estado", "ACTIVO").ilike("nombre", `%${t}%`).limit(8)) as Resp;
+    const r = (await porPalabras(sb.from("panel_productos").select("id_producto,nombre,stock_actual,precio_publico,precio_oferta").eq("estado", "ACTIVO"), "nombre", t).limit(8)) as Resp;
     if (r.error) return { resultado: { error: r.error.message } };
     const filas = (r.data as Record<string, unknown>[] | null) ?? [];
     return { resultado: filas.length ? filas.map((p) => ({ producto: p.nombre, stock: p.stock_actual, precio: p.precio_oferta ?? p.precio_publico ?? "sin precio disponible" })) : { aviso: `Sin resultados para "${t}".` } };
@@ -112,7 +115,7 @@ export async function ejecutarHerramienta(
     const t = limpiar(args.producto);
     const cantidad = Number(args.cantidad ?? 1);
     if (!t || !(cantidad > 0)) return { resultado: { error: "Falta el producto o la cantidad es inválida." } };
-    const r = (await sb.from("productos").select("id_producto,nombre").eq("estado", "ACTIVO").ilike("nombre", `%${t}%`).limit(2)) as Resp;
+    const r = (await porPalabras(sb.from("productos").select("id_producto,nombre").eq("estado", "ACTIVO"), "nombre", t).limit(2)) as Resp;
     const filas = (r.data as { id_producto: number; nombre: string }[] | null) ?? [];
     if (!filas.length) return { resultado: { aviso: `No encontré "${t}".` } };
     if (filas.length > 1) return { resultado: { aviso: "Hay más de un producto con ese nombre, pedí que sea más específico.", opciones: filas.map((f) => f.nombre) } };
