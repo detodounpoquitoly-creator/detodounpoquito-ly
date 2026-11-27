@@ -62,6 +62,7 @@ const VIA_DRIVE: Item[] = [
   { href: "/panel/productos/nuevo", titulo: "Alta de producto", detalle: "Botón Nuevo en Productos." },
   { href: "/panel/asistente/entrenamiento", titulo: "Entrenamiento del asistente", detalle: "Memoria del asistente: aprobar comandos." },
   { href: "/panel/ingreso/revision/[id]", titulo: "Detalle de comprobante", detalle: "Se abre desde Revisión de comprobantes o Cargar documentos." },
+  { href: "/panel/saphirus-stock", titulo: "Saphirus/Walker · stock", detalle: "El vendedor sube el catálogo y el administrador aprueba el reemplazo del stock genérico." },
 ];
 
 const REDIRIGE: Item[] = [

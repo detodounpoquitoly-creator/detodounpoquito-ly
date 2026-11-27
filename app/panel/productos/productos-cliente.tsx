@@ -800,6 +800,11 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
         <h1 className="text-xl font-semibold">Producto venta</h1>
         <input className={input + " max-w-xs"} placeholder="Buscar nombre, código, marca…"
           value={q} onChange={(e) => { setQ(e.target.value); setPagina(0); }} />
+        {acc && acc.rol !== "cliente" && (
+          <button className={btn} onClick={() => router.push("/panel/saphirus-stock")} title="Subir el catálogo de Saphirus/Walker para aprobación">
+            Saphirus/Walker
+          </button>
+        )}
         {proveedores.length > 0 && (
           <select className={input + " max-w-xs"} aria-label="Proveedor" value={prov} onChange={(e) => { setProv(Number(e.target.value)); setPagina(0); setSel(new Set()); }}>
             <option value={0}>Todos los proveedores</option>
