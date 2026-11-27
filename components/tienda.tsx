@@ -145,11 +145,11 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
     const secs = seccionesDeProducto(p);
     return secs.includes(seccion);
   };
-  const productosOrdenados = useMemo(() => {
-    if (!orden) return productos;
-    const pos = new Map(orden.map((id, i) => [id, i]));
-    return [...productos].sort((a, b) => (pos.get(a.id_producto) ?? 0) - (pos.get(b.id_producto) ?? 0));
-  }, [productos, orden]);
+  // Ly: toda la tienda en orden alfabético (A→Z), siempre.
+  const productosOrdenados = useMemo(
+    () => [...productos].sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base", numeric: true })),
+    [productos],
+  );
   // Vista principal ("Todos", sin búsqueda): se omiten los productos sin imagen. En búsquedas y otras secciones se ven todos.
   const vistaPrincipal = seccion === "" && termino === "";
   const visibles = productosOrdenados.filter((p) =>
