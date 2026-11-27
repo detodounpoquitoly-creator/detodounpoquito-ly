@@ -17,6 +17,8 @@ export const SECCIONES_TIENDA: SeccionTienda[] = [
 
 // Sección propia de la tienda: productos que se venden fraccionados (es_fraccion). No sale de las reglas de abajo.
 export const SECCION_FRACCIONADOS = "fraccionados";
+// Limp. Sueltos: categoría QUÍMICOS.
+export const SECCION_LIMP_SUELTOS = "limp-sueltos";
 
 // Claves de subsección de alimentos (únicas en el panel).
 const SUB_ALIMENTOS = {
@@ -42,6 +44,8 @@ export function keysTiendaActivas(keys: string[]): string[] {
   const base = ["todas", SECCION_FRACCIONADOS, ...SECCIONES_PANEL.flatMap((s) => [s.key, ...(s.subs ?? []).map((x) => x.key)])];
   if (!keys.length) return base;
   const out = new Set(keys);
+  // Sección nueva: siempre visible aunque el Laboratorio tenga guardado un armado anterior.
+  out.add(SECCION_LIMP_SUELTOS);
   const mapa: Record<string, string[]> = {
     alimentos: ["alimentos", SUB_ALIMENTOS.perros, SUB_ALIMENTOS.cachorros, SUB_ALIMENTOS.gatos, SUB_ALIMENTOS.gatitos, SUB_ALIMENTOS.otros],
     accesorios: ["accesorios", SUB_ACCESORIOS.perros, SUB_ACCESORIOS.gatos, SUB_ACCESORIOS.otros],
@@ -76,6 +80,7 @@ export const SECCIONES_PANEL: SeccionPanel[] = [
     ],
   },
   { key: "hogar", nombre: "Artículos de limpieza", icono: "🧽" },
+  { key: SECCION_LIMP_SUELTOS, nombre: "Limp. Sueltos", icono: "🧪" },
   { key: "jardin", nombre: "Artículos para el jardín", icono: "🌿" },
   { key: "pileta", nombre: "Artículos para pileta", icono: "🏊" },
   { key: "saphirus", nombre: "Saphirus", icono: "💧" },
@@ -202,6 +207,8 @@ export function seccionesDe(p: { nombre: string; marca?: string | null; categori
   // Ly: Saphirus y Walker van solo a su sección, no a Artículos de limpieza.
   const esSaphirus = /saphirus/.test(n) || /saphirus/.test(m);
   const esWalker = /walker/.test(n) || /walker/.test(m);
+  // Ly: Limp. Sueltos = productos de categoría QUÍMICOS (los fraccionados van dentro de la tarjeta del padre).
+  if (norm(p.categoria ?? "").startsWith("quimico")) out.push(SECCION_LIMP_SUELTOS);
   if (ES_HOGAR.test(n) && !esSaphirus && !esWalker) out.push("hogar");
   if (ES_JARDIN.test(n)) out.push("jardin");
   if (ES_PILETA.test(n)) out.push("pileta");
