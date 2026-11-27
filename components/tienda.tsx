@@ -353,7 +353,7 @@ export default function Tienda({ productos, medios, logueado, carga }: { product
         </div>
       ) : (
         // key: al cambiar un filtro (no al tipear en el buscador) la grilla se arma de nuevo y las tarjetas entran escalonadas; las de más abajo, al llegar con el scroll.
-        <div key={`${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-4">
+        <div key={`${cat}|${seccion}|${mascota}|${precioMin}|${precioMax}`} className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {mostrados.map((p, i) => (
             <article key={p.id_producto} className={`group flex flex-col rounded-xl border border-line bg-panel p-2 transition-shadow duration-200 hover:shadow-lg sm:p-3 ${i < 12 ? "dtup-aparecer" : "dtup-revelar"}`}
               style={i < 12 ? { animationDelay: `${i * 35}ms` } : undefined}>

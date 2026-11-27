@@ -142,8 +142,8 @@ export function seccionDe(p: { nombre: string; categoria?: string | null }): str
   if (ES_JARDIN.test(n)) return "jardin";
   const animal = animalDe(n);
   if (animal) {
-    const key = tipoDe(n) === "alimentos" ? subAlimentosKey(animal) : subAccesoriosKey(animal);
-    return key ?? null;
+    if (tipoDe(n) === "alimentos") return subAlimentosEstricta(n, animal) ?? "alimentos";
+    return subAccesoriosKey(animal) ?? null;
   }
   if (ES_ACCESORIO.test(n)) return "accesorios";
   if (ES_HOGAR.test(n)) return "hogar";
@@ -164,6 +164,14 @@ export function subseccionFraccionadoDePadre(nombrePadre: string): SubAlimentos 
   return null;
 }
 
+// Subsección de Alimentos por el nombre propio (regla de Ly; el guion "-" ya se exige en tipoDe):
+// Perros = "adulto"/"adultos" · Cachorros = "cachorro(s)" · Gatos = "gato(s)" · Gatitos = "gatito(s)".
+// "perro" sin "adulto" queda en Alimentos sin subsección. Otros animales: sin cambios.
+function subAlimentosEstricta(n: string, animal: AnimalKey): SubAlimentos | null {
+  if (animal === "perros" && !/\badultos?\b/.test(n)) return null;
+  return subAlimentosKey(animal);
+}
+
 // Accesorios para mascotas: no alimento y con palabras de accesorio o de mascota.
 const ES_ACCESORIO_MASCOTA = /bebedero|comedero|transportadora|\bcama\b|collar|correa|colchoneta|moises|juguete|rascador|pipeta|comprimido|antipulg|antipara|shampoo|champ|\bcana/;
 
@@ -177,11 +185,12 @@ export function seccionesDe(p: { nombre: string; marca?: string | null; categori
   const out: string[] = [];
   const animal = animalDe(n);
   if (animal) {
-    const keyAlimentos = subAlimentosKey(animal);
     const keyAccesorios = subAccesoriosKey(animal);
-    // Si tiene guion, el producto es Alimentos de ese animal; si no, Accesorios.
+    // Si tiene guion, el producto es Alimentos; la subsección sale de la regla estricta (subAlimentosEstricta).
     if (tipoDe(n) === "alimentos") {
-      if (keyAlimentos) out.push("alimentos", keyAlimentos);
+      out.push("alimentos");
+      const sub = subAlimentosEstricta(n, animal);
+      if (sub) out.push(sub);
     } else {
       if (keyAccesorios) out.push("accesorios", keyAccesorios);
     }
