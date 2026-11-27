@@ -158,18 +158,13 @@ export default function ComprobantesRecibidos({
 
     setCargando(true);
     try {
-      // resolver_comprobante aplica el impacto elegido (cuenta corriente y stock), genera el movimiento
-      // (NC = CREDITO), actualiza cuentas_proveedor y marca el archivo de Drive como impactado.
       const imp = impactoDe(comprobante);
-      const { error } = await sb.rpc("resolver_comprobante", {
-        p_id: comprobante.id_comprobante,
-        p_accion: "APROBAR",
-        p_nota: undefined,
-        p_cta_cte: imp.cta,
-        p_stock: imp.stock,
+      // Proceso único (/confirmar): cuenta, stock, costos y auditoría.
+      const r = await fetch(`/api/admin/comprobantes/${comprobante.id_comprobante}/confirmar`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cta_cte: imp.cta, stock: imp.stock }),
       });
-
-      if (error) throw error;
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Error al aprobar");
 
       setMsg(
         imp.cta

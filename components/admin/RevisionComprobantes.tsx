@@ -119,11 +119,17 @@ export default function RevisionComprobantes() {
       if (!ok) return;
     }
     setBusy(true); setMsg('');
-    const { error } = await supabase.rpc('resolver_comprobante', {
-      p_id: sel.id_comprobante, p_accion: accion, p_nota: nota, p_cta_cte: ctaCte,
-      // Una transferencia es solo movimiento de cuenta: nunca aplica stock.
-      p_stock: esTransferencia ? false : stock, p_costo: esTransferencia ? false : costo,
-    });
+    // Aprobar usa el proceso único (/confirmar): cuenta, stock, costos y auditoría, igual que el Detalle.
+    const { error } = accion === 'APROBAR'
+      ? await fetch(`/api/admin/comprobantes/${sel.id_comprobante}/confirmar`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          // Una transferencia es solo movimiento de cuenta: nunca aplica stock ni costo.
+          body: JSON.stringify({ nota, cta_cte: ctaCte, stock: esTransferencia ? false : stock, aplicar_costos: esTransferencia ? false : costo }),
+        }).then(async (r) => (r.ok ? { error: null } : { error: { message: ((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'Error' } }))
+      : await supabase.rpc('resolver_comprobante', {
+          p_id: sel.id_comprobante, p_accion: accion, p_nota: nota, p_cta_cte: ctaCte,
+          p_stock: esTransferencia ? false : stock, p_costo: esTransferencia ? false : costo,
+        });
     setBusy(false);
     if (error) { setMsg('Error: ' + error.message); return; }
     setMsg(accion === 'APROBAR' ? 'Aprobado' : 'Guardado en revision');
