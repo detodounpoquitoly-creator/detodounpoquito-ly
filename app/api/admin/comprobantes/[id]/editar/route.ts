@@ -8,7 +8,8 @@ import { usuarioActual } from "@/lib/supabase/server";
 // que ajusta deuda y stock. Sin esa función (migración sin aplicar) no se edita.
 
 type ItemIn = {
-  id_item: number; cantidad: number; precio_unitario: number; descuento_pct: number; importe_total: number;
+  // Sin importes y con `id_producto` (número o null): sólo vincula/desvincula el renglón (y crea el alias del proveedor).
+  id_item: number; cantidad?: number; precio_unitario?: number; descuento_pct?: number; importe_total?: number;
   iva_pct?: number | null; perc_iibb?: number | null; perc_iva?: number | null;
   // Sólo vienen si se cambiaron en la pantalla.
   descripcion_original?: string; factor_unidad?: number; id_producto?: number | null;
@@ -104,6 +105,37 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   const items = Array.isArray(body.items) ? (body.items as ItemIn[]) : [];
 
+  // Vinculación sola (borrador o aprobado): se completan los importes guardados del renglón para que siga el
+  // camino de siempre (en un aprobado, editar_comprobante_aprobado ajusta el stock) y después se crea el alias.
+  const vincular = items.filter((it) => it.cantidad === undefined && it.id_producto !== undefined);
+  if (vincular.length) {
+    const ids = vincular.map((it) => it.id_item);
+    const sel = (cols: string) => sb.from("items_compra").select(cols).eq("id_comprobante", idComp).in("id_item", ids);
+    let q = await sel("id_item,cantidad,precio_unitario,descuento_pct,importe_total,iva_pct,perc_iibb,perc_iva");
+    if (q.error && sinColumna(q.error)) q = await sel("id_item,cantidad,precio_unitario,descuento_pct,importe_total");
+    if (q.error) return NextResponse.json({ error: q.error.message }, { status: 500 });
+    const guardados = new Map(((q.data ?? []) as unknown as Record<string, unknown>[]).map((f) => [Number(f.id_item), f]));
+    for (const it of vincular) {
+      const f = guardados.get(it.id_item);
+      if (!f) return NextResponse.json({ error: `Renglón ${it.id_item}: no encontrado. No se guardó nada.` }, { status: 404 });
+      Object.assign(it, {
+        cantidad: f.cantidad, precio_unitario: f.precio_unitario, descuento_pct: f.descuento_pct, importe_total: f.importe_total,
+        iva_pct: f.iva_pct ?? null, perc_iibb: f.perc_iibb ?? null, perc_iva: f.perc_iva ?? null,
+      });
+    }
+  }
+  const idProvAlias = (cabeceraBase.id_proveedor as number | undefined) ?? actual.id_proveedor;
+  const crearAlias = async (idItem: number) => {
+    const it = vincular.find((v) => v.id_item === idItem);
+    if (!it?.id_producto || !idProvAlias) return;
+    const { data } = await sb.from("items_compra").select("descripcion_original").eq("id_item", idItem).eq("id_comprobante", idComp).maybeSingle();
+    if (!data?.descripcion_original) return;
+    await sb.from("alias_producto_proveedor").upsert(
+      { descripcion_original: data.descripcion_original, id_producto: it.id_producto, id_proveedor: idProvAlias },
+      { onConflict: "descripcion_original,id_proveedor", ignoreDuplicates: true },
+    );
+  };
+
   if (aprobado) {
     // Sólo las claves que vinieron en el pedido: un guardado parcial no pisa el resto.
     const cab: Record<string, unknown> = {};
@@ -137,6 +169,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (r.error.code === "P0001") return NextResponse.json({ error: `${r.error.message.replace(/\.$/, "")}. No se guardó nada.` }, { status: 422 });
       return NextResponse.json({ error: r.error.message }, { status: 500 });
     }
+    for (const it of vincular) await crearAlias(it.id_item);
     const res = (r.data ?? {}) as { deuda?: unknown[]; stock?: unknown[] };
     return NextResponse.json({ ok: true, deuda: res.deuda ?? [], stock: res.stock ?? [] });
   }
@@ -185,6 +218,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     let r = await sb.from("items_compra").update(extra).eq("id_item", it.id_item).eq("id_comprobante", idComp);
     if (r.error && sinColumna(r.error)) r = await sb.from("items_compra").update(base).eq("id_item", it.id_item).eq("id_comprobante", idComp);
     if (r.error) errores.push(`Ítem ${it.id_item}: ${r.error.message}`);
+    else await crearAlias(it.id_item);
   }
 
   await sb.from("auditoria").insert({
