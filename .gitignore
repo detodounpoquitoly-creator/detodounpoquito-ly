@@ -46,3 +46,7 @@ next-env.d.ts
 # logs de desarrollo
 *.log
 
+*.sqlite
+*.sqlite-journal
+*.json
+/.vs/DTupLy/FileContentIndex
