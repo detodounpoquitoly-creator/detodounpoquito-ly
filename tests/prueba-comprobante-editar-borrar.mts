@@ -102,7 +102,8 @@ await caso("editar borrador: guarda descuento e importe tal cual se mandan", asy
   assert.equal((log.find((l) => l.nombre === "comprobantes_compra" && l.op === "update")!.datos as { descuento: number }).descuento, 15);
   const it = log.find((l) => l.nombre === "items_compra" && l.op === "update")!.datos as Record<string, unknown>;
   assert.equal(it.importe_total, 88);
-  assert.equal(it.estado_coincidencia, "COINCIDENCIA");
+  // Vinculación manual unificada (lib/vincular-renglon.ts), no una coincidencia automática.
+  assert.equal(it.estado_coincidencia, "MANUAL");
   // Sin validarContraEsquema: schema.sql todavía no tiene perc_iibb, perc_iva ni fecha_modificacion.
 });
 await caso("editar sin la columna descuento: reintenta y avisa", async () => {
