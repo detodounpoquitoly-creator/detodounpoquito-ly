@@ -47,7 +47,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     const j = JSON.parse(cfgMenu?.valor ?? "null");
     if (Array.isArray(j) && j.length) activeKeys = j.map((x: unknown) => typeof x === "string" ? x : (x as { key?: string })?.key).filter((k): k is string => typeof k === "string" && k.length > 0);
   } catch { activeKeys = null; }
-  // La Ayuda siempre está en el menú, aunque el menú esté personalizado en el Laboratorio.
+  // La Ayuda siempre está en el menú (los clientes no llegan acá: el layout los manda a la tienda), aunque el menú esté personalizado en el Laboratorio.
   const conAyuda = activeKeys && !activeKeys.includes("ayuda") ? [...activeKeys, "ayuda"] : activeKeys;
   const items = conAyuda
     ? conAyuda.map((k) => todos.find((x) => x.key === k)).filter((x): x is (typeof todos)[number] => !!x && x.show)

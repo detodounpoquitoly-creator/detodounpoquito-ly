@@ -1,18 +1,27 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { redirect } from "next/navigation";
+import { usuarioActual } from "@/lib/supabase/server";
+import { podarAyuda } from "@/lib/ayuda-vista";
 
 export const metadata = { title: "Ayuda del panel" };
 
 // La ayuda vive en content/ayuda.html (un solo archivo, con su propio buscador y vistas por rol).
 // Se muestra en un marco para que sus estilos no se mezclen con los del panel.
 // Para actualizarla se reemplaza ese archivo.
+// Se pone según quién entra (lib/ayuda-vista.ts): el administrador ve toda la ayuda, el vendedor
+// solo la de su rol con los permisos que tiene, y el cliente no ve ayuda del panel.
 const html = readFileSync(path.join(process.cwd(), "content", "ayuda.html"), "utf8");
 
-export default function Ayuda() {
+export default async function Ayuda() {
+  const { user, rol, permisos } = await usuarioActual();
+  if (!user) redirect("/login");
+  if (rol === "cliente") redirect("/"); // el cliente no ve la ayuda del panel
+  const vista = podarAyuda(html, { rol, permisos });
   return (
     <iframe
       title="Ayuda del panel"
-      srcDoc={html}
+      srcDoc={vista}
       className="h-[calc(100vh-3rem)] w-full rounded-lg border border-line bg-white"
     />
   );
