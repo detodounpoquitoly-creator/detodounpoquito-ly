@@ -5,6 +5,7 @@ import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { SECCIONES } from "@/lib/secciones";
 import { puede } from "@/lib/permisos";
+import { puedeControl, puedeMostrador } from "@/lib/modos-panel";
 import { waInvitar } from "@/lib/whatsapp";
 import ThemeToggle from "@/components/theme-toggle";
 import LowStockAlert from "@/components/panel/LowStockAlert";
@@ -28,6 +29,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     { key: "costos", href: "/panel/ingreso/costos", label: "Costos de comprobantes", icon: Receipt, show: admin },
     { key: "cargar_documentos", href: "/panel/cargadedocumentos", label: "Cargar documentos", icon: Camera, show: admin },
     { key: "comprobantes", href: "/panel/ingreso/comprobantes", label: "Comprobantes", icon: FileText, show: admin },
+    { key: "mostrador", href: "/panel/mostrador", label: "Mostrador (conteo)", icon: Store, show: puedeMostrador(rol, permisos) },
+    { key: "control", href: "/panel/control", label: "Control costos y precios", icon: Receipt, show: puedeControl(rol) },
     { key: "stock_rapido", href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck, show: admin || permisos.includes("productos.stock") },
     { key: "laboratorio", href: "/panel/laboratorio", label: "Laboratorio", icon: FlaskConical, show: admin },
     { key: "recomendaciones", href: "/panel/crecimiento", label: "Recomendaciones", icon: Gift, show: admin },
