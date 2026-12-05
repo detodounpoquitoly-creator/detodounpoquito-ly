@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, Boxes, Camera, LogOut, ShoppingCart, Store, Users, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Boxes, Camera, LogOut, ShoppingCart, Store, type LucideIcon } from "lucide-react";
 import ThemeToggle from "@/components/theme-toggle";
 
-export type BaldosaKey = "usuarios" | "deposito" | "mostrador" | "comprobante";
+export type BaldosaKey = "deposito" | "mostrador" | "comprobante";
 
 export type Baldosa = {
   key: BaldosaKey;
@@ -14,17 +14,15 @@ export type Baldosa = {
 };
 
 const ICONOS: Record<BaldosaKey, LucideIcon> = {
-  usuarios: Users,
   deposito: Boxes,
   mostrador: ShoppingCart,
   comprobante: Camera,
 };
 
-// Blanco y gris para todas; el acento queda para la del mostrador (la más usada).
+// Blanco, gris y negro: el mostrador va en negro por ser el de uso diario.
 const TONOS: Record<BaldosaKey, string> = {
-  usuarios: "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900",
   deposito: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
-  mostrador: "bg-accent text-accent-fg",
+  mostrador: "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900",
   comprobante: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
 };
 
@@ -65,14 +63,14 @@ export default function TableroApp({
             </p>
           ) : (
           /* En la compu se inclina tipo isométrico; en el celular queda derecho, con relieve. */
-          <div className="grid gap-4 sm:grid-cols-2 md:[transform:rotateX(12deg)_rotateY(-8deg)] md:[transform-style:preserve-3d] lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 md:[transform:rotateX(12deg)_rotateY(-8deg)] md:[transform-style:preserve-3d] lg:grid-cols-3">
             {baldosas.map((b) => {
               const Icono = ICONOS[b.key];
               return (
                 <Link
                   key={b.key}
                   href={b.href}
-                  className="group relative flex min-h-44 flex-col justify-between rounded-3xl border border-line bg-panel p-5 shadow-[0_18px_40px_-22px_rgba(0,0,0,0.45)] transition duration-300 ease-out hover:-translate-y-1 hover:shadow-[0_30px_60px_-24px_rgba(0,0,0,0.55)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-reduce:transition-none"
+                  className="group relative flex min-h-44 flex-col justify-between rounded-3xl border border-line bg-panel p-5 shadow-[0_18px_40px_-22px_rgba(0,0,0,0.45)] transition duration-300 ease-out hover:-translate-y-1 hover:shadow-[0_30px_60px_-24px_rgba(0,0,0,0.55)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fg motion-reduce:transition-none"
                 >
                   <div className="flex items-start justify-between">
                     <span className={`grid size-12 place-items-center rounded-2xl ${TONOS[b.key]}`}>
@@ -80,7 +78,7 @@ export default function TableroApp({
                     </span>
                     <ArrowUpRight
                       size={18}
-                      className="text-muted transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-accent"
+                      className="text-muted transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-fg"
                     />
                   </div>
                   <div>

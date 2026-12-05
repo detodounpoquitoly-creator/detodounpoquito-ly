@@ -29,7 +29,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const ids = [...new Set((items ?? []).map((i) => i.id_producto).filter((x): x is number => !!x))];
   const [{ data: prods }, { data: precios }] = ids.length
     ? await Promise.all([
-        sb.from("productos").select("id_producto,nombre,costo_base,descuento_pct").in("id_producto", ids),
+        sb.from("productos").select("id_producto,nombre,costo_base,descuento_pct,stock_actual").in("id_producto", ids),
         sb.from("precios").select("id_producto,costo_unitario").in("id_producto", ids),
       ])
     : [{ data: [] }, { data: [] }];

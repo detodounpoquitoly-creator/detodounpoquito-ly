@@ -25,7 +25,7 @@ type ItemDb = {
 type Fila = { id_item: number; descripcion: string; id_producto: number | null; cantidad: number; precio: number; dto: number; iva: number; importe: number; factor: number };
 type CampoNum = "cantidad" | "precio" | "dto" | "iva" | "importe" | "factor";
 type Proveedor = { id_proveedor: number; razon_social: string; cuit: string | null };
-type Prod = { id_producto: number; nombre: string };
+type Prod = { id_producto: number; nombre: string; stock_actual?: number | null };
 type Costo = { id_producto: number; costo_unitario: number };
 
 const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
@@ -103,6 +103,10 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
   const nombreProd = useMemo(() => new Map([...catalogo, ...productos].map((p) => [p.id_producto, p.nombre])), [catalogo, productos]);
   const costoProd = useMemo(() => new Map(costos.map((c) => [c.id_producto, Number(c.costo_unitario)])), [costos]);
+  const stockProd = useMemo(
+    () => new Map(productos.filter((p) => p.stock_actual != null).map((p) => [p.id_producto, Number(p.stock_actual)])),
+    [productos],
+  );
 
   const dtoRenglones = descuentoRenglones(filas.map((f) => ({ cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto })));
   const dtoEscrito = descuento.trim() === "" ? null : num(descuento);
@@ -387,11 +391,12 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         {catalogo.map((p) => <option key={p.id_producto} value={`${p.nombre} #${p.id_producto}`} />)}
       </datalist>
 
-      <div className="overflow-x-auto rounded-xl border border-line">
+      <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
         <table className="w-full text-sm">
           <thead className="bg-hover">
             <tr className="text-left">
               <th className="p-2">Producto / descripción</th>
+              <th className="p-2 text-right">Stock</th>
               <th className="p-2 text-right">Cant.</th>
               <th className="p-2 text-right" title="Unidades de stock por cada unidad facturada">Factor</th>
               <th className="p-2 text-right">Precio</th>
@@ -420,6 +425,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                     <ProductoInput className={`${input} min-w-64 font-medium`} etiqueta={`Producto del renglón ${f.id_item}`} id={f.id_producto} nombre={f.id_producto ? nombreProd.get(f.id_producto) ?? "Producto" : ""} onElegir={(id) => setDato(f.id_item, { id_producto: id })} />
                     <input className={`${input} mt-1 text-xs`} aria-label={`Descripción del renglón ${f.id_item}`} value={f.descripcion} maxLength={250} onChange={(e) => setDato(f.id_item, { descripcion: e.target.value })} />
                   </td>
+                  <td className="p-2 text-right tabular-nums">{f.id_producto ? stockProd.get(f.id_producto) ?? "—" : "—"}</td>
                   <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Cantidad" valor={f.cantidad} onValor={(v) => setFila(f.id_item, "cantidad", v)} /></td>
                   <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Factor" valor={f.factor} onValor={(v) => setFila(f.id_item, "factor", v)} /></td>
                   <td className="p-2"><NumeroInput className={`${numInput} w-28`} aria-label="Precio" valor={f.precio} onValor={(v) => setFila(f.id_item, "precio", v)} /></td>
@@ -462,6 +468,152 @@ Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
           </tbody>
         </table>
       </div>
+
+      {/* En celular, cada renglón es una tarjeta con los campos a la vista. */}
+      <ul className="space-y-3 md:hidden">
+        {filas.map((f, idx) => {
+          const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
+          const unitario = f.factor > 0 ? r2(f.precio / f.factor) : 0;
+          const dif = unitario > 0 && actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
+          const iibbSi = siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0);
+          const ivaSi = siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0);
+          return (
+            <li key={f.id_item} className="space-y-2 rounded-xl border border-line bg-panel p-3">
+              <div>
+                <ProductoInput
+                  className={`${input} font-medium`}
+                  etiqueta={`Producto del renglón ${f.id_item}`}
+                  id={f.id_producto}
+                  nombre={f.id_producto ? nombreProd.get(f.id_producto) ?? "Producto" : ""}
+                  onElegir={(id) => setDato(f.id_item, { id_producto: id })}
+                />
+                <input
+                  className={`${input} mt-1 text-xs`}
+                  aria-label={`Descripción del renglón ${f.id_item}`}
+                  value={f.descripcion}
+                  maxLength={250}
+                  onChange={(e) => setDato(f.id_item, { descripcion: e.target.value })}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs">
+                  <span className="mb-0.5 block font-semibold text-muted">Cantidad</span>
+                  <NumeroInput className={`${numInput} w-full`} aria-label="Cantidad" valor={f.cantidad} onValor={(v) => setFila(f.id_item, "cantidad", v)} />
+                </label>
+                <label className="block text-xs">
+                  <span className="mb-0.5 block font-semibold text-muted">Factor</span>
+                  <NumeroInput className={`${numInput} w-full`} aria-label="Factor" valor={f.factor} onValor={(v) => setFila(f.id_item, "factor", v)} />
+                </label>
+                <label className="block text-xs">
+                  <span className="mb-0.5 block font-semibold text-muted">Precio</span>
+                  <NumeroInput className={`${numInput} w-full`} aria-label="Precio" valor={f.precio} onValor={(v) => setFila(f.id_item, "precio", v)} />
+                </label>
+                <label className="block text-xs">
+                  <span className="mb-0.5 block font-semibold text-muted">Descuento %</span>
+                  <NumeroInput className={`${numInput} w-full`} aria-label="Descuento %" valor={f.dto} onValor={(v) => setFila(f.id_item, "dto", v)} />
+                </label>
+                <label className="block text-xs">
+                  <span className="mb-0.5 block font-semibold text-muted">IVA</span>
+                  <select className={`${numInput} w-full`} value={String(f.iva)} onChange={(e) => setFila(f.id_item, "iva", e.target.value)}>
+                    {[0, 10.5, 21, 27].includes(f.iva) ? null : <option value={String(f.iva)}>Sí {f.iva}%</option>}
+                    <option value="0">No</option>
+                    <option value="10.5">Sí 10,5%</option>
+                    <option value="21">Sí 21%</option>
+                    <option value="27">Sí 27%</option>
+                  </select>
+                </label>
+                <label className="block text-xs">
+                  <span className="mb-0.5 block font-semibold text-muted">Importe</span>
+                  <NumeroInput className={`${numInput} w-full font-semibold`} aria-label="Importe" valor={f.importe} onValor={(v) => setFila(f.id_item, "importe", v)} />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-lg border border-line p-2">
+                  <label className="flex items-center gap-2 text-xs font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={iibbSi}
+                      onChange={(e) => {
+                        setSiPerc((m) => ({ ...m, [`${f.id_item}:iibb`]: e.target.checked }));
+                        if (!e.target.checked) setPerc(f.id_item, "iibb", "0");
+                      }}
+                    />
+                    P.IIBB
+                  </label>
+                  {iibbSi && (
+                    <input
+                      className={`${numInput} mt-1 w-full`}
+                      value={perc[idx]?.iibb ?? 0}
+                      onChange={(e) => setPerc(f.id_item, "iibb", e.target.value)}
+                      inputMode="decimal"
+                      aria-label="Percepción IIBB del renglón"
+                      aria-invalid={!((perc[idx]?.iibb ?? 0) > 0)}
+                    />
+                  )}
+                </div>
+                <div className="rounded-lg border border-line p-2">
+                  <label className="flex items-center gap-2 text-xs font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={ivaSi}
+                      onChange={(e) => {
+                        setSiPerc((m) => ({ ...m, [`${f.id_item}:iva`]: e.target.checked }));
+                        if (!e.target.checked) setPerc(f.id_item, "iva", "0");
+                      }}
+                    />
+                    P.IVA
+                  </label>
+                  {ivaSi && (
+                    <input
+                      className={`${numInput} mt-1 w-full`}
+                      value={perc[idx]?.iva ?? 0}
+                      onChange={(e) => setPerc(f.id_item, "iva", e.target.value)}
+                      inputMode="decimal"
+                      aria-label="Percepción IVA del renglón"
+                      aria-invalid={!((perc[idx]?.iva ?? 0) > 0)}
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-hover p-2 text-xs">
+                <p>
+                  Stock del producto:{" "}
+                  <b className="tabular-nums">{f.id_producto ? stockProd.get(f.id_producto) ?? "—" : "sin vincular"}</b>
+                </p>
+                <p className="mt-1">
+                  Costo actual: <b>{actual != null ? money(actual) : "—"}</b> · Costo comp.: <b>{money(unitario)}</b>
+                  {dif != null && (
+                    <span className={dif > 0 ? "text-accent" : "text-green-600"}>
+                      {" "}· Dif. {dif > 0 ? "+" : ""}{dif.toFixed(1)}%
+                    </span>
+                  )}
+                </p>
+                <div className="mt-1">
+                  {f.id_producto !== original.get(f.id_item)?.id_producto ? (
+                    <span className="text-muted">guardá primero</span>
+                  ) : !(unitario > 0) ? (
+                    <span className="text-muted">sin precio</span>
+                  ) : actual != null && f.id_producto && Math.abs(actual - unitario) > 0.01 ? (
+                    <button
+                      type="button"
+                      onClick={() => aplicarCosto(f.id_item, unitario)}
+                      disabled={aplicando !== null}
+                      className="rounded border border-line bg-panel px-2 py-1 text-xs font-semibold hover:bg-hover disabled:opacity-40"
+                    >
+                      {aplicando === f.id_item ? "…" : `Actualizar costo a ${money(unitario)}`}
+                    </button>
+                  ) : (
+                    <span className="text-muted">costo al día</span>
+                  )}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
 
       {!ctaCte && !esTransferencia && <p className="text-sm text-muted">No imputa a cuenta corriente: el total y el cuadre de abajo son informativos, no frenan.</p>}
       <div className="grid gap-2 text-sm sm:grid-cols-2">

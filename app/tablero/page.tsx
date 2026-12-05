@@ -8,35 +8,27 @@ export default async function TableroPage() {
   if (!user) redirect("/login?next=/tablero");
   if (rol === "cliente") redirect("/");
 
-  const admin = rol === "administrador";
   const todas: (Baldosa & { mostrar: boolean })[] = [
     {
-      key: "usuarios",
-      href: "/panel/usuarios",
-      label: "Usuarios",
-      descripcion: "Altas, roles y permisos del equipo",
-      mostrar: admin,
-    },
-    {
       key: "deposito",
-      href: "/panel/productos",
+      href: "/tablero/deposito",
       label: "Depósito",
-      descripcion: "Productos, precios y stock",
-      mostrar: puede(rol, permisos, "productos") || puede(rol, permisos, "stock"),
+      descripcion: "Buscar, controlar y restar stock",
+      mostrar: puede(rol, permisos, "productos") || puede(rol, permisos, "stock") || puede(rol, permisos, "ingreso"),
     },
     {
       key: "mostrador",
-      href: "/panel/ventas",
+      href: "/tablero/mostrador",
       label: "Mostrador",
-      descripcion: "Venta de mostrador y pedidos web",
-      mostrar: puede(rol, permisos, "ventas") || puede(rol, permisos, "pedidos"),
+      descripcion: "Caja del día con PIN",
+      mostrar: puede(rol, permisos, "ventas"),
     },
     {
       key: "comprobante",
       href: "/panel/cargadedocumentos",
       label: "Cargar comprobante",
       descripcion: "Foto o archivo para el borrador",
-      mostrar: admin,
+      mostrar: rol === "administrador",
     },
   ];
 
