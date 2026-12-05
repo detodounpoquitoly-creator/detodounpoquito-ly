@@ -1,5 +1,6 @@
 import { supabaseCatalogo } from "@/lib/supabase/publico";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/theme-toggle";
 import { waContacto } from "@/lib/whatsapp";
@@ -36,8 +37,12 @@ function mezclar<T>(arr: T[]): T[] {
   return a;
 }
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ tienda?: string }> }) {
   const { sb, user, rol } = await usuarioActual();
+  const staff = rol === "vendedor" || rol === "administrador";
+  // Copia interna (Cloudflare): el equipo entra directo al tablero y los clientes siguen viendo la tienda.
+  // ?tienda=1 es la salida para que el equipo pueda mirar la tienda desde el tablero.
+  if (process.env.MODO_INTERNO === "1" && staff && (await searchParams).tienda !== "1") redirect("/tablero");
   const [p, m, c] = await Promise.all([
     traerTodo((a, b) => supabaseCatalogo().from("catalogo_web").select("*").order("categoria").order("nombre").order("id_producto").range(a, b)),
     // Los medios de pago se muestran también a invitados: se leen con el cliente admin (dato público id+nombre).
@@ -60,7 +65,6 @@ export default async function Home() {
     imagen_url: prodPorId.get(o.id_producto as number)?.imagen_url ?? null,
   }));
   const bannersAzar = mezclar(banners).slice(0, 4);
-  const staff = rol === "vendedor" || rol === "administrador";
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
       {/* flex-wrap: en el celular los botones bajan de renglón en vez de ensanchar la página */}

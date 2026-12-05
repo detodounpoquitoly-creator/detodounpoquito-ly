@@ -1,0 +1,19 @@
+{
+  "name": "DTup Interno",
+  "short_name": "DTup",
+  "description": "Tablero interno de De Todo Un Poquito",
+  "id": "/tablero",
+  "start_url": "/tablero",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fafafa",
+  "theme_color": "#0a0a0b",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

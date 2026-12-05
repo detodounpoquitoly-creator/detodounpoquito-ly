@@ -4,6 +4,9 @@
   "name": "detodounpoquito-lyclon",
   "compatibility_date": "2026-11-28",
   "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "MODO_INTERNO": "1"
+  },
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"

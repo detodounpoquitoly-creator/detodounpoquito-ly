@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, FlaskConical, HelpCircle, Camera, FileText, Gift, type LucideIcon } from "lucide-react";
+import { HardDrive, PackageCheck, Package, Boxes, ShoppingCart, Receipt, Truck, ClipboardList, Tag, Building2, Store, LogOut, UserCog, Sparkles, Palette, FlaskConical, HelpCircle, Camera, FileText, Gift, LayoutGrid, type LucideIcon } from "lucide-react";
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { SECCIONES } from "@/lib/secciones";
@@ -57,6 +57,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       <aside className="flex w-full shrink-0 flex-col overflow-y-auto border-b border-line bg-panel p-3 md:h-screen md:w-60 md:border-b-0 md:border-r">
         <div className="px-3 py-3"><p className="font-bold">De Todo Un <span className="text-accent">Poquito</span></p><p className="text-xs text-muted">{nombre} · {rol}</p></div>
         <nav className="mt-2 grid grid-cols-2 gap-1 md:flex-1 md:block md:space-y-1">
+          {/* El tablero no pasa por el menú configurable: siempre está para volver desde el panel. */}
+          <Link href="/tablero" className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold hover:bg-hover md:gap-3"><LayoutGrid size={18} />Tablero</Link>
           {items.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold hover:bg-hover md:gap-3"><Icon size={18} />{label}</Link>
           ))}
