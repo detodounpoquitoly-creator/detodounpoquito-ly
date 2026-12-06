@@ -6,9 +6,11 @@ la tienda, el panel y el tablero; cambia la URL por la que se entra y la variabl
 | Destino | Config en el repo | URL | Uso |
 |---|---|---|---|
 | **Vercel** | `vercel.json` | https://detodounpoquito.vercel.app | Deploy principal y tienda pública. Corre los cron. |
-| **Cloudflare Workers** (OpenNext) | `wrangler.jsonc`, `open-next.config.ts` | https://detodounpoquito-lyclon.<subdominio>.workers.dev | Modo interno: la portada redirige al tablero. |
+| **Cloudflare Workers** (OpenNext) | `wrangler.jsonc`, `open-next.config.ts` | https://detodounpoquito-ly.clon-c1b.workers.dev | Modo interno: la portada redirige al tablero. |
 
-> El subdominio de `workers.dev` sale de la cuenta de Cloudflare (`npx wrangler whoami` / `npx wrangler deployments list`); completarlo acá cuando se consulte.
+> Ese Worker (`detodounpoquito-ly`, cuenta `clon-c1b`) está conectado al repo de GitHub y compila solo.
+> Si la última compilación falló, el Worker sigue sirviendo la versión anterior (puede ser la plantilla
+> "Hello world" si nunca se desplegó la app): revisar Implementaciones en el panel de Cloudflare.
 
 ## Qué muestra cada URL
 
