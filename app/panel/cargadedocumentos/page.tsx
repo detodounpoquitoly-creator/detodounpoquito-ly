@@ -6,6 +6,7 @@ import BorrarBorrador from "./borrar-borrador";
 
 export const metadata = { title: "Cargar documentos | De Todo Un Poquito" };
 
+// Estilo tablero: blanco, gris y negro, sin acento de color.
 export default async function Page() {
   const { rol, sb } = await usuarioActual();
   if (rol !== "administrador") redirect("/panel");
@@ -18,32 +19,35 @@ export default async function Page() {
   const nombreProv = new Map((provs ?? []).map((p) => [p.id_proveedor, p.razon_social]));
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold">Cargar documentos</h1>
-        <p className="mt-1 text-sm text-muted">
+    <div className="mx-auto max-w-5xl space-y-8">
+      <header>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted">De Todo Un Poquito</p>
+        <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Cargar documentos</h1>
+        <p className="mt-1 max-w-2xl text-sm text-muted">
           Sacá una foto o subí el archivo. Se guarda como borrador y lo terminás de completar en la pantalla del comprobante.
         </p>
-      </div>
+      </header>
 
       <CargaDocumentos proveedores={(provs ?? []) as { id_proveedor: number; razon_social: string }[]} />
 
-      <div>
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Borradores sin terminar</h2>
+      <section>
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted">Borradores sin terminar</h2>
         {(borradores ?? []).length === 0 ? (
-          <p className="mt-2 text-sm text-muted">No hay borradores.</p>
+          <p className="mt-3 rounded-2xl border border-line bg-panel p-4 text-sm text-muted">No hay borradores.</p>
         ) : (
-          <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
+          <ul className="mt-3 divide-y divide-line rounded-2xl border border-line bg-panel">
             {(borradores ?? []).map((b) => (
-              <li key={b.id_comprobante} className="flex items-center justify-between gap-3 p-3 text-sm">
-                <span>{nombreProv.get(b.id_proveedor) ?? "—"} · {b.fecha_comprobante} · {b.numero_comprobante}</span>
-                <Link className="underline" href={`/panel/ingreso/revision/${b.id_comprobante}`}>Completar</Link>
+              <li key={b.id_comprobante} className="flex flex-wrap items-center gap-3 p-3 text-sm">
+                <span className="min-w-0 flex-1 truncate">
+                  {nombreProv.get(b.id_proveedor) ?? "—"} · {b.fecha_comprobante} · {b.numero_comprobante}
+                </span>
+                <Link className="rounded-lg border border-line px-3 py-1.5 font-medium hover:bg-hover" href={`/panel/ingreso/revision/${b.id_comprobante}`}>Completar</Link>
                 <BorrarBorrador id={b.id_comprobante} numero={b.numero_comprobante} />
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </section>
     </div>
   );
 }

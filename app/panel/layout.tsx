@@ -7,7 +7,6 @@ import { SECCIONES } from "@/lib/secciones";
 import { puede } from "@/lib/permisos";
 import { waInvitar } from "@/lib/whatsapp";
 import ThemeToggle from "@/components/theme-toggle";
-import LowStockAlert from "@/components/panel/LowStockAlert";
 
 const ICONOS: Record<string, LucideIcon> = {
   stock: Boxes, ventas: ShoppingCart, pedidos: PackageCheck, productos: Package, ofertas: Tag,
@@ -71,7 +70,6 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         </div>
       </aside>
       <main className="min-w-0 flex-1 p-4 md:p-6">
-        {rol === "administrador" && <LowStockAlert />}
         {children}
       </main>
     </div>

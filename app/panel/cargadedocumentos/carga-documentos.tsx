@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import Link from "next/link";
 import CargarLista from "../proveedores/cargar-lista";
 
 type Prov = { id_proveedor: number; razon_social: string };
@@ -84,21 +83,15 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-line bg-panel p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="text-sm">Tipo de documento
-          <select value={tipo} onChange={(e) => { setTipo(e.target.value as "comprobante" | "lista"); setMsg(""); }}
-            className="ml-2 rounded-lg border border-line bg-panel px-3 py-2">
-            <option value="comprobante">Comprobante → Ingresos</option>
-            <option value="lista">Lista de precios → Listas</option>
-          </select>
-        </label>
-        <span className="ml-auto flex flex-wrap gap-3 text-sm underline">
-          <Link href="/panel/vistas/ingresos">Ir a Ingresos</Link>
-          <Link href="/panel/vistas/lista">Ir a Listas</Link>
-          <Link href="/panel/vistas/proveedor">Ir a Proveedores</Link>
-        </span>
-      </div>
+    <div className="space-y-4 rounded-2xl border border-line bg-panel p-5 sm:p-6">
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">Tipo de documento</span>
+        <select value={tipo} onChange={(e) => { setTipo(e.target.value as "comprobante" | "lista"); setMsg(""); }}
+          className="rounded-lg border border-line bg-panel px-3 py-2">
+          <option value="comprobante">Comprobante → Ingresos</option>
+          <option value="lista">Lista de precios → Listas</option>
+        </select>
+      </label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">
           Proveedor
@@ -111,13 +104,13 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
         <div className="flex flex-wrap items-end gap-2">
           <input ref={inputRef} type="file" accept="image/*,application/pdf" capture="environment" className="hidden"
             onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
-          <button type="button" onClick={() => inputRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">
+          <button type="button" onClick={() => inputRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-hover">
             Abrir cámara / elegir archivo
           </button>
-          {file && <button type="button" onClick={descartar} className="rounded-lg border border-line px-4 py-2 text-sm">Descartar</button>}
+          {file && <button type="button" onClick={descartar} className="rounded-lg border border-line px-4 py-2 text-sm hover:bg-hover">Descartar</button>}
           {tipo === "lista" && (
             <button type="button" disabled={!prov} onClick={() => setModalLista(true)}
-              className="rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent disabled:opacity-40"
+              className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-hover disabled:opacity-40"
               title="Pegar o elegir un CSV a mano, sin leer un archivo">
               Cargar lista a mano
             </button>
@@ -126,7 +119,7 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
       </div>
 
       {preview && (
-        <div className="rounded-lg border border-line p-2">
+        <div className="rounded-xl border border-line p-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={preview} alt="Vista previa" className="mx-auto max-h-80 rounded" />
         </div>
@@ -135,7 +128,7 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
 
       {tipo === "comprobante" ? (
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={crearBorrador} disabled={busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+          <button onClick={crearBorrador} disabled={busy} className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200">
             {busy ? "Subiendo…" : "Crear borrador y completar"}
           </button>
           <span className="text-xs text-muted">Después completás tipo, número, fecha, totales e ítems, y aprobás. Los renglones se ven en Ingresos.</span>
@@ -143,15 +136,15 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
       ) : (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-3">
-            <button onClick={leerLista} disabled={busy || !file || !prov} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+            <button onClick={leerLista} disabled={busy || !file || !prov} className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200">
               {busy ? "Leyendo la lista…" : "Leer la lista y cargarla"}
             </button>
             <span className="text-xs text-muted">Se lee el archivo, se simula con las reglas de precios y se vincula a productos; no se escribe nada hasta Aplicar.</span>
           </div>
-          <p className="text-sm text-muted">Los renglones aparecen en <Link className="underline" href="/panel/vistas/lista">Listas</Link>. Si el proveedor es nuevo, crealo desde <Link className="underline" href="/panel/vistas/proveedor">Proveedores</Link>.</p>
+          <p className="text-sm text-muted">Los renglones aparecen en Listas. Si el proveedor es nuevo, crealo desde Proveedores.</p>
         </div>
       )}
-      {msg && <p className="text-sm font-semibold text-accent">{msg}</p>}
+      {msg && <p className="text-sm font-semibold">{msg}</p>}
       {modalLista && prov && (() => {
         const p = proveedores.find((x) => String(x.id_proveedor) === prov);
         if (!p) return null;

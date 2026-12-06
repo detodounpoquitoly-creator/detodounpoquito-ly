@@ -17,7 +17,7 @@ export default function BorrarBorrador({ id, numero }: { id: number; numero: str
 
   return (
     <span className="flex items-center gap-2">
-      <button onClick={borrar} className="text-red-600 underline" title="Borrar borrador e imagen (no el original de Drive)">Borrar</button>
+      <button onClick={borrar} className="rounded-lg border border-line px-3 py-1.5 font-medium text-muted hover:bg-hover" title="Borrar borrador e imagen (no el original de Drive)">Borrar</button>
       {msg && <span className="text-xs text-muted">{msg}</span>}
     </span>
   );
