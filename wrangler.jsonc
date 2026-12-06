@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "main": ".open-next/worker.js",
-  "name": "detodounpoquito-lyclon",
+  "name": "tablero",
   "compatibility_date": "2026-11-28",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
