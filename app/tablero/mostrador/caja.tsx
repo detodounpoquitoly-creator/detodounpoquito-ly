@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Delete, Eye, EyeOff, KeyRound, Lock, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Delete, Eye, EyeOff, KeyRound, Lock } from "lucide-react";
 
 type Movimiento = { id: number; hora: string; importe: number; nota: string | null; usuario: string | null };
 type Op = "+" | "-" | "×" | "÷";
@@ -60,8 +60,6 @@ export default function Caja({
   const [pinRepetir, setPinRepetir] = useState("");
   const [pinMsg, setPinMsg] = useState("");
   const [pinError, setPinError] = useState("");
-
-  const total = useMemo(() => fondo + movs.reduce((s, m) => s + m.importe, 0), [fondo, movs]);
 
   function resultadoActual(): number {
     const actual = aNumero(valor);
@@ -142,17 +140,6 @@ export default function Caja({
     setMsg(`${money(importe)} anotado.`);
     borrar();
     setNota("");
-  }
-
-  async function borrarMovimiento(m: Movimiento) {
-    if (!window.confirm(`¿Borrar ${money(m.importe)} de las ${horaCorta(m.hora)}?`)) return;
-    const res = await fetch(`/api/caja/movimientos/${m.id}`, { method: "DELETE" });
-    if (!res.ok) {
-      const r = (await res.json().catch(() => ({}))) as { error?: string };
-      return setError(r.error ?? "No se pudo borrar el movimiento.");
-    }
-    setMovs((xs) => xs.filter((x) => x.id !== m.id));
-    setMsg("Movimiento borrado.");
   }
 
   async function guardarFondo() {
@@ -243,10 +230,6 @@ export default function Caja({
             </button>
           )}
         </div>
-        <div className="mt-3 flex items-baseline justify-between border-t border-line pt-3">
-          <span className="text-sm font-semibold text-muted">Total del día</span>
-          <span className="text-2xl font-bold tabular-nums">{money(total)}</span>
-        </div>
       </section>
 
       {(msg || error) && (
@@ -293,14 +276,6 @@ export default function Caja({
                   </span>
                   {m.nota && <span className="block truncate text-xs text-muted">{m.nota}</span>}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => borrarMovimiento(m)}
-                  className="grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
-                  aria-label={`Borrar movimiento de ${money(m.importe)}`}
-                >
-                  <Trash2 size={16} />
-                </button>
               </li>
             ))}
           </ul>
