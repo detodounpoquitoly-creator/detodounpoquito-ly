@@ -113,6 +113,22 @@ await caso("columnas por cabecera (sin tildes ni mayúsculas) o por letra/númer
   assert.deepEqual(resolverColumnas(f, sinCab), { desde: 1, codigo: 0, descripcion: 1, precio: 2, descuento: -1, precioSugerido: -1, kg: -1 });
 });
 
+await caso("cabecera no está en la fila 1: se busca por nombre y tolera encabezados partidos", () => {
+  // Lista tipo Nestlé: títulos arriba y el encabezado cortado en dos renglones por el OCR.
+  const filas = [
+    ["LISTA DE PRECIOS N. 116 / NG"],
+    ["VIGENCIA 18 de Diciembre de 2026"],
+    ["PRODUCTO", "CODIGO", "PESO (KGS)", "UNIDADES POR BULTO", "PRECIO LISTA (POR BULTO", "PRECIO LISTA (POR UNIDAD", "PRECIO SUGERIDO AL PUBLICO"],
+    ["", "", "", "", "(SIN IVA)", "(SIN IVA)", "POR UNIDAD"],
+    ["Alimento Perro 15kg", "123", "15", "1", "1000", "900", "1500"],
+  ];
+  const m = {
+    ...MAPEO, columna_codigo: "CODIGO", columna_descripcion: "PRODUCTO", columna_descuento: null,
+    columna_precio: "PRECIO LISTA (POR UNIDAD SIN IVA)", columna_kg: "PESO (KGS)", columna_precio_sugerido: "PRECIO SUGERIDO AL PUBLICO POR UNIDAD",
+  };
+  assert.deepEqual(resolverColumnas(filas, m), { desde: 4, codigo: 1, descripcion: 0, precio: 5, descuento: -1, precioSugerido: 6, kg: 2 });
+});
+
 await caso("simulación: aplica las reglas a cada fila y no escribe nada", async () => {
   const { sb, log } = clienteFalso(responder());
   const r = await importarLista(sb, entrada);

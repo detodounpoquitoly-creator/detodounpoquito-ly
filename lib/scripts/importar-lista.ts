@@ -214,19 +214,65 @@ export function parsearNumero(v: string | undefined): number | null {
 
 const letraAIndice = (l: string) => [...l.toUpperCase()].reduce((a, ch) => a * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
 const normCab = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+const palabrasCab = (t: string) => normCab(t).replace(/[^a-z0-9%]+/g, " ").trim().split(/\s+/).filter(Boolean);
+
+// Parecido entre una celda de cabecera y el nombre pedido. El OCR parte los encabezados en varias líneas
+// ("PRECIO LISTA (POR UNIDAD" / "SIN IVA)") y agrega títulos arriba, así que no alcanza con igualdad exacta.
+const puntajeCab = (celda: string, pedida: string) => {
+  const a = normCab(celda), b = normCab(pedida);
+  if (!a || !b) return 0;
+  if (a === b) return 4;
+  if (a.startsWith(b) || b.startsWith(a)) return 3;
+  if (b.length >= 8 && (a.includes(b) || b.includes(a))) return 2;
+  const ta = new Set(palabrasCab(celda));
+  const comunes = palabrasCab(pedida).filter((p) => ta.has(p)).length;
+  return comunes >= 2 ? 1 : 0;
+};
+
+// La mejor celda de la cabecera para un nombre pedido (0 si no hay parecido).
+const mejorCelda = (cab: string[], c: string | null | undefined) => {
+  if (!c) return -1;
+  let mejor = -1, mejorPuntaje = 0;
+  cab.forEach((x, i) => {
+    const p = puntajeCab(x, c);
+    if (p > mejorPuntaje) { mejor = i; mejorPuntaje = p; }
+  });
+  return mejor;
+};
 
 // Las columnas de configuraciones_mapeo pueden ser el nombre de la cabecera, un número (1 = primera) o una letra (A).
-// Si descripción y precio se encuentran por nombre, fila_inicio es la fila de cabecera; si no, es la primera fila de datos.
+// La fila de cabecera se busca en las primeras filas (las listas traen títulos antes): la que mejor coincide
+// con los nombres pedidos, exigiendo descripción y precio. Si no hay nombres, se resuelve por posición.
 export function resolverColumnas(filas: string[][], m: Mapeo) {
   const ini = Math.max(1, m.fila_inicio ?? 1);
-  const cab = (filas[ini - 1] ?? []).map(normCab);
-  const porNombre = (c: string | null | undefined) => (c ? cab.indexOf(normCab(c)) : -1);
+  const pedidas = [m.columna_descripcion, m.columna_precio, m.columna_codigo, m.columna_descuento, m.columna_precio_sugerido, m.columna_kg];
+  let cabecera = -1, mejorPuntaje = 0;
+  for (let i = 0; i < Math.min(filas.length, 60); i++) {
+    const cab = (filas[i] ?? []).map(normCab);
+    if (mejorCelda(cab, m.columna_descripcion) < 0 || mejorCelda(cab, m.columna_precio) < 0) continue;
+    const puntaje = pedidas.reduce((n, c) => n + (mejorCelda(cab, c) >= 0 ? 1 : 0), 0);
+    if (puntaje > mejorPuntaje) { cabecera = i; mejorPuntaje = puntaje; }
+  }
+  const conCabecera = cabecera >= 0;
+  const cab = conCabecera ? (filas[cabecera] ?? []).map(normCab) : [];
+  const porNombre = (c: string | null | undefined) => (conCabecera ? mejorCelda(cab, c) : -1);
   const porPosicion = (c: string | null | undefined) =>
     !c ? -1 : /^\d+$/.test(c.trim()) ? Number(c) - 1 : /^[a-z]{1,2}$/i.test(c.trim()) ? letraAIndice(c.trim()) : -1;
-  const conCabecera = porNombre(m.columna_descripcion) >= 0 && porNombre(m.columna_precio) >= 0;
   const idx = (c: string | null | undefined) => (conCabecera ? porNombre(c) : porPosicion(c));
+  let desde = conCabecera ? cabecera + 1 : ini - 1; // índice 0-based de la primera fila de datos
+  if (conCabecera) {
+    // Salta las líneas de continuación de la cabecera (el OCR parte los nombres en dos renglones) y las vacías.
+    const iDesc = mejorCelda(cab, m.columna_descripcion), iPrecio = mejorCelda(cab, m.columna_precio);
+    while (desde < filas.length) {
+      const f = filas[desde];
+      const desc = (f[iDesc] ?? "").trim();
+      const p = iPrecio >= 0 ? parsearNumero(f[iPrecio] ?? "") : null;
+      if (desc || p !== null) break;
+      desde++;
+    }
+  }
   return {
-    desde: conCabecera ? ini : ini - 1, // índice 0-based de la primera fila de datos
+    desde,
     codigo: idx(m.columna_codigo), descripcion: idx(m.columna_descripcion),
     precio: idx(m.columna_precio), descuento: idx(m.columna_descuento),
     precioSugerido: idx(m.columna_precio_sugerido), kg: idx(m.columna_kg),
