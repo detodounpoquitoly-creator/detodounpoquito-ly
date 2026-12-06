@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
-:root { --bg:#fafafa; --panel:#ffffff; --fg:#0a0a0b; --muted:#6b6b73; --line:#e5e5e8; --accent:#dc2626; --accent-fg:#ffffff; --hover:#f0f0f2; }
-.dark { --bg:#0a0a0b; --panel:#111113; --fg:#fafafa; --muted:#9a9aa3; --line:#232327; --accent:#ef4444; --accent-fg:#ffffff; --hover:#1a1a1d; }
+:root { --bg:#fafafa; --panel:#ffffff; --fg:#0a0a0b; --muted:#6b6b73; --line:#e5e5e8; --accent:#111111; --accent-fg:#ffffff; --hover:#f0f0f2; }
+.dark { --bg:#0a0a0b; --panel:#111113; --fg:#fafafa; --muted:#9a9aa3; --line:#232327; --accent:#fafafa; --accent-fg:#0a0a0b; --hover:#1a1a1d; }
 @theme inline { --color-bg:var(--bg); --color-panel:var(--panel); --color-fg:var(--fg); --color-muted:var(--muted); --color-line:var(--line); --color-accent:var(--accent); --color-accent-fg:var(--accent-fg); --color-hover:var(--hover); }
 body { background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
 

@@ -31,7 +31,7 @@ export default function BotonControlado({ id }: { id: string }) {
         className="rounded border border-line px-2 py-0.5 text-xs hover:bg-black/5 disabled:opacity-50">
         {ocupado ? "…" : "Controlado"}
       </button>
-      {error && <span className="text-xs text-red-600">{error}</span>}
+      {error && <span className="text-xs text-neutral-600">{error}</span>}
     </>
   );
 }

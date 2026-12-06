@@ -9,25 +9,25 @@ export const TOKENS = {
   // COLOR SEMANTIC
   // ============================================
   colors: {
-    // Primary: blue, used for CTAs, active states, accents
-    primary: '#2563eb',
-    primary_light: '#dbeafe',
-    primary_dark: '#1e40af',
+    // Mono: blanco, gris y negro (sin acentos de color).
+    primary: '#171717',
+    primary_light: '#f5f5f5',
+    primary_dark: '#0a0a0a',
 
-    // Success: green, confirmations, approved states
-    success: '#16a34a',
-    success_light: '#dcfce7',
-    success_dark: '#15803d',
+    // Success: se distingue por el tono neutro claro, no por color.
+    success: '#171717',
+    success_light: '#f5f5f5',
+    success_dark: '#0a0a0a',
 
-    // Warning: orange, attention, caution, pending
-    warning: '#ea580c',
-    warning_light: '#fed7aa',
-    warning_dark: '#c2410c',
+    // Warning: gris medio.
+    warning: '#525252',
+    warning_light: '#e5e5e5',
+    warning_dark: '#262626',
 
-    // Error: red, destruction, failures, alerts
-    error: '#dc2626',
-    error_light: '#fee2e2',
-    error_dark: '#b91c1c',
+    // Error: negro pleno (máximo contraste).
+    error: '#171717',
+    error_light: '#f5f5f5',
+    error_dark: '#0a0a0a',
 
     // Neutral scale
     neutral: {
@@ -45,7 +45,7 @@ export const TOKENS = {
     },
 
     // Alias: match existing Tailwind config
-    accent: '#2563eb', // = primary
+    accent: '#171717', // = primary
     line: '#e5e5e5', // = neutral-200
     panel: '#fafafa', // = neutral-50 (light mode), neutral-900 (dark)
     muted: '#737373', // = neutral-500

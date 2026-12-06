@@ -11,7 +11,7 @@ type Fila = {
 };
 
 const money = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n) || 0);
-const btn: React.CSSProperties = { border: '1px solid #1d4ed8', background: '#2563eb', color: '#fff', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
+const btn: React.CSSProperties = { border: '1px solid #171717', background: '#171717', color: '#fff', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
 
 export default function CostosComprobantes() {
   const supabase = useMemo(() => supabaseBrowser(), []);
@@ -117,9 +117,9 @@ export default function CostosComprobantes() {
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', margin: '0 0 12px' }}>
         <span style={{ fontSize: 13, color: '#4b5563' }}>{visibles.length} en pantalla · {selVisibles.length} tildados</span>
-        <button onClick={() => tildarVisibles(true)} style={{ ...btn, background: '#fff', color: '#1d4ed8' }}>Tildar los {visibles.length}</button>
-        <button onClick={() => tildarVisibles(false)} style={{ ...btn, background: '#fff', color: '#1d4ed8' }}>Destildar</button>
-        {(desde || hasta || proveedor || q) ? <button onClick={() => { setQ(''); setProveedor(''); setDesde(''); setHasta(''); }} style={{ ...btn, background: '#fff', color: '#1d4ed8' }}>Limpiar filtros</button> : null}
+        <button onClick={() => tildarVisibles(true)} style={{ ...btn, background: '#fff', color: '#171717' }}>Tildar los {visibles.length}</button>
+        <button onClick={() => tildarVisibles(false)} style={{ ...btn, background: '#fff', color: '#171717' }}>Destildar</button>
+        {(desde || hasta || proveedor || q) ? <button onClick={() => { setQ(''); setProveedor(''); setDesde(''); setHasta(''); }} style={{ ...btn, background: '#fff', color: '#171717' }}>Limpiar filtros</button> : null}
         <button style={{ ...btn, marginLeft: 'auto' }} disabled={busy} onClick={aplicar}>Cargar costos ({selVisibles.length})</button>
       </div>
       {sel.size > selVisibles.length && (
@@ -127,8 +127,8 @@ export default function CostosComprobantes() {
           Hay {sel.size - selVisibles.length} tildados fuera del filtro: no se van a cargar.
         </p>
       )}
-      {msg && <p style={{ color: msg.startsWith('Error') ? '#b91c1c' : '#047857', fontWeight: 600 }}>{msg}</p>}
-      <p style={{ color: '#6b7280', fontSize: 13, margin: '0 0 8px' }}>
+      {msg && <p style={{ color: msg.startsWith('Error') ? '#171717' : '#525252', fontWeight: 600 }}>{msg}</p>}
+      <p style={{ color: '#737373', fontSize: 13, margin: '0 0 8px' }}>
         Se tildan <b>todos</b> los renglones con diferencia (incluidos los que no tienen costo). La base aplica las subidas y los costos vacíos; las <b>bajas</b> requieren decisión y quedan marcadas como tal.
       </p>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
@@ -146,18 +146,18 @@ export default function CostosComprobantes() {
               <tr key={f.id_producto} style={{ borderBottom: '1px solid #e5e7eb', background: sospechosa(f) ? '#fef2f2' : undefined }}>
                 <td style={{ padding: 6 }}><input type="checkbox" checked={sel.has(f.id_producto)} onChange={() => toggle(f.id_producto)} /></td>
                 <td style={{ padding: 6 }}>{f.nombre}</td>
-                <td style={{ padding: 6, color: '#6b7280' }}>{f.proveedor} · {f.numero_comprobante} · {f.fecha_comprobante}</td>
+                <td style={{ padding: 6, color: '#737373' }}>{f.proveedor} · {f.numero_comprobante} · {f.fecha_comprobante}</td>
                 <td style={{ padding: 6, textAlign: 'right' }}>{base(f) > 0 ? money(base(f)) : 'sin costo'}</td>
-                <td style={{ padding: 6, textAlign: 'right', color: '#6b7280' }}>{(f.descuento_pct ?? 0) > 0 ? `${f.descuento_pct} %` : '—'}</td>
+                <td style={{ padding: 6, textAlign: 'right', color: '#737373' }}>{(f.descuento_pct ?? 0) > 0 ? `${f.descuento_pct} %` : '—'}</td>
                 <td style={{ padding: 6, textAlign: 'right', fontWeight: 600 }}>{money(f.costo_comprobante)}</td>
-                <td style={{ padding: 6, textAlign: 'right', color: p === null ? '#6b7280' : p > 0 ? '#b91c1c' : '#047857' }}>
+                <td style={{ padding: 6, textAlign: 'right', color: p === null ? '#737373' : p > 0 ? '#171717' : '#525252' }}>
                   {p === null ? 'nuevo' : `${p > 0 ? '+' : ''}${p.toFixed(1)}%`}
                   {esBaja(f) ? <span style={{ display: 'block', fontSize: 11, color: '#92400e' }}>baja · requiere decisión</span> : null}
                 </td>
               </tr>
             );
           })}
-          {visibles.length === 0 && <tr><td colSpan={7} style={{ padding: 12, color: '#6b7280' }}>No hay productos para mostrar.</td></tr>}
+          {visibles.length === 0 && <tr><td colSpan={7} style={{ padding: 12, color: '#737373' }}>No hay productos para mostrar.</td></tr>}
         </tbody>
       </table>
     </div>

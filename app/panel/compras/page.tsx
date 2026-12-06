@@ -91,7 +91,7 @@ export default function ComprobantesPage() {
         <h1 className="text-xl font-semibold">Comprobantes</h1>
         <button className={BTN + " bg-accent text-accent-fg border-transparent"} onClick={() => setNuevo(true)}>Cargar comprobante</button>
       </div>
-      {msg && <p className={`text-sm ${msg.startsWith("✓") ? "text-green-600" : "text-muted"}`}>{msg}</p>}
+      {msg && <p className={`text-sm ${msg.startsWith("✓") ? "text-neutral-600" : "text-muted"}`}>{msg}</p>}
 
       {nuevo && (
         <NuevoComprobante onCerrar={() => setNuevo(false)} onListo={() => { cargar(); setMsg("✓ Comprobante cargado."); }} />

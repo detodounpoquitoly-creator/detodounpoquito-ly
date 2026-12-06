@@ -112,7 +112,7 @@ export default async function ProveedoresVista({ searchParams }: { searchParams:
           </div>
 
           <h3 className="font-semibold mt-6 mb-1">Drive: carpeta de comprobantes</h3>
-          {errorDrive && <p className="text-sm text-red-700">{errorDrive}</p>}
+          {errorDrive && <p className="text-sm text-neutral-700">{errorDrive}</p>}
           {!errorDrive && carpetasDrive.length === 0 && <p className="text-sm text-gray-500">No hay carpeta en Proveedores que coincida con este nombre.</p>}
           {carpetasDrive.map((c) => (
             <div key={c.nombre} className="mb-3">

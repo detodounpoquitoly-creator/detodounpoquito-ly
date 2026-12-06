@@ -55,10 +55,10 @@ export default function BorrarComprobante({ id, onListo }: { id: number; onListo
 
   return (
     <span className="inline-flex flex-col items-end gap-1">
-      <button type="button" onClick={abrir} disabled={cargando || !!confirmar} className={btn + " text-xs text-red-600"}>
+      <button type="button" onClick={abrir} disabled={cargando || !!confirmar} className={btn + " text-xs text-neutral-600"}>
         {cargando && !confirmar ? "…" : "Borrar"}
       </button>
-      {error && <span role="alert" className="max-w-[16rem] text-right text-xs text-red-600">{error}</span>}
+      {error && <span role="alert" className="max-w-[16rem] text-right text-xs text-neutral-600">{error}</span>}
       {confirmar && (
         <span className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <span role="dialog" aria-modal="true" aria-label="Confirmar borrado" className="block max-h-[85vh] w-full max-w-lg space-y-2 overflow-y-auto whitespace-normal rounded-xl border border-line bg-panel p-4 text-left text-sm">
@@ -87,7 +87,7 @@ export default function BorrarComprobante({ id, onListo }: { id: number; onListo
                 )}
                 {p.costos_aplicados && <span className="block text-muted">Los costos y precios de los productos no cambian al borrar.</span>}
                 {p.aviso && <span className="block font-semibold text-accent">{p.aviso}</span>}
-                {p.bloqueo && <span className="block font-semibold text-red-600">No se puede borrar: {p.bloqueo}</span>}
+                {p.bloqueo && <span className="block font-semibold text-neutral-600">No se puede borrar: {p.bloqueo}</span>}
               </>
             ) : (
               <span className="block">
@@ -99,7 +99,7 @@ export default function BorrarComprobante({ id, onListo }: { id: number; onListo
             <span className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setConfirmar(null)} disabled={cargando} className={btn}>Cancelar</button>
               {!p?.bloqueo && (
-                <button type="button" onClick={borrar} disabled={cargando} className="rounded-md bg-red-600 px-3 py-2 font-medium text-white hover:bg-red-700 disabled:opacity-50">
+                <button type="button" onClick={borrar} disabled={cargando} className="rounded-md bg-neutral-600 px-3 py-2 font-medium text-white hover:bg-neutral-700 disabled:opacity-50">
                   {cargando ? "Borrando…" : "Sí, borrar"}
                 </button>
               )}

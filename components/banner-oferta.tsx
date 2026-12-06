@@ -25,18 +25,18 @@ export default function BannerOferta({ b }: { b: BannerOferta }) {
   const ahorro = antes && antes > b.precio_oferta ? antes - b.precio_oferta : 0;
   const pct = antes && ahorro ? Math.round((ahorro / antes) * 100) : 0;
   return (
-    <article className="group relative isolate flex aspect-[4/5] flex-col justify-end overflow-hidden rounded-[1.75rem] bg-accent text-white shadow-lg shadow-accent/25 ring-2 ring-white/80 transition duration-300 hover:-translate-y-1 hover:shadow-xl motion-reduce:transition-none motion-reduce:hover:translate-y-0 dark:ring-white/10">
+    <article className="group relative isolate flex aspect-[4/5] flex-col justify-end overflow-hidden rounded-[1.75rem] bg-accent text-accent-fg shadow-lg shadow-accent/25 ring-2 ring-white/80 transition duration-300 hover:-translate-y-1 hover:shadow-xl motion-reduce:transition-none motion-reduce:hover:translate-y-0 dark:ring-white/10">
       {b.imagen_url ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={b.imagen_url} alt="" loading="lazy" className="absolute inset-0 -z-20 size-full bg-white object-cover transition duration-500 group-hover:scale-105 motion-reduce:transition-none" />
       ) : (
-        <div aria-hidden className="absolute inset-0 -z-20 bg-linear-to-br from-accent to-rose-800" />
+        <div aria-hidden className="absolute inset-0 -z-20 bg-linear-to-br from-accent to-neutral-800" />
       )}
       {/* Degradé para que el texto se lea sobre cualquier foto */}
       <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/45 to-black/5" />
 
       {pct > 0 && (
-        <span className="absolute left-2 top-2 -rotate-6 rounded-full bg-yellow-300 px-2.5 py-1 text-xs font-black text-neutral-900 shadow-md transition-transform duration-300 group-hover:rotate-0 motion-reduce:transition-none">
+        <span className="absolute left-2 top-2 -rotate-6 rounded-full bg-neutral-300 px-2.5 py-1 text-xs font-black text-neutral-900 shadow-md transition-transform duration-300 group-hover:rotate-0 motion-reduce:transition-none">
           -{pct}%
         </span>
       )}

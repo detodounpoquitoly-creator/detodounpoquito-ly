@@ -57,7 +57,7 @@ export default async function Ventas({ searchParams }: { searchParams: Promise<{
         <nav className="flex flex-wrap gap-2" aria-label="Secciones de ventas">
           {visibles.map((t) => (
             <Link key={t.id} href={tabHref(t.id)}
-              className={`rounded-md px-3 py-1.5 text-sm ${tab.id === t.id ? "bg-accent font-semibold text-white" : "border border-line bg-panel hover:bg-hover"}`}>
+              className={`rounded-md px-3 py-1.5 text-sm ${tab.id === t.id ? "bg-accent font-semibold text-accent-fg" : "border border-line bg-panel hover:bg-hover"}`}>
               {t.label}
             </Link>
           ))}

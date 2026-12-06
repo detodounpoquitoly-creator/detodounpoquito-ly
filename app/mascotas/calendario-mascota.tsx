@@ -14,11 +14,11 @@ export type Cuidado = {
 
 // Tipos con lo que se sugiere al elegirlos (se puede cambiar todo).
 export const TIPOS: Record<string, { emoji: string; label: string; dias: number | null; color: string }> = {
-  pipeta: { emoji: "💧", label: "Pipeta", dias: 30, color: "bg-sky-500" },
-  bano: { emoji: "🛁", label: "Baño", dias: 30, color: "bg-cyan-500" },
-  antiparasitario: { emoji: "💊", label: "Antiparasitario", dias: 90, color: "bg-violet-500" },
-  vacuna: { emoji: "💉", label: "Vacuna", dias: 365, color: "bg-rose-500" },
-  unas: { emoji: "✂️", label: "Corte de uñas", dias: 30, color: "bg-amber-500" },
+  pipeta: { emoji: "💧", label: "Pipeta", dias: 30, color: "bg-neutral-500" },
+  bano: { emoji: "🛁", label: "Baño", dias: 30, color: "bg-neutral-500" },
+  antiparasitario: { emoji: "💊", label: "Antiparasitario", dias: 90, color: "bg-neutral-500" },
+  vacuna: { emoji: "💉", label: "Vacuna", dias: 365, color: "bg-neutral-500" },
+  unas: { emoji: "✂️", label: "Corte de uñas", dias: 30, color: "bg-neutral-500" },
   otro: { emoji: "📌", label: "Otro", dias: null, color: "bg-neutral-500" },
 };
 

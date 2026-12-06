@@ -31,7 +31,7 @@ export default function ComprobantesAdmin({ initialData }: { initialData: Compro
         </div>
         <div className="bg-slate-700 p-4 rounded">
           <div className="text-sm text-gray-400">Sin vincular</div>
-          <div className="text-2xl font-bold text-orange-400">{sinVincular}</div>
+          <div className="text-2xl font-bold text-neutral-400">{sinVincular}</div>
         </div>
       </div>
 

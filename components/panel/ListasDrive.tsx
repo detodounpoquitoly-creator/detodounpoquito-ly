@@ -58,7 +58,7 @@ export function ListasDrive() {
         </span>
       </div>
 
-      {error && <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && <p className="rounded-lg border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700">{error}</p>}
 
       {acciones && (
         <div className="space-y-2">
@@ -83,7 +83,7 @@ export function ListasDrive() {
                     <td className="p-2">{a.accion}</td>
                     <td className="p-2 text-muted">{a.detalle}</td>
                     <td className="p-2">
-                      {a.ok === false ? <span className="text-red-600">{a.error ?? "Error"}</span> : a.ok ? "OK" : "—"}
+                      {a.ok === false ? <span className="text-neutral-600">{a.error ?? "Error"}</span> : a.ok ? "OK" : "—"}
                     </td>
                   </tr>
                 ))}

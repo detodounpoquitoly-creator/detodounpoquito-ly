@@ -14,7 +14,7 @@ type Comp = {
 const money = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n) || 0);
 const num = (n: number) => new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(Number(n) || 0);
 
-const btn: React.CSSProperties = { border: '1px solid #1d4ed8', background: '#2563eb', color: '#fff', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
+const btn: React.CSSProperties = { border: '1px solid #171717', background: '#171717', color: '#fff', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
 const btn2: React.CSSProperties = { border: '1px solid #9ca3af', background: '#fff', color: '#111827', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
 
 export default function RevisionComprobantes() {
@@ -138,7 +138,7 @@ export default function RevisionComprobantes() {
     border: '1px solid #d1d5db', padding: '8px 14px', cursor: 'pointer', borderRadius: 8, fontSize: 14,
     background: tab === t ? '#111827' : '#fff', color: tab === t ? '#fff' : '#111827',
   });
-  const check = (ok: boolean): React.CSSProperties => ({ color: ok ? '#15803d' : '#b91c1c', fontWeight: 700 });
+  const check = (ok: boolean): React.CSSProperties => ({ color: ok ? '#525252' : '#171717', fontWeight: 700 });
   const box: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontSize: 14, cursor: 'pointer' };
 
   return (
@@ -159,7 +159,7 @@ export default function RevisionComprobantes() {
         <div style={{ width: 320, maxHeight: '80vh', overflowY: 'auto', border: '1px solid #e5e7eb', borderRadius: 8 }}>
           {visibles.map((c) => (
             <div key={c.id_comprobante} onClick={() => setSelId(c.id_comprobante)}
-              style={{ padding: 10, borderBottom: '1px solid #e5e7eb', cursor: 'pointer', background: c.id_comprobante === selId ? '#dbeafe' : '#fff' }}>
+              style={{ padding: 10, borderBottom: '1px solid #e5e7eb', cursor: 'pointer', background: c.id_comprobante === selId ? '#f0f0f2' : '#fff' }}>
               <div style={{ fontWeight: 600, fontSize: 14 }}>{c.proveedor || 'Sin proveedor'}</div>
               <div style={{ fontSize: 12, color: '#4b5563' }}>{c.tipo_comprobante} {c.numero_comprobante}</div>
               <div style={{ fontSize: 12, color: '#4b5563' }}>{c.fecha_comprobante} - {money(c.total_comprobante)}</div>

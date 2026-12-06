@@ -40,7 +40,7 @@ export default function CeldaEdit({ valor, tipo = "texto", opciones, onGuardar, 
           onBlur={(e) => { if (e.target.value !== (tipo === "fecha" ? base.slice(0, 10) : base)) guardar(e.target.value); }}
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
       )}
-      {ok && <span className="text-green-600" title="Guardado">✓</span>}
+      {ok && <span className="text-neutral-600" title="Guardado">✓</span>}
       {err && <span className="text-accent" title={err}>⚠ {err.slice(0, 48)}</span>}
     </span>
   );

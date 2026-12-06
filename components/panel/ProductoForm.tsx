@@ -45,7 +45,7 @@ type Sugerencia = Base & { envases: Record<number, number>; costoBolsa: number; 
 const label = "block text-xs font-medium text-muted mb-1";
 const inputCls = "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 const tarjeta = "rounded-xl border border-line bg-panel p-5 space-y-4";
-const btnPrimario = "rounded-md bg-accent px-5 py-2 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-40";
+const btnPrimario = "rounded-md bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent/90 disabled:opacity-40";
 const btnSecundario = "rounded-md border border-line px-5 py-2 text-sm font-semibold hover:bg-hover disabled:opacity-40";
 
 const generarCodigo = () => Array.from(crypto.getRandomValues(new Uint8Array(4))).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join("");
@@ -95,9 +95,9 @@ function FilaFraccion({ frac, idProductoPadre, sug, onGuardar, onEliminar }: {
 
   if (frac.guardada) {
     return (
-      <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm">
-        <span className="font-medium text-green-800">✓ {f.nombre}</span>
-        <span className="text-xs text-green-600">{f.cantidad} · costo ${Number(f.costo).toLocaleString("es-AR")} · ${Number(f.precioPublico).toLocaleString("es-AR")}</span>
+      <div className="flex items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-2 text-sm">
+        <span className="font-medium text-neutral-800">✓ {f.nombre}</span>
+        <span className="text-xs text-neutral-600">{f.cantidad} · costo ${Number(f.costo).toLocaleString("es-AR")} · ${Number(f.precioPublico).toLocaleString("es-AR")}</span>
       </div>
     );
   }
@@ -137,9 +137,9 @@ function FilaFraccion({ frac, idProductoPadre, sug, onGuardar, onEliminar }: {
         <Campo titulo="Precio público"><input className={inputCls} type="number" min="0" step="0.01" value={f.precioPublico} onChange={num("precioPublico")} /></Campo>
         <Campo titulo="Precio reventa"><input className={inputCls} type="number" min="0" step="0.01" value={f.precioReventa} onChange={num("precioReventa")} /></Campo>
       </div>
-      {err &&<p className="text-xs text-red-500">{err}</p>}
+      {err &&<p className="text-xs text-neutral-500">{err}</p>}
       <div className="flex gap-2">
-        <button className="rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:bg-accent/90 disabled:opacity-40" onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : "Guardar fracción"}</button>
+        <button className="rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-accent-fg hover:bg-accent/90 disabled:opacity-40" onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : "Guardar fracción"}</button>
         <button className="rounded-md border border-line px-4 py-1.5 text-xs hover:bg-hover" onClick={() => onEliminar(frac.id)}>Quitar</button>
       </div>
     </div>
@@ -281,9 +281,9 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
     const sug: Sugerencia = { ...base, envases, costoBolsa: creado.costo_unitario, contenidoBolsa: creado.cantidad_fraccion, categoria: d.categoria, tipoFraccion: creado.tipo_fraccion, margenes };
     return (
       <div className="max-w-2xl space-y-4">
-        <div className="rounded-xl border border-green-200 bg-green-50 p-4">
-          <p className="text-sm font-semibold text-green-800">✓ Producto creado: {creado.nombre}</p>
-          <p className="mt-0.5 text-xs text-green-600">Presentación: {creado.cantidad_fraccion} {creado.tipo_fraccion} · Costo: ${creado.costo_unitario.toLocaleString("es-AR")}</p>
+        <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
+          <p className="text-sm font-semibold text-neutral-800">✓ Producto creado: {creado.nombre}</p>
+          <p className="mt-0.5 text-xs text-neutral-600">Presentación: {creado.cantidad_fraccion} {creado.tipo_fraccion} · Costo: ${creado.costo_unitario.toLocaleString("es-AR")}</p>
         </div>
         <section className={tarjeta}>
           <div className="flex items-center justify-between">
@@ -293,7 +293,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
               + Agregar fracción
             </button>
           </div>
-          {avisoFracc && <p className="text-xs text-red-500">{avisoFracc}</p>}
+          {avisoFracc && <p className="text-xs text-neutral-500">{avisoFracc}</p>}
           {fracciones.length === 0 && <p className="text-sm text-muted">Todavía no hay fracciones. Agregá la primera (1 {creado.tipo_fraccion}, 3, 5…).</p>}
           <div className="space-y-3">
             {fracciones.map((f) => (
@@ -449,7 +449,7 @@ export default function ProductoForm({ vista = "stock", idItem, nombreInicial = 
         </div>
       </section>
 
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-neutral-500">{error}</p>}
       <div className="flex gap-3">
         <button className={btnSecundario} onClick={() => salir()}>Cancelar</button>
         <button className={btnPrimario} onClick={guardar} disabled={guardando}>

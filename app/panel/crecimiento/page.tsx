@@ -68,9 +68,9 @@ export default async function Crecimiento({ searchParams }: { searchParams: Prom
           ))}
         </div>
       </div>
-      {ok && <p className="rounded-lg bg-green-100 px-4 py-2 text-sm text-green-900">{ok}</p>}
-      {error && <p className="rounded-lg bg-red-100 px-4 py-2 text-sm text-red-900">{error}</p>}
-      {falta && <p className="rounded-lg bg-red-100 px-4 py-2 text-sm text-red-900">Falta aplicar la migración 20261025_crecimiento_organico.sql en Supabase ({falta.message}).</p>}
+      {ok && <p className="rounded-lg bg-neutral-100 px-4 py-2 text-sm text-neutral-900">{ok}</p>}
+      {error && <p className="rounded-lg bg-neutral-100 px-4 py-2 text-sm text-neutral-900">{error}</p>}
+      {falta && <p className="rounded-lg bg-neutral-100 px-4 py-2 text-sm text-neutral-900">Falta aplicar la migración 20261025_crecimiento_organico.sql en Supabase ({falta.message}).</p>}
 
       {met && (
         <section className="grid grid-cols-2 gap-3 md:grid-cols-4">

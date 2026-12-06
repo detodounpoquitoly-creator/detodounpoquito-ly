@@ -45,10 +45,10 @@ interface ProductoBusqueda {
 }
 
 const ESTADO_COLOR: Record<string, string> = {
-  COINCIDENCIA: "text-green-600 dark:text-green-400",
-  PENDIENTE: "text-amber-600",
-  SIN_COINCIDENCIA: "text-red-600",
-  NUEVO_PRODUCTO: "text-blue-600",
+  COINCIDENCIA: "text-neutral-600 dark:text-neutral-400",
+  PENDIENTE: "text-neutral-600",
+  SIN_COINCIDENCIA: "text-neutral-600",
+  NUEVO_PRODUCTO: "text-neutral-600",
 };
 
 export default function EditarComprobante({
@@ -278,7 +278,7 @@ export default function EditarComprobante({
             <button onClick={guardarHeader} disabled={guardando} className={btnPrimary}>
               {guardando ? "Guardando…" : "Guardar comprobante"}
             </button>
-            {guardadoOk && <span className="text-sm text-green-600 dark:text-green-400">✓ Guardado</span>}
+            {guardadoOk && <span className="text-sm text-neutral-600 dark:text-neutral-400">✓ Guardado</span>}
           </div>
 
           {/* Ítems */}
@@ -316,12 +316,12 @@ export default function EditarComprobante({
                       {/* Producto vinculado */}
                       {item.id_producto && item.nombre_producto && (
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs rounded-full bg-green-500/10 text-green-700 dark:text-green-400 px-2 py-0.5 font-medium">
+                          <span className="text-xs rounded-full bg-neutral-500/10 text-neutral-700 dark:text-neutral-400 px-2 py-0.5 font-medium">
                             {item.nombre_producto}
                           </span>
                           {/* Comparación de costos */}
                           {costoDiferente && (
-                            <span className="text-xs rounded-full bg-amber-500/10 text-amber-700 px-2 py-0.5 font-medium">
+                            <span className="text-xs rounded-full bg-neutral-500/10 text-neutral-700 px-2 py-0.5 font-medium">
                               Costo anterior: {money(item.costo_actual!)} → nuevo: {money(item.costo_x)}
                             </span>
                           )}

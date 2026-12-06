@@ -11,9 +11,9 @@ type Propuesta = { frase: string; accion: string; accion_tipo: string | null; pa
 
 const ETIQUETA: Record<EstadoComando, string> = { pendiente: "Pendiente", aprobado: "Aprobado", rechazado: "Rechazado" };
 const COLOR: Record<EstadoComando, string> = {
-  pendiente: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
-  aprobado: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
-  rechazado: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
+  pendiente: "bg-neutral-100 text-neutral-800 dark:bg-neutral-900/30 dark:text-neutral-300",
+  aprobado: "bg-neutral-100 text-neutral-700 dark:bg-neutral-900/30 dark:text-neutral-400",
+  rechazado: "bg-neutral-100 text-neutral-700 dark:bg-neutral-900/30 dark:text-neutral-400",
 };
 
 // Entrenamiento: frases que el asistente escuchó. El administrador las aprueba, rechaza o agrega a mano.

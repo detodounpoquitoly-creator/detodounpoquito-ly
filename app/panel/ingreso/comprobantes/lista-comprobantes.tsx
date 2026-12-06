@@ -90,7 +90,7 @@ export default function ListaComprobantes({ filas, proveedores, saldos, costos, 
 
   return (
     <div className="space-y-3">
-      {msg && <div className={`rounded border p-2 text-sm ${msg.ok ? "border-green-500/40 bg-green-500/10 text-green-700" : "border-red-500/40 bg-red-500/10 text-red-600"}`}>{msg.t}</div>}
+      {msg && <div className={`rounded border p-2 text-sm ${msg.ok ? "border-neutral-500/40 bg-neutral-500/10 text-neutral-700" : "border-neutral-500/40 bg-neutral-500/10 text-neutral-600"}`}>{msg.t}</div>}
       <div className="flex flex-wrap items-center gap-2">
         <select value={prov} onChange={(e) => setProv(e.target.value)} className="rounded-md border border-line bg-panel px-2 py-2 text-sm" aria-label="Filtrar por proveedor">
           <option value="">Todos los proveedores</option>
@@ -154,15 +154,15 @@ export default function ListaComprobantes({ filas, proveedores, saldos, costos, 
                   <td className={tdr}>
                     <input type="number" step="any" defaultValue={x.total_comprobante} disabled={x.estado === "APROBADO"} aria-label={`Total de ${x.numero_comprobante}`} className={`${celdaEd} font-semibold`} onBlur={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v !== x.total_comprobante) guardar(x, { total_comprobante: v }, "total actualizado"); }} />
                   </td>
-                  <td className={td}>{x.cuenta_aplicada ? <span className="text-green-600">Aplicada</span> : <span className="text-muted">Pendiente</span>}</td>
+                  <td className={td}>{x.cuenta_aplicada ? <span className="text-neutral-600">Aplicada</span> : <span className="text-muted">Pendiente</span>}</td>
                   <td className={td}>
                     {x.imputa_stock
-                      ? <span className={x.items_ingresados >= x.items ? "text-green-600" : "text-accent"}>{x.items_ingresados}/{x.items}</span>
+                      ? <span className={x.items_ingresados >= x.items ? "text-neutral-600" : "text-accent"}>{x.items_ingresados}/{x.items}</span>
                       : <span className="text-muted">No imputa</span>}
                   </td>
                   <td className={td}>
                     {costos[x.id_comprobante]
-                      ? <span className="text-green-600" title={costos[x.id_comprobante]}>Aplicado</span>
+                      ? <span className="text-neutral-600" title={costos[x.id_comprobante]}>Aplicado</span>
                       : <span className="text-muted">—</span>}
                   </td>
                   <td className={td}>

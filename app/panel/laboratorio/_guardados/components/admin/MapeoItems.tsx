@@ -59,7 +59,7 @@ export default function MapeoItems() {
   if (error) return (
     <div className="p-6">
       <h2 className="text-2xl font-bold mb-4">Mapeo de Items de Comprobantes</h2>
-      <div className="text-red-600">Error: {error}</div>
+      <div className="text-neutral-600">Error: {error}</div>
     </div>
   );
 
@@ -68,7 +68,7 @@ export default function MapeoItems() {
       <h2 className="text-2xl font-bold mb-4">Mapeo de Items de Comprobantes</h2>
 
       <div className="flex gap-2 mb-6">
-        <button className="px-4 py-2 bg-yellow-600 text-white rounded font-semibold">
+        <button className="px-4 py-2 bg-neutral-600 text-white rounded font-semibold">
           Pendientes ({items.length})
         </button>
         <button className="px-4 py-2 bg-gray-300 text-gray-700 rounded">

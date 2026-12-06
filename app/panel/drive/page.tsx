@@ -181,7 +181,7 @@ export default async function DrivePage({
       <nav className="flex flex-wrap gap-2" aria-label="Secciones de Drive">
         {TABS.map((t) => (
           <Link key={t.id} href={tabHref(t.id)}
-            className={`rounded-md px-3 py-1.5 text-sm ${tab === t.id ? "bg-accent font-semibold text-white" : "border border-line bg-panel hover:bg-hover"}`}>
+            className={`rounded-md px-3 py-1.5 text-sm ${tab === t.id ? "bg-accent font-semibold text-accent-fg" : "border border-line bg-panel hover:bg-hover"}`}>
             {t.label}
           </Link>
         ))}

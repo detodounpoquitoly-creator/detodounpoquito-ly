@@ -38,7 +38,7 @@ export default function LowStockAlert() {
   const resto = products.length - visibles.length;
 
   return (
-    <div className="mb-6 rounded-lg bg-accent p-4 text-accent-fg shadow-sm border-l-4 border-red-600">
+    <div className="mb-6 rounded-lg bg-accent p-4 text-accent-fg shadow-sm border-l-4 border-neutral-600">
       <div className="flex items-center gap-2 mb-2">
         <span className="text-xl">⚠️</span>
         <h3 className="font-bold">Alerta de Stock Bajo ({products.length})</h3>

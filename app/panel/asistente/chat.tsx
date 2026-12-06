@@ -276,7 +276,7 @@ export default function VoiceAssistant() {
         </ul>
       )}
 
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-neutral-500">{error}</p>}
       {imagen && <p className="text-sm text-muted">🖼️ {imagen.nombre} <button type="button" onClick={() => setImagen(null)} className="underline">quitar</button></p>}
 
       <div className="flex gap-2">

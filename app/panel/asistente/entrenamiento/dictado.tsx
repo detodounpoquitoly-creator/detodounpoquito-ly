@@ -55,7 +55,7 @@ export default function Dictado({ onTexto, onError }: { onTexto: (t: string) => 
       type="button"
       onClick={alternar}
       disabled={procesando}
-      className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50 ${grabando ? "border-red-500 bg-red-500/20 text-red-500" : "border-line hover:bg-hover"}`}
+      className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50 ${grabando ? "border-neutral-500 bg-neutral-500/20 text-neutral-500" : "border-line hover:bg-hover"}`}
     >
       {grabando ? <Square size={16} /> : <Mic size={16} />}
       {grabando ? "Parar y transcribir" : procesando ? "Transcribiendo…" : "Dictar"}

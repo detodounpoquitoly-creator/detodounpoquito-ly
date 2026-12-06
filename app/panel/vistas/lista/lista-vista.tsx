@@ -189,10 +189,10 @@ export default function ListaVista({ rol }: { rol: string }) {
       case "unit_total_act": return money(n(v("_unit_total_act")));
       case "id_proveedor": return n(v("id_proveedor")) || "—";
       case "insumo": return v("_insumo") ? "Sí" : "No";
-      case "comparaciones": return <span className={v("_comp") === "MAYOR" ? "font-semibold text-accent" : v("_comp") === "MENOR" ? "font-semibold text-green-600" : "text-muted"}>{String(v("_comp"))}</span>;
+      case "comparaciones": return <span className={v("_comp") === "MAYOR" ? "font-semibold text-accent" : v("_comp") === "MENOR" ? "font-semibold text-neutral-600" : "text-muted"}>{String(v("_comp"))}</span>;
       case "costo": return v("_estado") === "SIN PRODUCTO" ? "—" : money(n(v("_unit_costo")));
       case "total": return v("_estado") === "SIN PRODUCTO" ? "—" : money(n(v("_unit_total")));
-      case "estado": return <span className={v("_estado") === "ACTUALIZACION PENDIENTE" ? "font-semibold text-accent" : v("_estado") === "ACTUALIZADO" ? "text-green-600" : "text-muted"}>{String(v("_estado"))}</span>;
+      case "estado": return <span className={v("_estado") === "ACTUALIZACION PENDIENTE" ? "font-semibold text-accent" : v("_estado") === "ACTUALIZADO" ? "text-neutral-600" : "text-muted"}>{String(v("_estado"))}</span>;
       default: return "—";
     }
   }
@@ -226,7 +226,7 @@ export default function ListaVista({ rol }: { rol: string }) {
         <span className="text-sm text-muted">{marcados.size} marcados</span>
         <button onClick={actualizarMarcados} disabled={!marcados.size || actualizando}
           title="Aplica el costo de la lista a los productos marcados que difieren: actualiza el costo base, el costo con IVA y los precios."
-          className="rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+          className="rounded-md bg-accent px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
           {actualizando ? "Actualizando…" : `Actualizar marcados (${marcados.size})`}
         </button>
       </div>

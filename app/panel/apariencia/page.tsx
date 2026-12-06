@@ -14,8 +14,8 @@ export default async function Apariencia({ searchParams }: { searchParams: Promi
     <div className="max-w-2xl">
       <h1 className="text-2xl font-bold">Apariencia</h1>
       <p className="mt-1 text-sm text-muted">Foto de portada, imagen de carga y links de redes de la tienda.</p>
-      {ok && <p className="mt-4 rounded-lg bg-green-100 px-4 py-2 text-sm text-green-900">{ok}</p>}
-      {error && <p className="mt-4 rounded-lg bg-red-100 px-4 py-2 text-sm text-red-900">{error}</p>}
+      {ok && <p className="mt-4 rounded-lg bg-neutral-100 px-4 py-2 text-sm text-neutral-900">{ok}</p>}
+      {error && <p className="mt-4 rounded-lg bg-neutral-100 px-4 py-2 text-sm text-neutral-900">{error}</p>}
 
       <form action={guardarApariencia} className="mt-6 space-y-5">
         <label className="block text-sm font-semibold">Imagen de portada

@@ -444,7 +444,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                   <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iva`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iva", "0"); }} />Sí</label>{(siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iva ?? 0} onChange={(e) => setPerc(f.id_item, "iva", e.target.value)} inputMode="decimal" title="Percepción IVA de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iva ?? 0) > 0)} />}</td>
                   <td className="p-2 text-right">{actual != null && actual > 0 ? money(actual) : "—"}</td>
                   <td className="p-2 text-right font-semibold">{money(unitario)}</td>
-                  <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-green-600"}`}
+                  <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-neutral-600"}`}
                     title={`Costo comp. = X (sin descuento, sin IVA): ${money(unitario)}
 Importe ${money(f.importe)} ÷ (1 − ${dtoX > 0 ? dtoX + "%" : "0%"} de descuento) ÷ ${f.cantidad} ÷ factor ${f.factor}
 Costo actual (costo base): ${actual != null && actual > 0 ? money(actual) : "—"}
@@ -598,7 +598,7 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
                     {money(unitario)}
                   </b>
                   {dif != null && (
-                    <span className={dif > 0 ? "text-accent" : "text-green-600"}>
+                    <span className={dif > 0 ? "text-accent" : "text-neutral-600"}>
                       {" "}· Dif. {dif > 0 ? "+" : ""}{dif.toFixed(1)}%
                     </span>
                   )}
@@ -630,9 +630,9 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
       {!ctaCte && !esTransferencia && <p className="text-sm text-muted">No imputa a cuenta corriente: el total y el cuadre de abajo son informativos, no frenan.</p>}
       <div className="grid gap-2 text-sm sm:grid-cols-2">
         <p>Suma de ítems: <b>{money(sumaItems)}</b> / Subtotal: <b>{money(subtotalN)}</b>{" "}
-          <span className={okItems ? "font-bold text-green-600" : "font-bold text-accent"}>{okItems ? "CUADRA" : "NO CUADRA"}</span></p>
+          <span className={okItems ? "font-bold text-neutral-600" : "font-bold text-accent"}>{okItems ? "CUADRA" : "NO CUADRA"}</span></p>
         <p>Subtotal{dtoGeneral > 0 ? ` − descuento general ${money(dtoGeneral)}` : ""} + IVA + percepciones: <b>{money(totalCalc)}</b> / Total: <b>{money(totalN)}</b>{" "}
-          <span className={okTotal ? "font-bold text-green-600" : "font-bold text-accent"}>{okTotal ? "CUADRA" : "NO CUADRA"}</span></p>
+          <span className={okTotal ? "font-bold text-neutral-600" : "font-bold text-accent"}>{okTotal ? "CUADRA" : "NO CUADRA"}</span></p>
       </div>
       <p className="text-xs text-muted">Regla del descuento: el subtotal ya viene con los descuentos de los renglones. Si escribís un Descuento (el total del comprobante), sólo se resta lo que supera a esos descuentos, así no se resta dos veces. Las retenciones no suman. No cambia costos.</p>
 
@@ -644,12 +644,12 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
         </button>
         <button onClick={confirmarDatos} disabled={aprobado || comp.estado === "CARGADO" || faltaTotal || faltaNumero || busy !== ""}
           title="Paso 1: confirma los requeridos (proveedor, fecha, tipo, número, fecha del comprobante y total). No aplica efectos."
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
           {comp.estado === "CARGADO" ? "Datos confirmados ✓" : "1 · Confirmar datos"}
         </button>
         <button onClick={aplicarEfectos} disabled={aprobado || comp.estado !== "CARGADO" || busy !== ""}
           title="Paso 2: Aprobar = SÍ. Aplica cuenta, stock y costo según la regla del proveedor para este tipo. Solo con los datos confirmados."
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
           {busy === "aprobar" ? "Aplicando…" : "2 · Aplicar efectos"}
         </button>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled title="Lo fija la regla del proveedor para este tipo" /> Cuenta corriente</label>
@@ -670,7 +670,7 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
             <p>Se aplican solos los costos que suben y los nuevos (costo base sin descuento ni IVA). Los que bajan no se aplican: decidilos después con el botón Actualizar de cada renglón. No modifica comprobantes ni historial anteriores.</p>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" autoFocus onClick={cancelarEfectos} className="rounded-lg border border-line px-4 py-2 font-semibold">Cancelar (no aplicar nada)</button>
-              <button type="button" onClick={() => enviarEfectos()} className="rounded-lg bg-accent px-4 py-2 font-semibold text-white">Aprobar</button>
+              <button type="button" onClick={() => enviarEfectos()} className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-fg">Aprobar</button>
             </div>
           </div>
         </div>

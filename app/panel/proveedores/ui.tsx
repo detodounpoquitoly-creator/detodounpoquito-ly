@@ -2,7 +2,7 @@
 export const inputCls =
   "w-full rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent";
 export const btn = "rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-hover disabled:opacity-50";
-export const btnPrimary = "rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50";
+export const btnPrimary = "rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg hover:bg-accent/90 disabled:opacity-50";
 export const etiqueta = "block text-xs font-semibold text-muted mb-1 uppercase tracking-wide";
 
 export const money = (n: number) =>
@@ -36,7 +36,7 @@ export function Modal({ titulo, subtitulo, onCerrar, ancho = "max-w-3xl", childr
 
 export function Aviso({ ok, children }: { ok?: boolean; children: React.ReactNode }) {
   return (
-    <p className={`rounded-md border p-2 text-sm ${ok ? "border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400" : "border-red-500/30 bg-red-500/5 text-red-600"}`}>
+    <p className={`rounded-md border p-2 text-sm ${ok ? "border-neutral-500/30 bg-neutral-500/5 text-neutral-700 dark:text-neutral-400" : "border-neutral-500/30 bg-neutral-500/5 text-neutral-600"}`}>
       {children}
     </p>
   );

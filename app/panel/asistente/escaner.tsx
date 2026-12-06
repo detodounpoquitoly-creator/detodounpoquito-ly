@@ -144,7 +144,7 @@ export default function Escaner() {
 
       {!soportaCamara && <p className="text-sm text-muted">Este navegador no lee códigos con la cámara: escribí el código.</p>}
       {buscando && <p className="text-sm text-muted">Buscando…</p>}
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-neutral-500">{error}</p>}
       {resultado && (
         <div className="rounded-md border border-line p-3 text-sm">
           {resultado.producto ? (

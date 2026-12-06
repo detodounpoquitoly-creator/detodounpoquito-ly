@@ -95,7 +95,7 @@ export default async function MapeoPage() {
             {itemsNorm.length} pendientes
           </span>
           {itemsParaCrearNorm.length > 0 && (
-            <span className="rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 px-3 py-1 text-sm font-semibold">
+            <span className="rounded-full bg-neutral-500/10 text-neutral-600 dark:text-neutral-400 px-3 py-1 text-sm font-semibold">
               {itemsParaCrearNorm.length} para crear
             </span>
           )}

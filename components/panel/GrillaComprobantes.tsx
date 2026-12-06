@@ -257,13 +257,13 @@ export default function GrillaComprobantes({ comps: compsIniciales, movs }: { co
               const alerta = !!c.anotaciones_manuscritas;
               return (
                 <tr key={`${f.key}-${version}`}
-                  className={`border-t border-line hover:bg-hover ${alerta ? "bg-amber-100 dark:bg-amber-900/40 font-medium" : ""}`}>
+                  className={`border-t border-line hover:bg-hover ${alerta ? "bg-neutral-100 dark:bg-neutral-900/40 font-medium" : ""}`}>
                   <td className="p-2 whitespace-nowrap">{fecha(c.fecha_comprobante)}</td>
                   <td className="p-2">{f.prov}</td>
                   <td className="p-2">{f.tipo}</td>
                   <td className="p-2 font-mono">
                     {c.numero_comprobante}
-                    {alerta && <span className="ml-2 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-semibold text-white" title="Tiene anotaciones a mano (lápiz o birome)">✎ a mano</span>}
+                    {alerta && <span className="ml-2 rounded bg-neutral-500 px-1.5 py-0.5 text-xs font-semibold text-white" title="Tiene anotaciones a mano (lápiz o birome)">✎ a mano</span>}
                   </td>
                   <td className="p-2">{renderEstado(c)}</td>
                   <td className="p-2">{renderAccion(c, "imputa_stock", c.imputa_stock, "Stock")}</td>

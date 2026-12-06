@@ -32,7 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
         Todos los comprobantes con sus efectos: cuenta corriente, stock ingresado y descuento. Cada fila abre la pantalla
         para editar datos, renglones y costos. Filtrá por proveedor para ver el saldo de su cuenta.
       </p>
-      {error && <p className="text-sm text-red-600">{error.message}</p>}
+      {error && <p className="text-sm text-neutral-600">{error.message}</p>}
       <ListaComprobantes
         filas={(data ?? []) as unknown as Fila[]}
         proveedores={(provs.data ?? []) as unknown as Proveedor[]}

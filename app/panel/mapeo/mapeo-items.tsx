@@ -91,12 +91,12 @@ function Vinculador({
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <button className={`${btn} bg-accent text-white border-accent hover:bg-accent/90`} disabled={!productoSel || guardando} onClick={vincular}>
+        <button className={`${btn} bg-accent text-accent-fg border-accent hover:bg-accent/90`} disabled={!productoSel || guardando} onClick={vincular}>
           {guardando ? "Guardando…" : "Vincular"}
         </button>
         {children}
       </div>
-      {error && <p className="text-xs text-red-500">{error}</p>}
+      {error && <p className="text-xs text-neutral-500">{error}</p>}
     </div>
   );
 }
@@ -212,7 +212,7 @@ function FilaItem({
           Guardar acción
         </button>
       </div>
-      {estado === "error" && <p className="text-xs text-red-500">{error}</p>}
+      {estado === "error" && <p className="text-xs text-neutral-500">{error}</p>}
     </div>
   );
 }
@@ -253,7 +253,7 @@ function FilaParaCrear({
   }
 
   return (
-    <div className="rounded-lg border border-amber-500/30 bg-panel p-4 space-y-2">
+    <div className="rounded-lg border border-neutral-500/30 bg-panel p-4 space-y-2">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="font-semibold text-sm">{item.descripcion_original}</p>
@@ -271,13 +271,13 @@ function FilaParaCrear({
       </div>
       <Vinculador item={item} productos={productos} onVinculado={() => onVinculado(item)}>
         <button
-          className={`${btn} bg-amber-500 text-white border-amber-500 hover:bg-amber-600`}
+          className={`${btn} bg-neutral-500 text-white border-neutral-500 hover:bg-neutral-600`}
           onClick={irACrear}
         >
           Crear producto
         </button>
         <button
-          className={`${btn} hover:bg-red-500/10 hover:border-red-400 hover:text-red-500`}
+          className={`${btn} hover:bg-neutral-500/10 hover:border-neutral-400 hover:text-neutral-500`}
           onClick={descartar}
           disabled={descartando}
         >
@@ -336,7 +336,7 @@ export default function MapeoItems({
     `px-4 py-2 text-sm font-semibold rounded-md transition-colors ${
       tab === t
         ? t === "para-crear"
-          ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+          ? "bg-neutral-500/10 text-neutral-600 dark:text-neutral-400"
           : "bg-accent/10 text-accent"
         : "text-muted hover:bg-hover"
     }`;

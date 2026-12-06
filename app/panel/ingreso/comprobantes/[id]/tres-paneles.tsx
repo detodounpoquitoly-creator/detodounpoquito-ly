@@ -140,7 +140,7 @@ function GrillaMovimientos({ filas, idActual, idProveedorActual, onElegir }: {
                 </span>
                 <span className="mt-0.5 flex items-center justify-between gap-2 text-muted">
                   <span className="truncate">{fecha(x.fecha_comprobante)} · {x.proveedor}</span>
-                  <span className={`shrink-0 rounded px-1 ${x.estado === "APROBADO" ? "text-green-600" : ""}`}>{x.estado}</span>
+                  <span className={`shrink-0 rounded px-1 ${x.estado === "APROBADO" ? "text-neutral-600" : ""}`}>{x.estado}</span>
                 </span>
               </button>
             </li>
@@ -331,7 +331,7 @@ function FichaProveedor({ p, nombreProveedor }: { p: PanelProveedor; nombreProve
         </button>
       </section>
 
-      {error && <p className="rounded-md border border-red-500/30 bg-red-500/5 p-2 text-xs text-red-600">{error}</p>}
+      {error && <p className="rounded-md border border-neutral-500/30 bg-neutral-500/5 p-2 text-xs text-neutral-600">{error}</p>}
 
       {editando ? (
         <section className="space-y-2">
@@ -414,7 +414,7 @@ export default function ComprobantesTresPaneles(props: Props) {
         <div role="tablist" aria-label="Paneles" className="ml-auto flex rounded-lg border border-line p-0.5">
           {(["comprobante", "lista", "proveedor"] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={movil === t} onClick={() => setMovil(t)}
-              className={`rounded-md px-3 py-1 text-xs font-semibold capitalize ${movil === t ? "bg-accent text-white" : "text-muted"}`}>
+              className={`rounded-md px-3 py-1 text-xs font-semibold capitalize ${movil === t ? "bg-accent text-accent-fg" : "text-muted"}`}>
               {t}
             </button>
           ))}

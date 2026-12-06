@@ -235,7 +235,7 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
                   {comparar(l) && (
                     <div className="flex flex-wrap items-center gap-3 text-xs">
                       <span className="text-muted">Costo actual {money(l.costo ?? 0)} → nuevo {money(parsearNumero(l.precio) ?? 0)}</span>
-                      <span className={"font-semibold " + (comparar(l) === "Mayor" ? "text-orange-600" : comparar(l) === "Menor" ? "text-green-600" : "text-muted")}>{comparar(l)}</span>
+                      <span className={"font-semibold " + (comparar(l) === "Mayor" ? "text-neutral-600" : comparar(l) === "Menor" ? "text-neutral-600" : "text-muted")}>{comparar(l)}</span>
                       {comparar(l) !== "Igual" && (
                         <label className="flex items-center gap-1">
                           <input type="checkbox" className="accent-accent" checked={l.descartar} onChange={(e) => setL(l.uid, { descartar: e.target.checked })} />
@@ -292,7 +292,7 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
         </>}
 
         {esPago && importePago > 0 && (
-          <div className="rounded-md bg-hover p-3 text-sm flex justify-between"><span className="text-muted">Haber</span><span className="font-bold text-green-600 dark:text-green-400">{money(importePago)}</span></div>
+          <div className="rounded-md bg-hover p-3 text-sm flex justify-between"><span className="text-muted">Haber</span><span className="font-bold text-neutral-600 dark:text-neutral-400">{money(importePago)}</span></div>
         )}
 
         {res && (

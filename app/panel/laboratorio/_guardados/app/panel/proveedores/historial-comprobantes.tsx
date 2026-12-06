@@ -8,7 +8,7 @@ import { labelTipoComprobante } from "@/lib/tipos-comprobante";
 type Comp = { id_comprobante: number; fecha_comprobante: string; tipo_comprobante: string; numero_comprobante: string; total_comprobante: number; estado: string };
 
 const ESTILO: Record<string, string> = {
-  APROBADO: "bg-green-500/10 text-green-600 dark:text-green-400", REVISAR: "bg-amber-500/10 text-amber-600", CARGADO: "bg-line text-muted",
+  APROBADO: "bg-neutral-500/10 text-neutral-600 dark:text-neutral-400", REVISAR: "bg-neutral-500/10 text-neutral-600", CARGADO: "bg-line text-muted",
 };
 
 export default function HistorialComprobantes({ proveedor, onCerrar }: { proveedor: { id_proveedor: number; razon_social: string }; onCerrar: () => void }) {
@@ -44,7 +44,7 @@ export default function HistorialComprobantes({ proveedor, onCerrar }: { proveed
               <tr key={c.id_comprobante} className="hover:bg-hover">
                 <td className="px-3 py-2 whitespace-nowrap text-muted">{fechaCorta(c.fecha_comprobante)}</td>
                 <td className="px-3 py-2"><span className="text-muted text-xs">{labelTipoComprobante(c.tipo_comprobante)}</span> {c.numero_comprobante}</td>
-                <td className={`px-3 py-2 text-right ${nc(c) ? "text-green-600 dark:text-green-400" : ""}`}>{nc(c) ? "−" : ""}{money(Number(c.total_comprobante))}</td>
+                <td className={`px-3 py-2 text-right ${nc(c) ? "text-neutral-600 dark:text-neutral-400" : ""}`}>{nc(c) ? "−" : ""}{money(Number(c.total_comprobante))}</td>
                 <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTILO[c.estado] ?? "bg-line text-muted"}`}>{c.estado}</span></td>
               </tr>
             ))}

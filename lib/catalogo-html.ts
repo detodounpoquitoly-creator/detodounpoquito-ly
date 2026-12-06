@@ -40,7 +40,7 @@ header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0
 .st input{width:56px;height:36px;text-align:center;border:1px solid var(--line);border-radius:10px}
 label{display:block;font-size:13px;color:var(--mut);margin-top:12px}
 input.f,select.f,textarea.f{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:15px;margin-top:4px}
-.msg{margin:12px 0;padding:12px;border-radius:10px;font-size:14px}.er{background:#fee2e2;color:#991b1b}.ok{background:#dcfce7;color:#166534}
+.msg{margin:12px 0;padding:12px;border-radius:10px;font-size:14px}.er{background:#f5f5f5;color:#171717;border:1px solid #d4d4d4}.ok{background:#fafafa;color:#525252}
 .cen{text-align:center;padding:60px 20px}
 </style></head><body>
 <header><div class="w top"><div class="brand"><img src="__LOGO__" alt=""> De Todo Un Poquito</div><a class="wa" id="wa1" href="#">Escribinos</a></div></header>

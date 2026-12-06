@@ -80,7 +80,7 @@ function BuscarProducto({ sugeridas, catalogo, valorActual, disabled, onElegir }
           )}
           {valorActual && (
             <button onMouseDown={(e) => { e.preventDefault(); onElegir(null); setQ(""); }}
-              className="block w-full border-t border-line px-2 py-1.5 text-left text-xs text-red-500 hover:bg-hover">
+              className="block w-full border-t border-line px-2 py-1.5 text-left text-xs text-neutral-500 hover:bg-hover">
               Quitar vínculo
             </button>
           )}

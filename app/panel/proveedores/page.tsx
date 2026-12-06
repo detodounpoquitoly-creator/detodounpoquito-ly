@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
@@ -269,7 +269,7 @@ export default function ProveedoresPage() {
       </div>
 
       {error && (
-        <div className="rounded-md border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-600">{error}</div>
+        <div className="rounded-md border border-neutral-500/30 bg-neutral-500/5 p-3 text-sm text-neutral-600">{error}</div>
       )}
 
       {/* Lista */}
@@ -302,12 +302,12 @@ export default function ProveedoresPage() {
                   <td className="px-4 py-2.5 hidden md:table-cell whitespace-nowrap">
                     {saldo === undefined
                       ? <span className="text-muted">—</span>
-                      : <span className={`font-semibold ${saldo > 0 ? "text-red-600" : "text-green-600 dark:text-green-400"}`}>{money(saldo)}</span>}
+                      : <span className={`font-semibold ${saldo > 0 ? "text-neutral-600" : "text-neutral-600 dark:text-neutral-400"}`}>{money(saldo)}</span>}
                   </td>
                   <td className="px-4 py-2.5 hidden lg:table-cell">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                       esActivo(p.estado)
-                        ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                        ? "bg-neutral-500/10 text-neutral-600 dark:text-neutral-400"
                         : "bg-line text-muted"
                     }`}>
                       {esActivo(p.estado) ? "Activo" : "Inactivo"}
@@ -316,7 +316,7 @@ export default function ProveedoresPage() {
                   <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap">
                     <button onClick={() => abrirCuenta(p)} className={btn + " text-xs"}>Cuenta</button>
                     <button onClick={() => abrirEditar(p)} className={btn + " text-xs"}>Editar</button>
-                    <button onClick={() => { setBorrarError(null); setBorrandoProv(p); }} className={btn + " text-xs text-red-600 dark:text-red-400"}>Borrar</button>
+                    <button onClick={() => { setBorrarError(null); setBorrandoProv(p); }} className={btn + " text-xs text-neutral-600 dark:text-neutral-400"}>Borrar</button>
                   </td>
                 </tr>
                 );
@@ -335,7 +335,7 @@ export default function ProveedoresPage() {
           <div className="rounded-lg border border-line bg-panel p-6 w-full max-w-md shadow-xl">
             <h2 className="text-lg font-bold mb-4">Nuevo proveedor</h2>
             {crearError && (
-              <p className="mb-3 rounded-md border border-red-500/30 bg-red-500/5 p-2 text-sm text-red-600">{crearError}</p>
+              <p className="mb-3 rounded-md border border-neutral-500/30 bg-neutral-500/5 p-2 text-sm text-neutral-600">{crearError}</p>
             )}
             <div className="space-y-3">
               {([["razon_social", "Razón social"], ["cuit", "CUIT"], ["telefono", "Teléfono"], ["email", "Email"]] as const).map(([campo, label]) => (
@@ -366,7 +366,7 @@ export default function ProveedoresPage() {
           <div className="rounded-lg border border-line bg-panel p-6 w-full max-w-md shadow-xl">
             <h2 className="text-lg font-bold mb-4">Editar proveedor</h2>
             {editarError && (
-              <p className="mb-3 rounded-md border border-red-500/30 bg-red-500/5 p-2 text-sm text-red-600">{editarError}</p>
+              <p className="mb-3 rounded-md border border-neutral-500/30 bg-neutral-500/5 p-2 text-sm text-neutral-600">{editarError}</p>
             )}
             <div className="space-y-3">
               <label className="flex items-center justify-between rounded-md border border-line bg-hover px-3 py-2 cursor-pointer">
@@ -412,11 +412,11 @@ export default function ProveedoresPage() {
               Se eliminará <span className="font-semibold text-foreground">{borrandoProv.razon_social}</span> permanentemente. Solo es posible si no tiene comprobantes asociados.
             </p>
             {borrarError && (
-              <p className="mb-3 rounded-md border border-red-500/30 bg-red-500/5 p-2 text-sm text-red-600">{borrarError}</p>
+              <p className="mb-3 rounded-md border border-neutral-500/30 bg-neutral-500/5 p-2 text-sm text-neutral-600">{borrarError}</p>
             )}
             <div className="flex gap-2">
               <button onClick={() => setBorrandoProv(null)} className={btn + " flex-1"}>Cancelar</button>
-              <button onClick={confirmarBorrar} disabled={borrarLoading} className="flex-1 rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
+              <button onClick={confirmarBorrar} disabled={borrarLoading} className="flex-1 rounded-md bg-neutral-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-50">
                 {borrarLoading ? "Borrando…" : "Sí, borrar"}
               </button>
             </div>
@@ -434,7 +434,7 @@ export default function ProveedoresPage() {
                 {cuenta && (
                   <p className="text-sm text-muted mt-0.5">
                     {cuenta.total} comprobantes · Saldo del libro:{" "}
-                    <span className={`font-bold ${cuenta.saldo_final > 0 ? "text-red-600" : "text-green-600 dark:text-green-400"}`}>
+                    <span className={`font-bold ${cuenta.saldo_final > 0 ? "text-neutral-600" : "text-neutral-600 dark:text-neutral-400"}`}>
                       {money(cuenta.saldo_final)}
                     </span>
                   </p>
@@ -445,9 +445,9 @@ export default function ProveedoresPage() {
                     {" · "}Ajuste: <span className="font-bold">{money(cuenta.ajuste ?? 0)}</span>
                     {Math.abs(cuenta.ajuste ?? 0) >= 0.5 && (
                       cuenta.ajuste_confirmado
-                        ? <span className="ml-2 rounded-full bg-green-500/10 px-2 py-0.5 text-xs text-green-600 dark:text-green-400">confirmado</span>
+                        ? <span className="ml-2 rounded-full bg-neutral-500/10 px-2 py-0.5 text-xs text-neutral-600 dark:text-neutral-400">confirmado</span>
                         : <>
-                            <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600">a confirmar</span>
+                            <span className="ml-2 rounded-full bg-neutral-500/10 px-2 py-0.5 text-xs text-neutral-600">a confirmar</span>
                             <button onClick={confirmarAjuste} className={btn + " ml-2 text-xs"}>Confirmar ajuste</button>
                           </>
                     )}
@@ -460,7 +460,7 @@ export default function ProveedoresPage() {
             <div className="overflow-y-auto flex-1">
               {cuentaLoading && <p className="text-sm text-muted">Cargando…</p>}
               {cuentaError && (
-                <p className="rounded-md border border-red-500/30 bg-red-500/5 p-2 text-sm text-red-600">{cuentaError}</p>
+                <p className="rounded-md border border-neutral-500/30 bg-neutral-500/5 p-2 text-sm text-neutral-600">{cuentaError}</p>
               )}
               {cuenta && cuenta.filas.length === 0 && (
                 <p className="text-sm text-muted">Sin comprobantes para este proveedor.</p>
@@ -483,10 +483,10 @@ export default function ProveedoresPage() {
                         <td className="px-3 py-2 whitespace-nowrap text-muted">{fechaCorta(f.fecha)}</td>
                         <td className="px-3 py-2">{f.concepto}</td>
                         <td className="px-3 py-2 text-right">{f.debe > 0 ? money(f.debe) : ""}</td>
-                        <td className="px-3 py-2 text-right text-green-600 dark:text-green-400">
+                        <td className="px-3 py-2 text-right text-neutral-600 dark:text-neutral-400">
                           {f.haber > 0 ? money(f.haber) : ""}
                         </td>
-                        <td className={`px-3 py-2 text-right font-semibold ${f.saldo > 0 ? "text-red-600" : "text-green-600 dark:text-green-400"}`}>
+                        <td className={`px-3 py-2 text-right font-semibold ${f.saldo > 0 ? "text-neutral-600" : "text-neutral-600 dark:text-neutral-400"}`}>
                           {money(f.saldo)}
                         </td>
                         <td className="px-3 py-2 text-right">

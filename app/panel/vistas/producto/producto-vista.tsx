@@ -419,7 +419,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
       case "borrar_editar": return (
         <span className="flex gap-2 whitespace-nowrap">
           <Link className="underline" href={`/panel/productos?q=${encodeURIComponent(String(v("codigo_interno") ?? ""))}`}>Editar</Link>
-          <button className="underline text-red-600" onClick={() => borrar(x)}>Borrar</button>
+          <button className="underline text-neutral-600" onClick={() => borrar(x)}>Borrar</button>
         </span>
       );
       case "insumo": return v("es_insumo") ? "Sí" : "No";
@@ -437,7 +437,7 @@ export default function ProductoVista({ rol }: { rol: string }) {
         </div>
         <div className="flex items-center gap-3">
           {rol === "administrador" && (
-            <button type="button" onClick={() => setNuevo(true)} className="rounded-md bg-accent px-3 py-2 text-sm font-semibold text-white hover:bg-accent/90">+ Nuevo producto</button>
+            <button type="button" onClick={() => setNuevo(true)} className="rounded-md bg-accent px-3 py-2 text-sm font-semibold text-accent-fg hover:bg-accent/90">+ Nuevo producto</button>
           )}
           <Link href="/panel/laboratorio/vistas" className="text-sm underline">Armar columnas →</Link>
         </div>

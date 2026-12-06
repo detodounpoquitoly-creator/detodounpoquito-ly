@@ -190,9 +190,9 @@ export default function ComprobantesRecibidos({
 
   const getEstadoItem = (item: ItemCompra) => {
     if (item.estado_coincidencia === "CREAR_NUEVO") return { emoji: "🚫", label: "Descuento/Bonif", color: "text-muted" };
-    if (item.id_producto && item.estado_coincidencia === "MANUAL") return { emoji: "✅", label: "Vinculado (Manual)", color: "text-green-600" };
-    if (item.id_producto && item.estado_coincidencia === "COINCIDE") return { emoji: "✅", label: "Vinculado", color: "text-green-600" };
-    return { emoji: "⚠️", label: "Pendiente vincular", color: "text-amber-600" };
+    if (item.id_producto && item.estado_coincidencia === "MANUAL") return { emoji: "✅", label: "Vinculado (Manual)", color: "text-neutral-600" };
+    if (item.id_producto && item.estado_coincidencia === "COINCIDE") return { emoji: "✅", label: "Vinculado", color: "text-neutral-600" };
+    return { emoji: "⚠️", label: "Pendiente vincular", color: "text-neutral-600" };
   };
 
   const tiposComprobante = useMemo(
@@ -415,7 +415,7 @@ export default function ComprobantesRecibidos({
                     <tr key={p.id_proveedor} className="border-t border-line hover:bg-hover">
                       <td className="p-2 font-semibold">{p.razon_social}</td>
                       <td className="p-2 text-right text-muted text-xs">{p.cuit || "—"}</td>
-                      <td className={`p-2 text-right font-semibold ${saldo > 0 ? "text-red-600" : saldo < 0 ? "text-green-600" : ""}`}>
+                      <td className={`p-2 text-right font-semibold ${saldo > 0 ? "text-neutral-600" : saldo < 0 ? "text-neutral-600" : ""}`}>
                         ${saldo.toLocaleString("es-AR")}
                       </td>
                       <td className="p-2 text-right text-muted">{comprobantesProv}</td>

@@ -196,7 +196,7 @@ export default function ImportarHistorial() {
           <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="mt-1 block w-full rounded-lg border border-line bg-panel px-3 py-2" />
         </label>
         <div className="flex items-end">
-          <button onClick={importar} disabled={busy || filas.length === 0} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+          <button onClick={importar} disabled={busy || filas.length === 0} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
             {busy ? "Importando…" : "Importar"}
           </button>
         </div>
@@ -238,14 +238,14 @@ export default function ImportarHistorial() {
                       </td>
                       <td className="p-2 text-right font-mono">{f.ingresos.toLocaleString("es-AR")}</td>
                       <td className="p-2">
-                        {f.match === "codigo" ? <span className="text-green-600">código</span>
+                        {f.match === "codigo" ? <span className="text-neutral-600">código</span>
                           : f.match === "nombre" ? <span className="text-accent">nombre</span>
                           : f.ignorar ? <span className="text-muted">ignorado</span>
-                          : <span className="text-red-600">sin match</span>}
+                          : <span className="text-neutral-600">sin match</span>}
                       </td>
                       <td className="p-2">
                         {vinculada ? (
-                          <span className="text-green-600">→ {prods.find((p) => p.id_producto === f.id_producto)?.nombre}</span>
+                          <span className="text-neutral-600">→ {prods.find((p) => p.id_producto === f.id_producto)?.nombre}</span>
                         ) : f.match === "no" && !f.ignorar ? (
                           <div className="space-y-1">
                             {cand.length > 0 && (

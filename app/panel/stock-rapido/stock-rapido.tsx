@@ -330,7 +330,7 @@ export default function StockRapido({ puedeEditar, puedeImagen }: { puedeEditar:
             )}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditarImg(null)} className="rounded-lg border border-line px-4 py-2 text-sm">Cancelar</button>
-              <button type="button" onClick={guardarImagen} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white">Guardar</button>
+              <button type="button" onClick={guardarImagen} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg">Guardar</button>
             </div>
           </div>
         </div>

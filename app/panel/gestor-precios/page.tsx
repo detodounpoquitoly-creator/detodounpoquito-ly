@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect } from "react";
 
@@ -143,13 +143,13 @@ export default function GestorPreciosPage() {
       <button
         onClick={cargarProductos}
         disabled={loading}
-        className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 font-medium mb-6"
+        className="px-6 py-2 bg-neutral-600 text-white rounded-lg hover:bg-neutral-700 disabled:opacity-50 font-medium mb-6"
       >
         {loading ? "⏳ Cargando..." : "🔄 Actualizar productos"}
       </button>
 
       {error && (
-        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
+        <div className="mb-4 p-4 bg-neutral-50 border border-neutral-200 rounded-lg text-neutral-700">
           ❌ {error}
         </div>
       )}
@@ -192,7 +192,7 @@ export default function GestorPreciosPage() {
                     </button>
                     <button
                       onClick={() => abrirAumento(prod)}
-                      className="px-3 py-1 bg-orange-200 text-orange-700 rounded hover:bg-orange-300 text-xs"
+                      className="px-3 py-1 bg-neutral-200 text-neutral-700 rounded hover:bg-neutral-300 text-xs"
                     >
                       📈 Aumento
                     </button>
@@ -275,7 +275,7 @@ export default function GestorPreciosPage() {
           <div className="bg-white rounded-lg p-6 w-full max-w-md">
             <h2 className="text-2xl font-bold mb-4">Aplicar Aumento de Precio</h2>
             {aumentoError && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-red-700 text-sm">
+              <div className="mb-4 p-3 bg-neutral-50 border border-neutral-200 rounded text-neutral-700 text-sm">
                 {aumentoError}
               </div>
             )}
@@ -293,7 +293,7 @@ export default function GestorPreciosPage() {
                       porcentaje_aumento: parseFloat(e.target.value) || 0,
                     })
                   }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-neutral-500"
                   placeholder="0.0"
                 />
               </div>
@@ -305,7 +305,7 @@ export default function GestorPreciosPage() {
                   type="text"
                   value={aumentoForm.motivo}
                   onChange={(e) => setAumentoForm({ ...aumentoForm, motivo: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-neutral-500"
                   placeholder="Ej: Ajuste de inflación"
                 />
               </div>
@@ -320,7 +320,7 @@ export default function GestorPreciosPage() {
               <button
                 onClick={aplicarAumento}
                 disabled={aumentoLoading}
-                className="flex-1 px-4 py-2 bg-orange-600 text-white rounded hover:bg-orange-700 disabled:opacity-50"
+                className="flex-1 px-4 py-2 bg-neutral-600 text-white rounded hover:bg-neutral-700 disabled:opacity-50"
               >
                 {aumentoLoading ? "⏳ Aplicando..." : "✅ Aplicar"}
               </button>

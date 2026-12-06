@@ -7,7 +7,7 @@ type Res = { simulacion: boolean; comprobantes: number; ya_estaban: number; deud
 type Cuenta = { id_proveedor: number; saldo_deuda: number };
 
 const money = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n) || 0);
-const btn: React.CSSProperties = { border: '1px solid #1d4ed8', background: '#2563eb', color: '#fff', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
+const btn: React.CSSProperties = { border: '1px solid #171717', background: '#171717', color: '#fff', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
 const btn2: React.CSSProperties = { border: '1px solid #9ca3af', background: '#fff', color: '#111827', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 600 };
 
 export default function AplicarCuentaCorriente() {
@@ -58,7 +58,7 @@ export default function AplicarCuentaCorriente() {
         <button style={btn2} disabled={busy} onClick={() => correr(true)}>Simular</button>
         <button style={btn} disabled={busy || !res || !res.simulacion || res.comprobantes + res.ya_estaban === 0} onClick={() => correr(false)}>Aplicar de verdad</button>
       </div>
-      {msg && <p style={{ color: msg.startsWith('Error') ? '#b91c1c' : '#047857', fontWeight: 600 }}>{msg}</p>}
+      {msg && <p style={{ color: msg.startsWith('Error') ? '#171717' : '#525252', fontWeight: 600 }}>{msg}</p>}
       {res && (
         <div style={{ border: '1px solid #d1d5db', borderRadius: 8, padding: 16, marginBottom: 20, background: '#f9fafb' }}>
           <b>{res.simulacion ? 'Simulación' : 'Resultado'}</b>
@@ -76,7 +76,7 @@ export default function AplicarCuentaCorriente() {
               <td style={{ padding: 6, textAlign: 'right' }}>{money(c.saldo_deuda)}</td>
             </tr>
           ))}
-          {cuentas.length === 0 && <tr><td style={{ padding: 6, color: '#6b7280' }}>Todavía no hay saldos.</td></tr>}
+          {cuentas.length === 0 && <tr><td style={{ padding: 6, color: '#737373' }}>Todavía no hay saldos.</td></tr>}
         </tbody>
       </table>
     </div>

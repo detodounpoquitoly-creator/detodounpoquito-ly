@@ -93,13 +93,13 @@ export default function Microfono() {
           onContextMenu={(e) => e.preventDefault()}
           disabled={procesando}
           aria-label="Mantener para hablar con el asistente"
-          className={`flex size-16 touch-none select-none items-center justify-center rounded-full border-2 transition ${grabando ? "border-red-500 bg-red-500/20 text-red-500" : "border-accent bg-accent/10 text-accent hover:bg-accent/20"} disabled:opacity-50`}
+          className={`flex size-16 touch-none select-none items-center justify-center rounded-full border-2 transition ${grabando ? "border-neutral-500 bg-neutral-500/20 text-neutral-500" : "border-accent bg-accent/10 text-accent hover:bg-accent/20"} disabled:opacity-50`}
         >
           <Mic size={28} />
         </button>
         <p className="text-sm text-muted">{etiqueta}</p>
       </div>
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-neutral-500">{error}</p>}
       {resp && (
         <div className="rounded-md border border-line p-3 text-sm">
           <p className="italic">“{resp.texto}”</p>

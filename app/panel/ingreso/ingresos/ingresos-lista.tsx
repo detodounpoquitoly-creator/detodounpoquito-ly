@@ -112,7 +112,7 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
 
   return (
     <div className="space-y-3">
-      {error && <div className="rounded border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-600">{error}</div>}
+      {error && <div className="rounded border border-neutral-500/40 bg-neutral-500/10 p-2 text-sm text-neutral-600">{error}</div>}
       <div className="flex flex-wrap items-center gap-2">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto, proveedor o número…"
           className="min-w-0 flex-1 rounded-md border border-line bg-panel px-3 py-2 text-sm" />
@@ -168,7 +168,7 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
                   <td className={`${tdr} font-semibold`}>{unitario > 0 ? money(unitario) : <span className="text-muted">—</span>}</td>
                   <td className={tdr}>
                     {difPct == null ? <span className="text-muted">—</span> : (
-                      <span className={difPct > 0 ? "font-semibold text-red-600" : difPct < 0 ? "font-semibold text-green-600" : "text-muted"}>
+                      <span className={difPct > 0 ? "font-semibold text-neutral-600" : difPct < 0 ? "font-semibold text-neutral-600" : "text-muted"}>
                         {difPct > 0 ? "+" : ""}{difPct.toFixed(1)}%
                       </span>
                     )}

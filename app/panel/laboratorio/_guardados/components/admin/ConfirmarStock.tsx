@@ -5,7 +5,7 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 
 type Prod = { id_producto: number; nombre: string; marca: string | null; stock_actual: number; stock_confirmado_at: string | null; es_fraccion: boolean };
 
-const btn: React.CSSProperties = { border: '1px solid #1d4ed8', background: '#2563eb', color: '#fff', padding: '6px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600 };
+const btn: React.CSSProperties = { border: '1px solid #171717', background: '#171717', color: '#fff', padding: '6px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600 };
 
 export default function ConfirmarStock() {
   const supabase = useMemo(() => supabaseBrowser(), []);
@@ -49,13 +49,13 @@ export default function ConfirmarStock() {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto…" style={{ flex: 1, padding: 8, border: '1px solid #9ca3af', borderRadius: 6 }} />
         <label style={{ fontSize: 14 }}><input type="checkbox" checked={soloPend} onChange={(e) => setSoloPend(e.target.checked)} /> Solo sin confirmar</label>
       </div>
-      {msg && <p style={{ color: msg.startsWith('Error') ? '#b91c1c' : '#047857', fontWeight: 600 }}>{msg}</p>}
+      {msg && <p style={{ color: msg.startsWith('Error') ? '#171717' : '#525252', fontWeight: 600 }}>{msg}</p>}
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
         <thead><tr style={{ textAlign: 'left', borderBottom: '2px solid #d1d5db' }}><th style={{ padding: 6 }}>Producto</th><th style={{ padding: 6 }}>Sistema</th><th style={{ padding: 6 }}>Real contado</th><th /></tr></thead>
         <tbody>
           {prods.map((p) => (
             <tr key={p.id_producto} style={{ borderBottom: '1px solid #e5e7eb' }}>
-              <td style={{ padding: 6 }}>{p.nombre}{p.marca ? ` · ${p.marca}` : ''}{p.stock_confirmado_at && <span style={{ color: '#047857' }}> ✓</span>}</td>
+              <td style={{ padding: 6 }}>{p.nombre}{p.marca ? ` · ${p.marca}` : ''}{p.stock_confirmado_at && <span style={{ color: '#525252' }}> ✓</span>}</td>
               <td style={{ padding: 6 }}>{p.stock_actual}</td>
               <td style={{ padding: 6 }}><input value={vals[p.id_producto] ?? ''} onChange={(e) => setVals((s) => ({ ...s, [p.id_producto]: e.target.value }))} inputMode="decimal" style={{ width: 90, padding: 6, border: '1px solid #9ca3af', borderRadius: 6 }} /></td>
               <td style={{ padding: 6 }}><button style={btn} onClick={() => confirmar(p)}>Confirmar</button></td>

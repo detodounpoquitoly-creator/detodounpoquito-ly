@@ -859,7 +859,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
           </label>
         )}
         <label className="text-xs text-muted">Filtro
-          <select className={selectCls + " ml-1" + (filtro === "alza" ? " !border-red-500 font-semibold text-red-600" : "")} value={filtro}
+          <select className={selectCls + " ml-1" + (filtro === "alza" ? " !border-neutral-500 font-semibold text-neutral-600" : "")} value={filtro}
             onChange={(e) => { setFiltro(e.target.value as Filtro); setPagina(0); setSel(new Set()); }}>
             {filtrosVisibles.map((x) => <option key={x.k} value={x.k}>{x.t} ({cuenta[x.k] ?? 0})</option>)}
           </select>
@@ -976,7 +976,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     {p.id_producto_padre ? <span className="text-xs text-muted" title="El stock es el del producto padre">padre</span> : (
                       <div className="flex items-center justify-center gap-1">
                         <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" disabled={!can("productos.stock")} onClick={() => cambiarStockRapido(p, -1)} aria-label={`Restar uno a ${p.nombre}`}>−</button>
-                        <input key={`stk-${p.id_producto}-${p.stock_actual}`} type="number" min={0} step="any" disabled={!can("productos.stock")} defaultValue={p.stock_actual} aria-label={`Stock de ${p.nombre}`} title="Stock: se guarda como conteo real" className={`w-16 rounded border border-line bg-panel px-1 py-0.5 text-center font-mono text-sm disabled:opacity-60 ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`} onBlur={(e) => contar(p, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                        <input key={`stk-${p.id_producto}-${p.stock_actual}`} type="number" min={0} step="any" disabled={!can("productos.stock")} defaultValue={p.stock_actual} aria-label={`Stock de ${p.nombre}`} title="Stock: se guarda como conteo real" className={`w-16 rounded border border-line bg-panel px-1 py-0.5 text-center font-mono text-sm disabled:opacity-60 ${p.stock_actual < 0 ? "text-neutral-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`} onBlur={(e) => contar(p, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
                         <button type="button" className="size-6 rounded border border-line bg-panel hover:bg-hover" disabled={!can("productos.stock")} onClick={() => cambiarStockRapido(p, 1)} aria-label={`Sumar uno a ${p.nombre}`}>+</button>
                       </div>
                     )}
@@ -1076,7 +1076,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                     const conIva = costoConImpuestos(p.costo_unitario, p);
                     if (!(p.precio_publico > 0) || !(conIva > 0)) return <span className="text-muted">—</span>;
                     const m = (p.precio_publico / conIva - 1) * 100;
-                    return <span className={m < 20 ? "text-accent" : "text-green-600"}>{m.toFixed(0)}%</span>;
+                    return <span className={m < 20 ? "text-accent" : "text-neutral-600"}>{m.toFixed(0)}%</span>;
                   })()}
                 </td>
                 <td className="p-2 text-right">
@@ -1152,7 +1152,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   ) : (
                     <div className="flex items-center justify-center gap-2">
                       <button className="size-6 rounded border border-line bg-panel hover:bg-hover" disabled={!can("productos.stock")} onClick={() => cambiarStockRapido(p, -1)} aria-label={`Restar uno a ${p.nombre}`}>-</button>
-                      <span className={`w-10 text-center font-mono ${p.stock_actual < 0 ? "text-red-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
+                      <span className={`w-10 text-center font-mono ${p.stock_actual < 0 ? "text-neutral-500" : p.stock_actual <= p.stock_minimo ? "text-accent" : ""}`}>{p.stock_actual}</span>
                       <button className="size-6 rounded border border-line bg-panel hover:bg-hover" disabled={!can("productos.stock")} onClick={() => cambiarStockRapido(p, 1)} aria-label={`Sumar uno a ${p.nombre}`}>+</button>
                     </div>
                   )}
@@ -1174,7 +1174,7 @@ Solo se puede si no tiene stock, compras, ventas ni otros registros; si los tien
                   <div className="flex justify-end gap-1">
                     <button className="p-1 hover:text-accent" title="Editar" onClick={() => setForm(p)}>✏️</button>
                     <button className="p-1 hover:text-accent" title="Estado" onClick={() => alternarEstado(p)}>🔄</button>
-                    <button className="p-1 hover:text-red-500" title="Borrar" onClick={() => borrar(p)}>🗑️</button>
+                    <button className="p-1 hover:text-neutral-500" title="Borrar" onClick={() => borrar(p)}>🗑️</button>
                   </div>
                 </td>
               </tr>
