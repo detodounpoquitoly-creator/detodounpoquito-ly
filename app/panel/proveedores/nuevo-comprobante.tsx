@@ -94,8 +94,10 @@ export default function NuevoComprobante({ inicial, onCerrar, onListo }: {
 
   async function elegirProducto(u: number, p: Prod) {
     setL(u, { id_producto: p.id_producto, nombre: p.nombre, q: "", descartar: false });
-    const { data } = await sb.from("precios").select("costo_unitario").eq("id_producto", p.id_producto).maybeSingle();
-    const costo = data?.costo_unitario != null ? Number(data.costo_unitario) : null;
+    // Costo actual = X (productos.costo_base): el mismo número que aplica Aprobar. Nunca el Total Y.
+    const { data } = await sb.from("productos").select("costo_base").eq("id_producto", p.id_producto).maybeSingle();
+    const x = Number(data?.costo_base) || 0;
+    const costo = x > 0 ? x : null;
     setL(u, { costo, precio: costo ? String(costo) : "" });
   }
 

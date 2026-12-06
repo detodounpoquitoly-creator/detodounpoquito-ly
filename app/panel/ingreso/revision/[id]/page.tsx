@@ -27,20 +27,16 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const prov = (proveedores ?? []).find((p) => p.id_proveedor === comp.id_proveedor);
 
   const ids = [...new Set((items ?? []).map((i) => i.id_producto).filter((x): x is number => !!x))];
-  const [{ data: prods }, { data: precios }] = ids.length
-    ? await Promise.all([
-        sb.from("productos").select("id_producto,nombre,costo_base,descuento_pct,stock_actual").in("id_producto", ids),
-        sb.from("precios").select("id_producto,costo_unitario").in("id_producto", ids),
-      ])
-    : [{ data: [] }, { data: [] }];
+  const [{ data: prods }] = ids.length
+    ? await Promise.all([sb.from("productos").select("id_producto,nombre,costo_base,descuento_pct,stock_actual").in("id_producto", ids)])
+    : [{ data: [] }];
 
-  // Costo actual = costo base limpio X (productos.costo_base), comparable con el bruto del renglón.
-  // No se usa precios.costo_unitario (Total Y con IVA y percepciones) salvo que el producto no tenga costo_base.
-  const baseProd = new Map((prods ?? []).map((p) => [p.id_producto, p]));
-  const costosComparables = (precios ?? []).map((c) => {
-    const x = Number(baseProd.get(c.id_producto)?.costo_base);
-    return x > 0 ? { ...c, costo_unitario: x } : c;
-  });
+  // Costo actual = costo base limpio X (productos.costo_base), comparable con el X del renglón.
+  // No se usa precios.costo_unitario (Total Y con IVA y percepciones): sin costo base la columna muestra "—".
+  const costosComparables = (prods ?? []).map((p) => ({
+    id_producto: p.id_producto,
+    costo_unitario: Number(p.costo_base) || 0,
+  }));
 
   // Imagen del borrador: se firma del lado del servidor (bucket privado, 10 minutos).
   let imagenUrl: string | null = null;

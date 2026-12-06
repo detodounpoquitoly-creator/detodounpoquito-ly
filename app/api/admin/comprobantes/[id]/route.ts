@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
+import { costoXDeRenglon } from '@/lib/costo-renglon';
 import { usuarioActual } from '@/lib/supabase/server';
 
 const supabase = createClient(
@@ -40,18 +41,15 @@ export async function GET(
     if (comp.error) throw comp.error;
     if (items.error) throw items.error;
 
-    // Traer nombre y costo actual de los productos vinculados
+    // Costo actual = X (productos.costo_base, sin descuento ni IVA). Nunca precios.costo_unitario (Total Y).
     const productIds = [...new Set((items.data ?? []).filter(i => i.id_producto).map(i => i.id_producto as number))];
     const productosMap: Record<number, { nombre: string; costo_actual: number | null }> = {};
 
     if (productIds.length > 0) {
-      const [prodRes, precRes] = await Promise.all([
-        supabase.from('productos').select('id_producto,nombre').in('id_producto', productIds),
-        supabase.from('precios').select('id_producto,costo_unitario').in('id_producto', productIds),
-      ]);
-      const precMap = new Map((precRes.data ?? []).map(p => [p.id_producto, Number(p.costo_unitario)]));
+      const prodRes = await supabase.from('productos').select('id_producto,nombre,costo_base').in('id_producto', productIds);
       for (const p of prodRes.data ?? []) {
-        productosMap[p.id_producto] = { nombre: p.nombre, costo_actual: precMap.get(p.id_producto) ?? null };
+        const x = Number(p.costo_base);
+        productosMap[p.id_producto] = { nombre: p.nombre, costo_actual: x > 0 ? x : null };
       }
     }
 
@@ -59,6 +57,8 @@ export async function GET(
       ...item,
       nombre_producto: item.id_producto ? (productosMap[item.id_producto]?.nombre ?? null) : null,
       costo_actual: item.id_producto ? (productosMap[item.id_producto]?.costo_actual ?? null) : null,
+      // X del renglón (importe ÷ (1 − Dto) ÷ cantidad ÷ factor): el número que aplica el botón Actualizar.
+      costo_x: costoXDeRenglon(item),
     }));
 
     return NextResponse.json({ ...comp.data, items: itemsEnriquecidos });

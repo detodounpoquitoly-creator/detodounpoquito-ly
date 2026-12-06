@@ -144,7 +144,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   // Vista previa de costos: no aplica nada. aplica = la regla dice Sí costo.
   if (body.previa_costos === true) {
-    const it = await sb.from("items_compra").select("id_item,id_producto,cantidad,precio_unitario,importe_total,factor_unidad").eq("id_comprobante", idComp);
+    const it = await sb.from("items_compra").select("id_item,id_producto,cantidad,precio_unitario,descuento_pct,importe_total,factor_unidad").eq("id_comprobante", idComp);
     if (it.error) return NextResponse.json({ error: it.error.message }, { status: 500 });
     const costos = renglonesConCosto(String(comp.tipo_comprobante), (it.data ?? []) as RenglonCosto[]);
     const base = new Map<number, number>();

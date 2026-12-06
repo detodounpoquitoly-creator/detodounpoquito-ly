@@ -1,12 +1,13 @@
 import { supabaseServer } from "@/lib/supabase/server";
 import { traerTodo } from "@/lib/supabase/todo";
+import { costoXDeRenglon } from "@/lib/costo-renglon";
 import Link from "next/link";
 import IngresosLista, { type FilaIngreso } from "./ingresos-lista";
 
 // Subvista Ingresos: ítems de comprobantes que imputan stock con sentido Suma o Resta según la regla
 // del proveedor + tipo (regla_impacto_proveedor.accion_stock, fuente única).
-// Compara el costo del comprobante contra el costo actual del producto (precios.costo_unitario),
-// la misma fuente que usa validar_todos_costos (app/panel/validacion-costos).
+// Compara el costo X del comprobante (sin descuento, sin IVA) contra productos.costo_base (X):
+// la misma regla que la revisión y Aprobar (lib/costo-renglon.ts). No se usa precios.costo_unitario (Total Y).
 const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
 
 export default async function Ingresos() {
@@ -43,12 +44,14 @@ export default async function Ingresos() {
     items.push(...((r.data ?? []) as unknown as typeof items));
   }
 
-  const [prods, precios] = await Promise.all([
-    traerTodo((a, b) => sb.from("productos").select("id_producto,nombre").order("id_producto").range(a, b)),
-    traerTodo((a, b) => sb.from("precios").select("id_producto,costo_unitario").order("id_producto").range(a, b)),
-  ]);
+  const prods = await traerTodo((a, b) => sb.from("productos").select("id_producto,nombre,costo_base").order("id_producto").range(a, b));
   const nombre = new Map(((prods.data ?? []) as unknown as { id_producto: number; nombre: string }[]).map((p) => [p.id_producto, p.nombre]));
-  const costo = new Map(((precios.data ?? []) as unknown as { id_producto: number; costo_unitario: number | string }[]).map((p) => [p.id_producto, Number(p.costo_unitario)]));
+  // Costo actual = X (productos.costo_base). Sin costo base no hay comparación.
+  const costo = new Map(((prods.data ?? []) as unknown as { id_producto: number; costo_base: number | string | null }[])
+    .map((p) => {
+      const x = Number(p.costo_base);
+      return [p.id_producto, x > 0 ? x : null] as const;
+    }));
 
   // Resultado de stock por renglón: movimiento generado con la marca comprobante:id:item:id.
   const movs = await traerTodo((a, b) => sb.from("movimientos_stock")
@@ -62,12 +65,13 @@ export default async function Ingresos() {
     .map((it): FilaIngreso => {
       const c = compPorId.get(it.id_comprobante)!;
       const precio = Number(it.precio_unitario);
+      const x = costoXDeRenglon(it);
       const actual = it.id_producto != null ? costo.get(it.id_producto) ?? null : null;
-      // Comparación en centavos para que 10.00 y 10.0000001 cuenten como igual.
-      const cmp: FilaIngreso["comparacion"] = actual == null
+      // Comparación en centavos para que 10.00 y 10.0000001 cuenten como igual (X contra costo base).
+      const cmp: FilaIngreso["comparacion"] = actual == null || !(x > 0)
         ? null
-        : Math.round(precio * 100) > Math.round(actual * 100) ? "Mayor"
-        : Math.round(precio * 100) < Math.round(actual * 100) ? "Menor" : "Igual";
+        : Math.round(x * 100) > Math.round(actual * 100) ? "Mayor"
+        : Math.round(x * 100) < Math.round(actual * 100) ? "Menor" : "Igual";
       return {
         id_item: it.id_item,
         id_comprobante: it.id_comprobante,
@@ -80,6 +84,7 @@ export default async function Ingresos() {
         id_producto: it.id_producto,
         cantidad: Number(it.cantidad),
         costo_unitario: precio,
+        costo_x: x,
         descuento_pct: Number(it.descuento_pct ?? 0),
         importe: Number(it.importe_total ?? 0),
         iva_pct: Number(it.iva_pct ?? 21),

@@ -15,6 +15,7 @@ export type FilaIngreso = {
   id_producto: number | null;
   cantidad: number;
   costo_unitario: number;
+  costo_x: number;
   descuento_pct: number;
   importe: number;
   iva_pct: number;
@@ -53,12 +54,12 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
   async function actualizar(f: FilaIngreso) {
     if (f.id_producto == null) return;
     const nombre = f.producto ?? `producto ${f.id_producto}`;
-    if (!window.confirm(`¿Actualizar el costo de ${nombre} a ${money(f.costo_unitario)}?`)) return;
+    if (!window.confirm(`¿Actualizar el costo de ${nombre} a ${money(f.costo_x)}?`)) return;
     setOcupado(f.id_item); setError(null);
     try {
       const res = await fetch(`/api/admin/comprobantes/${f.id_comprobante}/costos`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_item: f.id_item, nuevo_precio: f.costo_unitario }),
+        body: JSON.stringify({ id_item: f.id_item }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? `Error ${res.status}`);
@@ -91,8 +92,8 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
   function exportar() {
     const cab = ["Producto", "Cantidad", "Precio", "Dto %", "IVA %", "Importe", "IVA $", "P.IIBB", "P.IVA", "Costo actual", "Costo comp.", "Resultado %", "Proveedor", "Fecha comprobante", "Fecha", "Número"];
     const lineas = visibles.map((f) => {
-      const unitario = f.cantidad > 0 ? f.importe / f.cantidad : 0;
-      const difPct = f.costo_actual != null && f.costo_actual > 0 ? (unitario / f.costo_actual - 1) * 100 : null;
+      const unitario = f.costo_x;
+      const difPct = f.costo_actual != null && f.costo_actual > 0 && unitario > 0 ? (unitario / f.costo_actual - 1) * 100 : null;
       return [
         f.producto ?? f.descripcion, num(f.cantidad), num(f.costo_unitario), num(f.descuento_pct), num(f.iva_pct),
         num(f.importe), num(f.iva), num(f.perc_iibb), num(f.perc_iva),
@@ -147,8 +148,8 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
                 : f.comparacion === "Igual" ? "El costo ya coincide"
                 : f.comparacion == null ? "El producto no tiene costo cargado"
                 : "";
-              const unitario = f.cantidad > 0 ? f.importe / f.cantidad : 0;
-              const difPct = f.costo_actual != null && f.costo_actual > 0 ? (unitario / f.costo_actual - 1) * 100 : null;
+              const unitario = f.costo_x;
+              const difPct = f.costo_actual != null && f.costo_actual > 0 && unitario > 0 ? (unitario / f.costo_actual - 1) * 100 : null;
               return (
                 <tr key={f.id_item} className="border-t border-line hover:bg-hover">
                   <td className={`${td} max-w-64`}>
@@ -164,7 +165,7 @@ export default function IngresosLista({ filas }: { filas: FilaIngreso[] }) {
                   <td className={tdr}>{f.perc_iibb ? money(f.perc_iibb) : "—"}</td>
                   <td className={tdr}>{f.perc_iva ? money(f.perc_iva) : "—"}</td>
                   <td className={tdr}>{f.costo_actual != null ? money(f.costo_actual) : <span className="text-muted">—</span>}</td>
-                  <td className={`${tdr} font-semibold`}>{money(unitario)}</td>
+                  <td className={`${tdr} font-semibold`}>{unitario > 0 ? money(unitario) : <span className="text-muted">—</span>}</td>
                   <td className={tdr}>
                     {difPct == null ? <span className="text-muted">—</span> : (
                       <span className={difPct > 0 ? "font-semibold text-red-600" : difPct < 0 ? "font-semibold text-green-600" : "text-muted"}>

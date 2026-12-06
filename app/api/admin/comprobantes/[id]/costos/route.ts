@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
+import { costoXDeRenglon, descuentoDeRenglon } from '@/lib/costo-renglon';
 import { usuarioActual } from '@/lib/supabase/server';
 
 const supabase = createClient(
@@ -9,7 +10,8 @@ const supabase = createClient(
 
 // POST: aplicar el costo de un renglón del comprobante al producto (acción manual del administrador, solo a futuro).
 // Body: { id_item: number }  — el costo se toma SIEMPRE del renglón guardado, no de un valor enviado por el cliente.
-// Costo base X = precio_unitario del renglón (sin IVA, sin percepciones y sin descuento).
+// Costo base X = importe / (1 − D%) / cantidad / factor, con D = Dto del renglón (lib/costo-renglon.ts):
+// sin descuento, sin IVA y sin percepciones, igual que la TABLA DE COMPARACIONES.
 // Escribe productos.costo_base y el D% del renglón; el Total Y y los precios los calcula recalcular_producto (única regla).
 // El descuento del producto solo cambia si el renglón trae un descuento (D% > 0); con 0 o vacío no se toca.
 // No modifica comprobantes, renglones ni filas anteriores de historial_costos: solo agrega una fila nueva.
@@ -33,7 +35,7 @@ export async function POST(
 
     const { data: item, error: itemErr } = await supabase
       .from('items_compra')
-      .select('id_item,id_producto,cantidad,precio_unitario,descuento_pct')
+      .select('id_item,id_producto,cantidad,precio_unitario,descuento_pct,importe_total,factor_unidad')
       .eq('id_item', idItem)
       .eq('id_comprobante', idComp)
       .maybeSingle();
@@ -52,21 +54,21 @@ export async function POST(
       return NextResponse.json({ error: 'Las notas no actualizan costos' }, { status: 400 });
     }
 
-    const bruto = Math.round(Number(item.precio_unitario) * 100) / 100;
-    if (!(bruto > 0)) return NextResponse.json({ error: 'El renglón no tiene un costo válido' }, { status: 400 });
-    const dReal = Number(item.descuento_pct);
-    const nuevoDesc = dReal > 0 && dReal < 100 ? dReal : null;
+    const x = costoXDeRenglon(item);
+    if (!(x > 0)) return NextResponse.json({ error: 'El renglón no tiene un costo válido' }, { status: 400 });
+    const dReal = descuentoDeRenglon(item);
+    const nuevoDesc = dReal > 0 && dReal < 90 ? Math.round(dReal * 100) / 100 : null;
 
     const { data: prod, error: prodErr } = await supabase
       .from('productos').select('costo_base,descuento_pct').eq('id_producto', item.id_producto).maybeSingle();
     if (prodErr) throw prodErr;
     if (!prod) return NextResponse.json({ error: 'Producto inexistente' }, { status: 404 });
     const anterior = Number(prod.costo_base) || 0;
-    if (Math.abs(anterior - bruto) < 0.005 && (nuevoDesc == null || Number(prod.descuento_pct) === nuevoDesc)) {
-      return NextResponse.json({ ok: true, sin_cambios: true, id_producto: item.id_producto, costo_base: bruto });
+    if (Math.abs(anterior - x) < 0.005 && (nuevoDesc == null || Number(prod.descuento_pct) === nuevoDesc)) {
+      return NextResponse.json({ ok: true, sin_cambios: true, id_producto: item.id_producto, costo_base: x });
     }
 
-    const cambios: Record<string, number> = { costo_base: bruto };
+    const cambios: Record<string, number> = { costo_base: x };
     if (nuevoDesc != null) cambios.descuento_pct = nuevoDesc;
     const { error: upErr } = await supabase.from('productos').update(cambios).eq('id_producto', item.id_producto);
     if (upErr) throw upErr;
@@ -76,7 +78,7 @@ export async function POST(
     const { error: histErr } = await supabase.from('historial_costos').insert({
       id_producto: item.id_producto,
       costo_anterior: anterior,
-      costo_nuevo: bruto,
+      costo_nuevo: x,
       origen_cambio: `COMPRA ${comp.numero_comprobante ?? idComp}`.slice(0, 50),
       usuario_responsable: nombre ?? user.email ?? 'desconocido',
     });
@@ -90,7 +92,7 @@ export async function POST(
       const { error: hpErr } = await supabase.from('historial_costos_producto').upsert({
         id_producto: item.id_producto,
         id_proveedor: comp.id_proveedor,
-        precio_unitario: bruto,
+        precio_unitario: x,
         fecha_documento: comp.fecha_comprobante,
         tipo_fuente: 'comprobante',
         numero_documento: comp.numero_comprobante,
@@ -99,7 +101,7 @@ export async function POST(
       if (hpErr) console.error('historial_costos_producto (no fatal):', hpErr);
     }
 
-    return NextResponse.json({ ok: true, id_producto: item.id_producto, costo_base: bruto, descuento_pct: nuevoDesc });
+    return NextResponse.json({ ok: true, id_producto: item.id_producto, costo_base: x, descuento_pct: nuevoDesc });
   } catch (error) {
     console.error('Error actualizando costo:', error);
     return NextResponse.json({ error: 'Error al actualizar costo' }, { status: 500 });

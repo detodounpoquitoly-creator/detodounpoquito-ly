@@ -1,11 +1,11 @@
 "use client";
 
-import { calcular } from "@/lib/calculos-costos";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
 import { descuentoGeneral, descuentoRenglones, leerImporte, totalCuadre } from "@/lib/comprobante-cuadre";
+import { costoXDeRenglon, descuentoDeRenglon } from "@/lib/costo-renglon";
 import type { PreviaCostos } from "@/lib/previa-costos";
 
 type Comp = {
@@ -30,8 +30,9 @@ type Costo = { id_producto: number; costo_unitario: number };
 
 const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const calcImporte = (cantidad: number, precio: number, dto: number) => calcular({ X: cantidad * precio, descPct: dto, ivaPct: 0, piibbPct: 0, pivaPct: 0 }).total;
 const num = (v: string) => { const n = leerImporte(String(v)); return Number.isFinite(n) ? n : 0; };
+// La tabla usa nombres cortos (precio/dto/importe/factor); el helper de X usa los de items_compra.
+const comoRenglon = (f: Fila) => ({ cantidad: f.cantidad, precio_unitario: f.precio, importe_total: f.importe, descuento_pct: f.dto, factor_unidad: f.factor });
 
 // Campo numérico de renglón: mientras se escribe conserva el texto (para poder tipear decimales).
 function NumeroInput({ valor, onValor, ...props }: { valor: number; onValor: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
@@ -147,9 +148,12 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
       if (f.id_item !== id) return f;
       const n = campo === "iva" ? Math.min(100, Math.max(0, num(valor))) : Math.max(0, num(valor));
       const nueva = { ...f, [campo]: n } as Fila;
-      // El importe sólo se recalcula si cambia algo que lo forma (se puede corregir a mano).
-      if (campo === "cantidad" || campo === "precio" || campo === "dto") {
-        if (n !== f[campo]) nueva.importe = calcImporte(nueva.cantidad, nueva.precio, nueva.dto);
+      // Ly: el importe del papel puede venir bruto o neto según el proveedor, así que al editar
+      // sólo la CANTIDAD lo escala (con el unitario real del renglón). Precio y Dto no lo tocan:
+      // el importe se corrige a mano si hace falta y el cuadre no se rompe.
+      if (campo === "cantidad" && n !== f.cantidad) {
+        const unitario = f.cantidad > 0 ? f.importe / f.cantidad : f.precio;
+        nueva.importe = r2(n * unitario);
       }
       return nueva;
     }));
@@ -415,8 +419,9 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
           <tbody>
             {filas.map((f, idx) => {
               const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
-              // Costo comp. = costo BRUTO limpio (sin descuento, IVA ni percepciones): precio_unitario / factor_unidad.
-              const unitario = f.factor > 0 ? r2(f.precio / f.factor) : 0;
+              // Costo comp. = X (sin descuento, sin IVA, sin percepciones). Regla única en lib/costo-renglon.ts.
+              const dtoX = descuentoDeRenglon(comoRenglon(f));
+              const unitario = costoXDeRenglon(comoRenglon(f));
               // Sin precio (0) no hay costo que comparar ni aplicar.
               const dif = unitario > 0 && actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
               return (
@@ -435,12 +440,13 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                   <td className="p-2 text-right">{money(r2(f.importe * f.iva / 100))}</td>
                   <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iibb`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iibb", "0"); }} />Sí</label>{(siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iibb ?? 0} onChange={(e) => setPerc(f.id_item, "iibb", e.target.value)} inputMode="decimal" title="Percepción IIBB de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iibb ?? 0) > 0)} />}</td>
                   <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iva`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iva", "0"); }} />Sí</label>{(siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iva ?? 0} onChange={(e) => setPerc(f.id_item, "iva", e.target.value)} inputMode="decimal" title="Percepción IVA de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iva ?? 0) > 0)} />}</td>
-                  <td className="p-2 text-right">{actual != null ? money(actual) : "—"}</td>
+                  <td className="p-2 text-right">{actual != null && actual > 0 ? money(actual) : "—"}</td>
                   <td className="p-2 text-right font-semibold">{money(unitario)}</td>
                   <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-green-600"}`}
-                    title={`Costo comp. (bruto, sin descuento ni IVA): ${money(unitario)}
-Costo actual (costo base): ${actual != null ? money(actual) : "—"}
-Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
+                    title={`Costo comp. = X (sin descuento, sin IVA): ${money(unitario)}
+Importe ${money(f.importe)} ÷ (1 − ${dtoX > 0 ? dtoX + "%" : "0%"} de descuento) ÷ ${f.cantidad} ÷ factor ${f.factor}
+Costo actual (costo base): ${actual != null && actual > 0 ? money(actual) : "—"}
+Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
                     {dif == null ? "—" : `${dif > 0 ? "+" : ""}${dif.toFixed(1)}%`}
                   </td>
                   <td className="p-2 text-right">
@@ -448,7 +454,7 @@ Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
                       <span className="text-xs text-muted">guardá primero</span>
                     ) : !(unitario > 0) ? (
                       <span className="text-xs text-muted">sin precio</span>
-                    ) : actual != null && f.id_producto && Math.abs(actual - unitario) > 0.01 ? (
+                    ) : actual != null && f.id_producto && (actual <= 0 || Math.abs(actual - unitario) > 0.01) ? (
                       <button
                         type="button"
                         onClick={() => aplicarCosto(f.id_item, unitario)}
@@ -473,7 +479,8 @@ Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
       <ul className="space-y-3 md:hidden">
         {filas.map((f, idx) => {
           const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
-          const unitario = f.factor > 0 ? r2(f.precio / f.factor) : 0;
+          const dtoX = descuentoDeRenglon(comoRenglon(f));
+          const unitario = costoXDeRenglon(comoRenglon(f));
           const dif = unitario > 0 && actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
           const iibbSi = siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0);
           const ivaSi = siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0);
@@ -584,7 +591,10 @@ Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
                   <b className="tabular-nums">{f.id_producto ? stockProd.get(f.id_producto) ?? "—" : "sin vincular"}</b>
                 </p>
                 <p className="mt-1">
-                  Costo actual: <b>{actual != null ? money(actual) : "—"}</b> · Costo comp.: <b>{money(unitario)}</b>
+                  Costo actual: <b>{actual != null && actual > 0 ? money(actual) : "—"}</b> · Costo comp.:{" "}
+                  <b title={`X = importe ${money(f.importe)} ÷ (1 − ${dtoX > 0 ? dtoX + "%" : "0%"}) ÷ ${f.cantidad} ÷ factor ${f.factor}`}>
+                    {money(unitario)}
+                  </b>
                   {dif != null && (
                     <span className={dif > 0 ? "text-accent" : "text-green-600"}>
                       {" "}· Dif. {dif > 0 ? "+" : ""}{dif.toFixed(1)}%
@@ -596,7 +606,7 @@ Descuento del renglón: ${f.dto > 0 ? f.dto + "%" : "0% (sin descuento)"}`}>
                     <span className="text-muted">guardá primero</span>
                   ) : !(unitario > 0) ? (
                     <span className="text-muted">sin precio</span>
-                  ) : actual != null && f.id_producto && Math.abs(actual - unitario) > 0.01 ? (
+                  ) : actual != null && f.id_producto && (actual <= 0 || Math.abs(actual - unitario) > 0.01) ? (
                     <button
                       type="button"
                       onClick={() => aplicarCosto(f.id_item, unitario)}
