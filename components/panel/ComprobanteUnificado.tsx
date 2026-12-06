@@ -59,8 +59,10 @@ function ProductoInput({ id, nombre, onElegir, className, etiqueta }: { id: numb
   );
 }
 
-export default function ComprobanteUnificado({ comp, items, proveedor, cuit, proveedores, productos, catalogo, costos, imagenUrl }: {
+export default function ComprobanteUnificado({ comp, items, proveedor, cuit, proveedores, productos, catalogo, costos, imagenUrl, volverHref = "/panel/ingreso/revision" }: {
   comp: Comp; items: ItemDb[]; proveedor: string; cuit: string | null; proveedores: Proveedor[]; productos: Prod[]; catalogo: Prod[]; costos: Costo[]; imagenUrl: string | null;
+  // A dónde vuelve "←" y el borrado. En la pantalla de tres paneles apunta a la lista de comprobantes.
+  volverHref?: string;
 }) {
   const aprobado = comp.estado === "APROBADO";
   // Aprobado o ya en la cuenta corriente: se guarda en una sola transacción que ajusta deuda y stock.
@@ -329,14 +331,14 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Link href="/panel/ingreso/revision" className="text-sm underline">← Revisión</Link>
+        <Link href={volverHref} className="text-sm underline">← Comprobantes</Link>
         <Link href="/panel/vistas/ingresos" className="text-sm underline">Ver renglones en Ingresos →</Link>
         <h1 className="text-xl font-bold">{tipo} {numero}</h1>
         <span className="rounded bg-hover px-2 py-0.5 text-xs font-semibold">{comp.estado}</span>
         {comp.cta_cte_aplicada_at && <span className="rounded bg-hover px-2 py-0.5 text-xs">cuenta corriente aplicada</span>}
         {comp.id_archivo_drive && <span className="text-xs text-muted">imagen: {comp.id_archivo_drive}</span>}
         <span className="ml-auto">
-          <BorrarComprobante id={comp.id_comprobante} onListo={() => { router.push("/panel/ingreso/revision"); router.refresh(); }} />
+          <BorrarComprobante id={comp.id_comprobante} onListo={() => { router.push(volverHref); router.refresh(); }} />
         </span>
       </div>
 

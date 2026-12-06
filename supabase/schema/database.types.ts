@@ -420,7 +420,9 @@ export type Database = {
           columna_codigo: string | null
           columna_descripcion: string
           columna_descuento: string | null
+          columna_kg: string | null
           columna_precio: string
+          columna_precio_sugerido: string | null
           fecha_creacion: string
           fila_inicio: number | null
           id_mapeo: number
@@ -435,7 +437,9 @@ export type Database = {
           columna_codigo?: string | null
           columna_descripcion: string
           columna_descuento?: string | null
+          columna_kg?: string | null
           columna_precio: string
+          columna_precio_sugerido?: string | null
           fecha_creacion?: string
           fila_inicio?: number | null
           id_mapeo?: number
@@ -450,7 +454,9 @@ export type Database = {
           columna_codigo?: string | null
           columna_descripcion?: string
           columna_descuento?: string | null
+          columna_kg?: string | null
           columna_precio?: string
+          columna_precio_sugerido?: string | null
           fecha_creacion?: string
           fila_inicio?: number | null
           id_mapeo?: number
@@ -864,6 +870,57 @@ export type Database = {
           },
         ]
       }
+      items_lista_importada: {
+        Row: {
+          codigo: string | null
+          costo_x: number
+          descripcion: string
+          id_item_lista: number
+          id_lista_importada: number
+          id_producto: number
+          kg_u: number | null
+          orden: number
+          precio_sugerido: number | null
+        }
+        Insert: {
+          codigo?: string | null
+          costo_x: number
+          descripcion: string
+          id_item_lista?: number
+          id_lista_importada: number
+          id_producto: number
+          kg_u?: number | null
+          orden?: number
+          precio_sugerido?: number | null
+        }
+        Update: {
+          codigo?: string | null
+          costo_x?: number
+          descripcion?: string
+          id_item_lista?: number
+          id_lista_importada?: number
+          id_producto?: number
+          kg_u?: number | null
+          orden?: number
+          precio_sugerido?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "items_lista_importada_id_lista_importada_fkey"
+            columns: ["id_lista_importada"]
+            isOneToOne: false
+            referencedRelation: "listas_importadas"
+            referencedColumns: ["id_lista_importada"]
+          },
+          {
+            foreignKeyName: "items_lista_importada_id_producto_fkey"
+            columns: ["id_producto"]
+            isOneToOne: false
+            referencedRelation: "productos"
+            referencedColumns: ["id_producto"]
+          },
+        ]
+      }
       items_venta: {
         Row: {
           cantidad: number
@@ -925,34 +982,46 @@ export type Database = {
       }
       listas_importadas: {
         Row: {
+          archivo_path: string | null
+          costo_tipo: string | null
           estado_final: string
           fecha_lista: string
           fecha_registro: string
           filas_totales: number
+          id_archivo_drive: string | null
           id_lista_importada: number
           id_proveedor: number
+          marca: string | null
           nombre_lista: string
           resumen: Json
           usuario_responsable: string
         }
         Insert: {
+          archivo_path?: string | null
+          costo_tipo?: string | null
           estado_final: string
           fecha_lista: string
           fecha_registro?: string
           filas_totales?: number
+          id_archivo_drive?: string | null
           id_lista_importada?: never
           id_proveedor: number
+          marca?: string | null
           nombre_lista: string
           resumen?: Json
           usuario_responsable: string
         }
         Update: {
+          archivo_path?: string | null
+          costo_tipo?: string | null
           estado_final?: string
           fecha_lista?: string
           fecha_registro?: string
           filas_totales?: number
+          id_archivo_drive?: string | null
           id_lista_importada?: never
           id_proveedor?: number
+          marca?: string | null
           nombre_lista?: string
           resumen?: Json
           usuario_responsable?: string
@@ -1625,42 +1694,69 @@ export type Database = {
       proveedores: {
         Row: {
           afecta_stock: boolean
+          celular: string | null
           condicion_iva: string
+          contacto: string | null
           cuit: string | null
           direccion: string | null
           documento_cta_cte: string
+          drive_folder_id: string | null
           email: string | null
           estado: string
           fecha_creacion: string
+          fecha_modificacion: string | null
           id_proveedor: number
+          logo_path: string | null
+          nombre_corto: string | null
+          nota: string | null
           razon_social: string
           telefono: string | null
+          usuario_modificacion: string | null
+          web: string | null
         }
         Insert: {
           afecta_stock?: boolean
+          celular?: string | null
           condicion_iva?: string
+          contacto?: string | null
           cuit?: string | null
           direccion?: string | null
           documento_cta_cte?: string
+          drive_folder_id?: string | null
           email?: string | null
           estado?: string
           fecha_creacion?: string
+          fecha_modificacion?: string | null
           id_proveedor?: number
+          logo_path?: string | null
+          nombre_corto?: string | null
+          nota?: string | null
           razon_social: string
           telefono?: string | null
+          usuario_modificacion?: string | null
+          web?: string | null
         }
         Update: {
           afecta_stock?: boolean
+          celular?: string | null
           condicion_iva?: string
+          contacto?: string | null
           cuit?: string | null
           direccion?: string | null
           documento_cta_cte?: string
+          drive_folder_id?: string | null
           email?: string | null
           estado?: string
           fecha_creacion?: string
+          fecha_modificacion?: string | null
           id_proveedor?: number
+          logo_path?: string | null
+          nombre_corto?: string | null
+          nota?: string | null
           razon_social?: string
           telefono?: string | null
+          usuario_modificacion?: string | null
+          web?: string | null
         }
         Relationships: []
       }

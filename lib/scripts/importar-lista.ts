@@ -19,7 +19,10 @@ import { ALICUOTAS_IVA, IVA_PCT, margenDe, margenSugerido, pctReventa, precioPub
 
 type Sb = SupabaseClient<Database>;
 type MapeoRow = Database["public"]["Tables"]["configuraciones_mapeo"]["Row"];
-export type Mapeo = Pick<MapeoRow, "tipo_origen" | "columna_codigo" | "columna_descripcion" | "columna_precio" | "columna_descuento" | "separador_csv" | "fila_inicio">;
+export type Mapeo = Pick<MapeoRow, "tipo_origen" | "columna_codigo" | "columna_descripcion" | "columna_precio" | "columna_descuento" | "separador_csv" | "fila_inicio"> & {
+  columna_precio_sugerido?: string | null;
+  columna_kg?: string | null;
+};
 
 export type EntradaLista = {
   id_proveedor: number;
@@ -35,6 +38,11 @@ export type EntradaLista = {
   lista_con_iva?: boolean;
   // Alícuota del IVA incluido en la lista (10,5 / 21 / 27). Sin valor válido: 21 (como antes).
   lista_iva_pct?: number;
+  // Datos de la lista que se guardan con la traza (panel Proveedor → Lista actual).
+  marca?: string;
+  costo_tipo?: "sin_iva_sin_desc" | "sin_iva_con_desc" | "con_iva_sin_desc" | "con_iva_con_desc";
+  archivo_path?: string;
+  id_archivo_drive?: string;
 };
 
 export const ivaDeLista = (e: { lista_iva_pct?: unknown }) =>
@@ -53,6 +61,9 @@ export type FilaLista = {
   descripcion: string;
   precio_lista: number | null;
   descuento_pct: number;
+  // Precio sugerido al público de la lista (con IVA) y contenido por unidad (KG x U.).
+  precio_sugerido: number | null;
+  kg_u: number | null;
   id_producto: number | null;
   producto: string | null;
   vinculo: "ean" | "alias" | "codigo_comprobante" | "manual" | null;
@@ -209,15 +220,16 @@ const normCab = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").trim()
 export function resolverColumnas(filas: string[][], m: Mapeo) {
   const ini = Math.max(1, m.fila_inicio ?? 1);
   const cab = (filas[ini - 1] ?? []).map(normCab);
-  const porNombre = (c: string | null) => (c ? cab.indexOf(normCab(c)) : -1);
-  const porPosicion = (c: string | null) =>
+  const porNombre = (c: string | null | undefined) => (c ? cab.indexOf(normCab(c)) : -1);
+  const porPosicion = (c: string | null | undefined) =>
     !c ? -1 : /^\d+$/.test(c.trim()) ? Number(c) - 1 : /^[a-z]{1,2}$/i.test(c.trim()) ? letraAIndice(c.trim()) : -1;
   const conCabecera = porNombre(m.columna_descripcion) >= 0 && porNombre(m.columna_precio) >= 0;
-  const idx = (c: string | null) => (conCabecera ? porNombre(c) : porPosicion(c));
+  const idx = (c: string | null | undefined) => (conCabecera ? porNombre(c) : porPosicion(c));
   return {
     desde: conCabecera ? ini : ini - 1, // índice 0-based de la primera fila de datos
     codigo: idx(m.columna_codigo), descripcion: idx(m.columna_descripcion),
     precio: idx(m.columna_precio), descuento: idx(m.columna_descuento),
+    precioSugerido: idx(m.columna_precio_sugerido), kg: idx(m.columna_kg),
   };
 }
 
@@ -226,6 +238,22 @@ export function resolverColumnas(filas: string[][], m: Mapeo) {
 const normDesc = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim(); // igual que la Edge Function
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const num52 = (n: number | null) => (n === null || !Number.isFinite(n) || Math.abs(n) >= 1000 ? null : r2(n)); // numeric(5,2)
+
+// Renglones que se guardan con la lista (panel Proveedor → Ver lista): solo los vinculados y con costo X.
+// Los sugeridos/sin vincular se siguen resolviendo en la pantalla de carga y quedan en el resumen.
+const itemsDeLista = (idLista: number, filas: FilaLista[]) =>
+  filas
+    .filter((f) => f.id_producto != null && f.costo_nuevo != null && !["invalida", "sin_vincular", "sugerida"].includes(f.estado))
+    .map((f) => ({
+      id_lista_importada: idLista,
+      id_producto: f.id_producto!,
+      codigo: f.codigo,
+      descripcion: f.descripcion,
+      kg_u: f.kg_u,
+      costo_x: f.costo_nuevo!,
+      precio_sugerido: f.precio_sugerido,
+      orden: f.fila,
+    }));
 
 async function enLotes<T>(ids: number[], f: (lote: number[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
   const out: T[] = [];
@@ -319,8 +347,11 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
     const descripcion = (f[col.descripcion] ?? "").trim();
     const precio = parsearNumero(f[col.precio]);
     const desc = col.descuento >= 0 ? parsearNumero(f[col.descuento]) ?? 0 : 0;
+    const precioSugerido = col.precioSugerido >= 0 ? parsearNumero(f[col.precioSugerido]) : null;
+    const kgU = col.kg >= 0 ? parsearNumero(f[col.kg]) : null;
     const base: FilaLista = {
-      fila: n, codigo, descripcion, precio_lista: precio, descuento_pct: desc, id_producto: null, producto: null, vinculo: null,
+      fila: n, codigo, descripcion, precio_lista: precio, descuento_pct: desc, precio_sugerido: precioSugerido, kg_u: kgU,
+      id_producto: null, producto: null, vinculo: null,
       costo_anterior: null, costo_nuevo: null, variacion_costo_pct: null, margen: null, margen_origen: null,
       precio_publico_anterior: null, precio_publico_nuevo: null, precio_reventa_nuevo: null, tipo_cambio: null,
       estado: "invalida", detalle: "",
@@ -423,6 +454,21 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
         const h = await sb.from("historial_costos_producto").upsert(reg, { onConflict: "id_producto,id_proveedor,precio_unitario,fecha_documento", ignoreDuplicates: true });
         if (h.error) return fin("invalido", filas, ["historial_costos_producto: " + h.error.message]);
       }
+      // Traza + renglones vinculados para el panel Proveedor, aunque todavía no se apliquen costos.
+      const resumenLista: Record<string, number> = {};
+      for (const f of filas) resumenLista[f.estado] = (resumenLista[f.estado] ?? 0) + 1;
+      const traza = await sb.from("listas_importadas").insert({
+        id_proveedor: e.id_proveedor, nombre_lista: e.nombre_lista.trim().slice(0, 200), fecha_lista: e.fecha_lista,
+        usuario_responsable: usuarioReg, filas_totales: filas.length, resumen: resumenLista, estado_final: "registrada",
+        marca: e.marca?.trim() || null, costo_tipo: e.costo_tipo ?? null,
+        archivo_path: e.archivo_path ?? null, id_archivo_drive: e.id_archivo_drive ?? null,
+      }).select("id_lista_importada").single();
+      if (traza.error || !traza.data) return fin("invalido", filas, ["listas_importadas: " + (traza.error?.message ?? "sin id")]);
+      const items = itemsDeLista(traza.data.id_lista_importada, filas);
+      if (items.length) {
+        const ins = await sb.from("items_lista_importada").insert(items);
+        if (ins.error) return fin("simulado", filas, ["items_lista_importada: " + ins.error.message]);
+      }
     }
     const pendientes = filas.some((f) => f.estado === "sugerida" || f.estado === "sin_vincular");
     return { ...fin("simulado", filas), catalogo: pendientes ? catalogo : undefined };
@@ -508,6 +554,14 @@ export async function importarLista(cliente: SupabaseClient, e: EntradaLista, op
   const traza = await sb.from("listas_importadas").insert({
     id_proveedor: e.id_proveedor, nombre_lista: nombre.slice(0, 200), fecha_lista: e.fecha_lista,
     usuario_responsable: usuario, filas_totales: filas.length, resumen: resumenLista, estado_final: estadoFinal,
-  });
-  return fin(estadoFinal, filas, traza.error ? ["listas_importadas (la lista se aplicó, falta la trazabilidad): " + traza.error.message] : []);
+    marca: e.marca?.trim() || null, costo_tipo: e.costo_tipo ?? null,
+    archivo_path: e.archivo_path ?? null, id_archivo_drive: e.id_archivo_drive ?? null,
+  }).select("id_lista_importada").single();
+  if (traza.error || !traza.data) return fin(estadoFinal, filas, ["listas_importadas (la lista se aplicó, falta la trazabilidad): " + (traza.error?.message ?? "sin id")]);
+  const items = itemsDeLista(traza.data.id_lista_importada, filas);
+  if (items.length) {
+    const ins = await sb.from("items_lista_importada").insert(items);
+    if (ins.error) return fin(estadoFinal, filas, ["items_lista_importada: " + ins.error.message]);
+  }
+  return fin(estadoFinal, filas);
 }

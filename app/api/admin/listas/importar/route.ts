@@ -52,6 +52,10 @@ export async function POST(request: NextRequest) {
     vinculos_confirmados: vinculosDe(body.vinculos_confirmados),
     lista_con_iva: body.lista_con_iva === true,
     lista_iva_pct: body.lista_con_iva === true ? Number(body.lista_iva_pct) || undefined : undefined,
+    marca: typeof body.marca === 'string' ? body.marca : undefined,
+    costo_tipo: body.costo_tipo,
+    archivo_path: typeof body.archivo_path === 'string' ? body.archivo_path : undefined,
+    id_archivo_drive: typeof body.id_archivo_drive === 'string' ? body.id_archivo_drive : undefined,
   }, { aplicar: body.aplicar === true, registrar });
 
   const status = { invalido: 400, sin_permiso: 403 }[res.estado as string] ?? 200;

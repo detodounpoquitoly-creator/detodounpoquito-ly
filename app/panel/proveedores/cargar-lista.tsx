@@ -107,7 +107,9 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
   const [fecha, setFecha] = useState(fechaInicial || hoy());
   const [sep, setSep] = useState(textoInicial ? ";" : "auto");
   const [cab, setCab] = useState(false);
-  const [col, setCol] = useState({ descripcion: "1", precio: "2", codigo: textoInicial ? "3" : "", descuento: "" });
+  const [col, setCol] = useState({ descripcion: "1", precio: "2", codigo: textoInicial ? "3" : "", descuento: "", precio_sugerido: "", kg: "" });
+  const [marca, setMarca] = useState("");
+  const [costoTipo, setCostoTipo] = useState<"" | "sin_iva_sin_desc" | "sin_iva_con_desc" | "con_iva_sin_desc" | "con_iva_con_desc">("");
   const [res, setRes] = useState<ResultadoLista | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,6 +118,8 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
   // Ly: los OCR de las listas ya están en Drive (Proveedores/<prov>/Listas/*.pdfOcr.csv).
   const [archivosDrive, setArchivosDrive] = useState<{ id: string; nombre: string; modificado: string | null; contenido: string | null }[]>([]);
   const [avisoDrive, setAvisoDrive] = useState("");
+  // Archivo del que salió el texto (Drive o local), para guardarlo con la lista.
+  const [archivo, setArchivo] = useState<{ nombre: string; id_drive: string | null } | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -130,6 +134,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
     if (!f) return;
     if (f.size > 5_000_000) return setError("El archivo pesa más de 5 MB");
     setTexto(await f.text()); setRes(null); setVinculos({});
+    setArchivo({ nombre: f.name, id_drive: null });
   }
 
   // Elegir (o quitar) un producto en una fila vuelve a simular, para que la fila pase a "Se actualiza" o vuelva a pendiente.
@@ -149,11 +154,12 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
       tipo_origen: "CSV", separador_csv: s === "espacios" ? "\t" : s, fila_inicio: cab ? 2 : 1,
       columna_descripcion: col.descripcion, columna_precio: col.precio,
       columna_codigo: col.codigo || null, columna_descuento: col.descuento || null,
+      columna_precio_sugerido: col.precio_sugerido || null, columna_kg: col.kg || null,
     };
     try {
       const r = await fetch("/api/admin/listas/importar", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar, registrar, vinculos_confirmados: vin, lista_con_iva: conIva, lista_iva_pct: conIva ? Number(ivaLista) : undefined }),
+        body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar, registrar, vinculos_confirmados: vin, lista_con_iva: conIva, lista_iva_pct: conIva ? Number(ivaLista) : undefined, marca: marca || undefined, costo_tipo: costoTipo || undefined, archivo_path: archivo?.nombre, id_archivo_drive: archivo?.id_drive ?? undefined }),
       });
       const j = await r.json();
       if (!r.ok) setError(j.errores?.join(" · ") || j.error || `Error ${r.status}`);
@@ -183,6 +189,7 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
                   const a = archivosDrive.find((x) => x.id === e.target.value);
                   if (!a?.contenido) return;
                   setTexto(a.contenido); setRes(null); setVinculos({});
+                  setArchivo({ nombre: a.nombre, id_drive: a.id });
                   setNombre(a.nombre.replace(/\.(pdf)?Ocr\.csv$/i, "").replace(/\.csv$/i, ""));
                 }}>
                 <option value="">Elegí un archivo escaneado…</option>
@@ -219,6 +226,16 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
             )}
             <span className="text-xs text-muted">{conIva ? `El costo base es precio ÷ ${(1 + Number(ivaLista) / 100).toLocaleString("es-AR", { maximumFractionDigits: 3 })}.` : "El costo base es el precio de la lista."}</span>
           </div>
+          <label><span className={etiqueta}>Marca (opcional)</span><input className={inputCls} value={marca} onChange={(e) => setMarca(e.target.value)} placeholder="Ej. Eukanuba" /></label>
+          <label><span className={etiqueta}>Costo (tipo)</span>
+            <select className={inputCls} value={costoTipo} onChange={(e) => setCostoTipo(e.target.value as typeof costoTipo)}>
+              <option value="">Sin definir</option>
+              <option value="sin_iva_sin_desc">Sin IVA sin desc.</option>
+              <option value="sin_iva_con_desc">Sin IVA con desc.</option>
+              <option value="con_iva_sin_desc">Con IVA sin desc.</option>
+              <option value="con_iva_con_desc">Con IVA con desc.</option>
+            </select>
+          </label>
         </div>
         <textarea rows={8} className={inputCls + " font-mono text-xs"} value={texto} onChange={(e) => { setTexto(e.target.value); setRes(null); setVinculos({}); }}
           placeholder={"Cat Chow Adulto Carne 15kg;45000\nDog Chow Cachorro 21kg;52300,50"} />
@@ -230,8 +247,8 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
         </div>
         <div>
           <p className="text-xs text-muted mb-1">Columnas: número (1 = primera), letra (A) o el nombre de la cabecera.</p>
-          <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
-            {campoCol("descripcion", "Descripción")}{campoCol("precio", "Precio")}{campoCol("codigo", "Código (opcional)")}{campoCol("descuento", "Descuento % (opcional)")}
+          <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+            {campoCol("descripcion", "Descripción")}{campoCol("precio", "Precio")}{campoCol("codigo", "Código (opcional)")}{campoCol("descuento", "Descuento % (opcional)")}{campoCol("precio_sugerido", "Precio sugerido (opcional)")}{campoCol("kg", "Kg/U (opcional)")}
           </div>
         </div>
         {error && <Aviso>{error}</Aviso>}

@@ -73,6 +73,19 @@ export async function PUT(
     }
     if (body.email !== undefined) upd.email = String(body.email).trim() || null;
     if (body.telefono !== undefined) upd.telefono = String(body.telefono).trim() || null;
+    // Panel Proveedor: datos de contacto y carpeta de Drive (el logo se sube por /logo).
+    if (body.nombre_corto !== undefined) upd.nombre_corto = String(body.nombre_corto).trim() || null;
+    if (body.web !== undefined) upd.web = String(body.web).trim() || null;
+    if (body.celular !== undefined) upd.celular = String(body.celular).trim() || null;
+    if (body.contacto !== undefined) upd.contacto = String(body.contacto).trim() || null;
+    if (body.direccion !== undefined) upd.direccion = String(body.direccion).trim() || null;
+    if (body.nota !== undefined) upd.nota = String(body.nota).trim() || null;
+    if (body.drive_folder_id !== undefined) {
+      // Acepta el ID suelto o el link completo de la carpeta de Drive.
+      const v = String(body.drive_folder_id).trim();
+      const m = /\/folders\/([A-Za-z0-9_-]+)/.exec(v);
+      upd.drive_folder_id = (m ? m[1] : v) || null;
+    }
     if (body.estado !== undefined) {
       const v = String(body.estado).toLowerCase();
       if (!['activo', 'inactivo'].includes(v)) {

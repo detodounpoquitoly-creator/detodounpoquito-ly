@@ -108,9 +108,9 @@ await caso("números y CSV: formato argentino, comillas y separador", () => {
 
 await caso("columnas por cabecera (sin tildes ni mayúsculas) o por letra/número", () => {
   const f = parsearCsv(CSV, ";");
-  assert.deepEqual(resolverColumnas(f, MAPEO), { desde: 1, codigo: 0, descripcion: 1, precio: 2, descuento: 3 });
+  assert.deepEqual(resolverColumnas(f, MAPEO), { desde: 1, codigo: 0, descripcion: 1, precio: 2, descuento: 3, precioSugerido: -1, kg: -1 });
   const sinCab = { ...MAPEO, columna_codigo: "A", columna_descripcion: "B", columna_precio: "3", columna_descuento: null, fila_inicio: 2 };
-  assert.deepEqual(resolverColumnas(f, sinCab), { desde: 1, codigo: 0, descripcion: 1, precio: 2, descuento: -1 });
+  assert.deepEqual(resolverColumnas(f, sinCab), { desde: 1, codigo: 0, descripcion: 1, precio: 2, descuento: -1, precioSugerido: -1, kg: -1 });
 });
 
 await caso("simulación: aplica las reglas a cada fila y no escribe nada", async () => {

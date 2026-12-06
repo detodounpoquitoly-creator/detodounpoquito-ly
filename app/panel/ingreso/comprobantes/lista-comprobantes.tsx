@@ -170,7 +170,7 @@ export default function ListaComprobantes({ filas, proveedores, saldos, costos, 
                   </td>
                   <td className={`${td} max-w-40 truncate font-mono text-xs`} title={x.imagen_path ?? "Sin imagen"}>{x.imagen_path ?? "—"}</td>
                   <td className={`${td} whitespace-nowrap`}>{f(x.ultima_modificacion)}</td>
-                  <td className={`${td} whitespace-nowrap`}><Link className="underline" href={`/panel/ingreso/revision/${x.id_comprobante}`}>Abrir</Link></td>
+                  <td className={`${td} whitespace-nowrap`}><Link className="underline" href={`/panel/ingreso/comprobantes/${x.id_comprobante}`}>Abrir</Link></td>
                 </tr>
               ))}
               {visibles.length === 0 && <tr><td className={td} colSpan={19}>No hay comprobantes con ese filtro.</td></tr>}
