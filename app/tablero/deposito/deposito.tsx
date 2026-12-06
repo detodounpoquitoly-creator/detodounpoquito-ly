@@ -25,8 +25,6 @@ type Producto = {
 
 type Item = Producto & {
   precio: number | null;
-  stock_padre: number | null;
-  nombre_padre: string | null;
   fraccionable: boolean;
 };
 
@@ -63,10 +61,12 @@ export default function Deposito({ puedeEditar }: { puedeEditar: boolean }) {
     setCargando(true);
     setBuscado(true);
 
+    // Solo productos padre: los hijos fraccionados no se muestran (su stock se maneja en el padre).
     const { data, error: errBusq } = await sb
       .from("productos")
       .select("id_producto,nombre,codigo_interno,codigo_ean,imagen_url,stock_actual,es_fraccion,cantidad_fraccion,id_producto_padre,estado")
       .eq("estado", "ACTIVO")
+      .is("id_producto_padre", null)
       .or(`nombre.ilike.%${t}%,codigo_interno.ilike.%${t}%,codigo_ean.ilike.%${t}%`)
       .order("nombre")
       .limit(LIMITE);
@@ -84,40 +84,27 @@ export default function Deposito({ puedeEditar }: { puedeEditar: boolean }) {
     })) as Producto[];
 
     const ids = base.map((p) => p.id_producto);
-    const idsPadres = Array.from(
-      new Set(base.map((p) => p.id_producto_padre).filter((x): x is number => x !== null)),
-    );
-    const candidatosPadre = base.filter((p) => p.id_producto_padre === null).map((p) => p.id_producto);
 
-    const [precios, padres, hijos] = await Promise.all([
+    const [precios, hijos] = await Promise.all([
       ids.length
         ? sb.from("panel_productos").select("id_producto,precio_publico,precio_oferta").in("id_producto", ids)
         : Promise.resolve({ data: [] as { id_producto: number; precio_publico: number | null; precio_oferta: number | null }[] }),
-      idsPadres.length
-        ? sb.from("productos").select("id_producto,nombre,stock_actual").in("id_producto", idsPadres)
-        : Promise.resolve({ data: [] as { id_producto: number; nombre: string; stock_actual: number }[] }),
-      candidatosPadre.length
-        ? sb.from("productos").select("id_producto_padre").in("id_producto_padre", candidatosPadre).limit(1000)
+      ids.length
+        ? sb.from("productos").select("id_producto_padre").in("id_producto_padre", ids).limit(1000)
         : Promise.resolve({ data: [] as { id_producto_padre: number | null }[] }),
     ]);
 
     const mapaPrecio = new Map(
       (precios.data ?? []).map((p) => [p.id_producto, Number(p.precio_oferta ?? 0) > 0 ? Number(p.precio_oferta) : Number(p.precio_publico ?? 0)]),
     );
-    const mapaPadre = new Map((padres.data ?? []).map((p) => [p.id_producto, p]));
     const conHijos = new Set((hijos.data ?? []).map((h) => h.id_producto_padre).filter(Boolean));
 
     setItems(
-      base.map((p) => {
-        const padre = p.id_producto_padre ? mapaPadre.get(p.id_producto_padre) : undefined;
-        return {
-          ...p,
-          precio: mapaPrecio.get(p.id_producto) ?? null,
-          stock_padre: padre ? Number(padre.stock_actual) : null,
-          nombre_padre: padre?.nombre ?? null,
-          fraccionable: p.id_producto_padre === null && (conHijos.has(p.id_producto) || (p.cantidad_fraccion ?? 0) > 0),
-        };
-      }),
+      base.map((p) => ({
+        ...p,
+        precio: mapaPrecio.get(p.id_producto) ?? null,
+        fraccionable: conHijos.has(p.id_producto) || (p.cantidad_fraccion ?? 0) > 0,
+      })),
     );
     setCargando(false);
   }
@@ -250,8 +237,7 @@ export default function Deposito({ puedeEditar }: { puedeEditar: boolean }) {
         ) : (
           <ul className="space-y-3">
             {items.map((p) => {
-              const esHijo = p.id_producto_padre !== null;
-              const stockVisible = esHijo ? p.stock_padre ?? 0 : p.stock_actual;
+              const stockVisible = p.stock_actual;
               const valor = borradores[p.id_producto] ?? String(stockVisible);
               return (
                 <li key={p.id_producto} className="rounded-2xl border border-line bg-panel p-3">
@@ -273,53 +259,42 @@ export default function Deposito({ puedeEditar }: { puedeEditar: boolean }) {
                         Stock: <b className="tabular-nums">{stockVisible}</b>
                         {p.precio != null && p.precio > 0 && <span className="ml-3 text-muted">{money(p.precio)}</span>}
                       </p>
-                      {esHijo && (
-                        <p className="text-xs text-muted">Fraccionado de {p.nombre_padre ?? "su producto padre"}.</p>
-                      )}
                     </div>
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {esHijo ? (
-                      <span className="rounded-lg border border-line px-3 py-2 text-xs text-muted">
-                        El stock se maneja en el producto padre
-                      </span>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className={botonStock}
-                          disabled={!puedeEditar || p.stock_actual <= 0}
-                          onClick={() => void guardar(p, p.stock_actual - 1)}
-                          aria-label={`Restar uno a ${p.nombre}`}
-                        >
-                          −
-                        </button>
-                        <input
-                          inputMode="decimal"
-                          value={valor}
-                          disabled={!puedeEditar}
-                          onChange={(e) => setBorradores((b) => ({ ...b, [p.id_producto]: e.target.value }))}
-                          onBlur={() => confirmarTexto(p)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                          }}
-                          className="h-11 w-20 rounded-lg border border-line bg-panel text-center text-base font-bold"
-                          aria-label={`Stock de ${p.nombre}`}
-                        />
-                        <button
-                          type="button"
-                          className={botonStock}
-                          disabled={!puedeEditar}
-                          onClick={() => void guardar(p, p.stock_actual + 1)}
-                          aria-label={`Sumar uno a ${p.nombre}`}
-                        >
-                          +
-                        </button>
-                      </>
-                    )}
+                    <button
+                      type="button"
+                      className={botonStock}
+                      disabled={!puedeEditar || p.stock_actual <= 0}
+                      onClick={() => void guardar(p, p.stock_actual - 1)}
+                      aria-label={`Restar uno a ${p.nombre}`}
+                    >
+                      −
+                    </button>
+                    <input
+                      inputMode="decimal"
+                      value={valor}
+                      disabled={!puedeEditar}
+                      onChange={(e) => setBorradores((b) => ({ ...b, [p.id_producto]: e.target.value }))}
+                      onBlur={() => confirmarTexto(p)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                      }}
+                      className="h-11 w-20 rounded-lg border border-line bg-panel text-center text-base font-bold"
+                      aria-label={`Stock de ${p.nombre}`}
+                    />
+                    <button
+                      type="button"
+                      className={botonStock}
+                      disabled={!puedeEditar}
+                      onClick={() => void guardar(p, p.stock_actual + 1)}
+                      aria-label={`Sumar uno a ${p.nombre}`}
+                    >
+                      +
+                    </button>
 
-                    {p.fraccionable && !esHijo && (
+                    {p.fraccionable && (
                       <button
                         type="button"
                         disabled={!puedeEditar || ocupado === p.id_producto || p.stock_actual < 1}
