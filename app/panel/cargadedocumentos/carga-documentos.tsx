@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import { Camera, FolderOpen } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Camera, FolderOpen, HardDrive } from "lucide-react";
 import CargarLista from "../proveedores/cargar-lista";
+import DriveElegir, { type ArchivoDriveElegido } from "./drive-elegir";
 
 type Prov = { id_proveedor: number; razon_social: string };
 
@@ -19,8 +20,8 @@ export default function CargaDocumentos({
   proveedorInicial = "",
 }: {
   proveedores: Prov[];
-  // Elección hecha en el cartel del tablero: resalta cámara o archivo y precarga tipo/proveedor.
-  origenInicial?: "camara" | "archivo";
+  // Elección hecha en el cartel del tablero: resalta cámara, archivo o Drive y precarga tipo/proveedor.
+  origenInicial?: "camara" | "archivo" | "drive";
   tipoInicial?: "comprobante" | "lista";
   proveedorInicial?: string;
 }) {
@@ -39,6 +40,13 @@ export default function CargaDocumentos({
   const [textoLista, setTextoLista] = useState("");
   const [ivaLista, setIvaLista] = useState<boolean | null>(null);
   const [fechaLista, setFechaLista] = useState<string | null>(null);
+  // Explorador de Drive (solo comprobantes: una lista se carga desde el archivo).
+  const [driveAbierto, setDriveAbierto] = useState(false);
+
+  // Si se entró desde el cartel del tablero con «Buscar en Drive», se abre el explorador solo.
+  useEffect(() => {
+    if (origenInicial === "drive" && proveedorInicial) setDriveAbierto(true);
+  }, [origenInicial, proveedorInicial]);
 
   function elegir(f: File | null) {
     setMsg("");
@@ -105,8 +113,41 @@ export default function CargaDocumentos({
     }
   }
 
+  // Desde Drive: el servidor baja el archivo, lo copia al bucket y crea el borrador (con id_archivo_drive).
+  async function crearDesdeDrive(archivo: ArchivoDriveElegido) {
+    if (!prov) return setMsg("Elegí el proveedor.");
+    setDriveAbierto(false);
+    setBusy(true); setMsg("Trayendo el archivo de Drive…");
+    try {
+      const r = await fetch("/api/admin/comprobantes/desde-drive", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id_proveedor: Number(prov), id_archivo_drive: archivo.id }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) { setMsg(data.error ?? "No se pudo crear el borrador desde Drive"); return; }
+      // Si el archivo ya tenía comprobante, se abre ese para no duplicar.
+      if (data.existente) {
+        setMsg("Ese archivo ya tenía un comprobante: lo abrimos.");
+        router.push(`/panel/ingreso/comprobantes/${data.id_comprobante}`);
+        return;
+      }
+      setMsg("Leyendo el documento…");
+      const lec = await fetch(`/api/admin/comprobantes/${data.id_comprobante}/extraer`, { method: "POST" });
+      const lecData = await lec.json().catch(() => ({}));
+      if (lec.ok && lecData.documento === "lista") {
+        setMsg("El documento es una lista de precios: usá el tipo \"Lista de precios\".");
+        return;
+      }
+      const aviso = !lec.ok && lecData.error ? "?aviso=lectura" : "";
+      router.push(`/panel/ingreso/comprobantes/${data.id_comprobante}${aviso}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const camElegida = origenInicial === "camara";
   const archElegida = origenInicial === "archivo";
+  const driveElegida = origenInicial === "drive";
 
   return (
     <div className="space-y-4 rounded-2xl border border-line bg-panel p-5 sm:p-6">
@@ -136,7 +177,7 @@ export default function CargaDocumentos({
 
       <div>
         <p className="mb-2 text-sm font-medium">¿De dónde sale el documento?</p>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className={`grid gap-3 ${tipo === "comprobante" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           <button type="button" onClick={() => camRef.current?.click()}
             className={`${OPCION} ${camElegida ? OPCION_ELEGIDA : OPCION_NORMAL}`}>
             <span className={`grid size-12 place-items-center rounded-2xl ${camElegida ? "bg-white/15 dark:bg-black/10" : "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100"}`}>
@@ -157,6 +198,18 @@ export default function CargaDocumentos({
               <span className={`mt-0.5 block text-sm ${archElegida ? "opacity-80" : "text-muted"}`}>PDF o foto guardada</span>
             </span>
           </button>
+          {tipo === "comprobante" && (
+            <button type="button" onClick={() => setDriveAbierto(true)}
+              className={`${OPCION} ${driveElegida ? OPCION_ELEGIDA : OPCION_NORMAL}`}>
+              <span className={`grid size-12 place-items-center rounded-2xl ${driveElegida ? "bg-white/15 dark:bg-black/10" : "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100"}`}>
+                <HardDrive size={24} />
+              </span>
+              <span>
+                <span className="block text-lg font-bold">Buscar en Drive</span>
+                <span className={`mt-0.5 block text-sm ${driveElegida ? "opacity-80" : "text-muted"}`}>Ya está subido</span>
+              </span>
+            </button>
+          )}
         </div>
         <p className="mt-2 text-xs text-muted">
           En una compu sin cámara, «Abrir cámara» abre el explorador de archivos: no se rompe nada.
@@ -211,6 +264,9 @@ export default function CargaDocumentos({
         return <CargarLista proveedor={p} textoInicial={textoLista || undefined} ivaInicial={ivaLista} fechaInicial={fechaLista} onCerrar={() => { setModalLista(false); setTextoLista(""); }}
           onListo={() => { setModalLista(false); setMsg("Lista cargada. Los renglones ya están en Listas."); }} />;
       })()}
+      {driveAbierto && (
+        <DriveElegir onElegir={crearDesdeDrive} onCerrar={() => setDriveAbierto(false)} />
+      )}
     </div>
   );
 }

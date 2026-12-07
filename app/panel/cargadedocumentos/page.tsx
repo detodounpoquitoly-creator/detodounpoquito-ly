@@ -13,7 +13,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
 
   // Lo que se eligió en el cartel del tablero (cámara / archivo, tipo y proveedor).
   const sp = await searchParams;
-  const origenInicial = sp.origen === "camara" || sp.origen === "archivo" ? sp.origen : undefined;
+  const origenInicial = sp.origen === "camara" || sp.origen === "archivo" || sp.origen === "drive" ? sp.origen : undefined;
   const tipoInicial = sp.tipo === "lista" ? "lista" : sp.tipo === "comprobante" ? "comprobante" : undefined;
   const proveedorInicial = sp.proveedor && /^\d+$/.test(sp.proveedor) ? sp.proveedor : "";
 

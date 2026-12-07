@@ -4,7 +4,7 @@
 // Pensado para tablet y all-in-one táctil: controles grandes, sin hover obligatorio y con la estética del tablero.
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, FolderOpen, X } from "lucide-react";
+import { Camera, FolderOpen, HardDrive, X } from "lucide-react";
 
 type Prov = { id_proveedor: number; razon_social: string };
 
@@ -28,7 +28,7 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
     return () => window.removeEventListener("keydown", alTeclear);
   }, []);
 
-  function ir(origen: "camara" | "archivo") {
+  function ir(origen: "camara" | "archivo" | "drive") {
     const q = new URLSearchParams({ origen, tipo });
     if (prov) q.set("proveedor", prov);
     router.push(`/panel/cargadedocumentos?${q.toString()}`);
@@ -99,8 +99,8 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
         </label>
         {faltaProv && <p className="mt-1 text-xs text-muted">Elegí el proveedor para seguir.</p>}
 
-        {/* De dónde sale el documento: cámara o archivo, con botones de dedo. */}
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        {/* De dónde sale el documento: cámara, archivo o Drive. Con lista no hay Drive (la lista se carga desde el archivo). */}
+        <div className={`mt-5 grid gap-3 ${tipo === "comprobante" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           <button ref={primerBoton} type="button" disabled={faltaProv} onClick={() => ir("camara")} className={OPCION}>
             <span className="grid size-12 place-items-center rounded-2xl bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100">
               <Camera size={24} />
@@ -119,6 +119,17 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
               <span className="mt-0.5 block text-sm text-muted">PDF o foto guardada</span>
             </span>
           </button>
+          {tipo === "comprobante" && (
+            <button type="button" disabled={faltaProv} onClick={() => ir("drive")} className={OPCION}>
+              <span className="grid size-12 place-items-center rounded-2xl bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100">
+                <HardDrive size={24} />
+              </span>
+              <span>
+                <span className="block text-lg font-bold">Buscar en Drive</span>
+                <span className="mt-0.5 block text-sm text-muted">Ya está subido</span>
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
