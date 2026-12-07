@@ -345,7 +345,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const numInput = "rounded-lg border border-line bg-panel px-2 py-1.5 text-right text-sm tabular-nums";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <Link href={volverHref} className="text-sm underline">← Comprobantes</Link>
         <Link href="/panel/vistas/ingresos" className="text-sm underline">Ver renglones en Ingresos →</Link>
@@ -366,42 +366,6 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         </p>
       )}
 
-      {/* Encabezado: todo editable salvo Id, Modificación y Usuario (auditoría). Arranca por el proveedor.
-          Container queries: en el panel angosto van 2 columnas; en pantalla ancha, hasta 3. */}
-      <div className="@container">
-        <div className="grid gap-3 rounded-xl border border-line bg-panel p-4 @md:grid-cols-2 @3xl:grid-cols-3">
-          <label className="min-w-0 text-xs text-muted">Proveedor *<select className={input} value={idProveedor} onChange={(e) => setIdProveedor(Number(e.target.value))}>{proveedores.some((p) => p.id_proveedor === comp.id_proveedor) ? null : <option value={comp.id_proveedor}>{proveedor}</option>}{proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}</select></label>
-          <label className="min-w-0 text-xs text-muted">Cuit<input className={input} value={(idProveedor === comp.id_proveedor ? cuit : proveedores.find((p) => p.id_proveedor === idProveedor)?.cuit) ?? "—"} readOnly title="Sale del proveedor elegido" /></label>
-          <label className="min-w-0 text-xs text-muted">Tipo *<input className={input} value={tipo} onChange={(e) => setTipo(e.target.value.toUpperCase())} /></label>
-          <label className="min-w-0 text-xs text-muted">Numero *<input className={input} value={numero} onChange={(e) => setNumero(e.target.value)} /></label>
-          <label className="min-w-0 text-xs text-muted">Fecha Comprobante *<input className={input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
-          <label className="min-w-0 text-xs text-muted">Subtotal<input className={`${numInput} w-full`} value={subtotal} onChange={(e) => setSubtotal(e.target.value)} inputMode="decimal" /></label>
-          <label className="min-w-0 text-xs text-muted">Descuento<input className={`${numInput} w-full`} value={descuento} onChange={(e) => setDescuento(e.target.value)} inputMode="decimal" placeholder={money(dtoRenglones)} title="Descuento total del comprobante. Vacío = suma de los descuentos de los renglones." /><span className="mt-1 block">{dtoEscrito === null ? `Vacío: suma de renglones ${money(dtoRenglones)}` : `Escrito ${money(dtoEscrito)} − renglones ${money(dtoRenglones)} = descuento general ${money(dtoGeneral)}`}</span></label>
-          <label className="min-w-0 text-xs text-muted">IVA<input className={`${numInput} w-full`} value={iva} onChange={(e) => setIva(e.target.value)} inputMode="decimal" /></label>
-          <label className="min-w-0 text-xs text-muted">Perc. IIBB<input className={`${numInput} w-full`} value={percIibb} onChange={(e) => setPercIibb(e.target.value)} inputMode="decimal" /></label>
-          <label className="min-w-0 text-xs text-muted">Perc. IVA<input className={`${numInput} w-full`} value={percIva} onChange={(e) => setPercIva(e.target.value)} inputMode="decimal" /></label>
-          <div className="min-w-0 text-xs text-muted"><label className="flex items-center gap-1"><input type="checkbox" checked={siRet} onChange={(e) => { setSiRet(e.target.checked); if (!e.target.checked) setRetencion("0"); }} />Retención (Sí/No)</label>{siRet && <input className={`${numInput} mt-1 w-full`} value={retencion} onChange={(e) => setRetencion(e.target.value)} inputMode="decimal" aria-invalid={retSinImporte} placeholder="Importe (obligatorio si es Sí)" title="La retención no suma al total del comprobante" />}{retSinImporte && <p className="mt-1 text-xs text-accent">Si marcás Sí, cargá el importe (mayor a 0).</p>}</div>
-          <label className="min-w-0 text-xs text-muted">Total{ctaCte ? " *" : ""}<input className={`${numInput} w-full`} value={total} onChange={(e) => setTotal(e.target.value)} inputMode="decimal" /></label>
-          <label className="min-w-0 text-xs text-muted">Nota<input className={input} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
-          <label className="min-w-0 text-xs text-muted">Estado *
-            <select className={input} value={estado} onChange={(e) => setEstado(e.target.value)} disabled={conEfectos}
-              title={conEfectos ? "Aprobado: el estado ya no cambia" : "BORRADOR, CARGADO o REVISAR. APROBADO se consigue con el botón Aprobar."}>
-              {!["BORRADOR", "CARGADO", "REVISAR"].includes(estado) && <option value={estado}>{estado}</option>}
-              <option value="BORRADOR">BORRADOR</option>
-              <option value="CARGADO">CARGADO</option>
-              <option value="REVISAR">REVISAR</option>
-            </select>
-          </label>
-          <label className="min-w-0 text-xs text-muted">Fecha de registro<input className={input} value={fh(comp.fecha_registro)} readOnly /></label>
-        </div>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded-xl border border-line bg-hover px-3 py-2 text-xs text-muted">
-          <span>Id comprobante: <b className="font-semibold">{comp.id_comprobante}</b></span>
-          <span>Modificación: <b className="font-semibold">{fh(comp.fecha_modificacion)}</b></span>
-          <span>Usuario: <b className="font-semibold">{comp.usuario_modificacion ?? comp.aprobado_por ?? comp.usuario_responsable ?? "—"}</b></span>
-          <span className="ml-auto">Solo lectura (auditoría)</span>
-        </div>
-      </div>
-
       {esBorrador && (
         <p className="rounded-lg border border-line bg-hover px-3 py-2 text-sm">
           Borrador: {faltaNumero || faltaTotal
@@ -411,6 +375,55 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
           {soloStock ? " No imputa a cuenta corriente: no hace falta el total." : ""}
         </p>
       )}
+
+      {/* Encabezado: todo editable salvo Id, Modificación y Usuario (auditoría). Arranca por el proveedor.
+          En el panel angosto van 3 columnas (@md, ~150 px cada campo); en pantalla ancha, 4.
+          El Total tiene su propia línea al final, grande, porque es el número que más se mira. */}
+      <div className="@container">
+        <div className="grid gap-x-3 gap-y-2 rounded-xl border border-line bg-panel p-3 @md:grid-cols-3 @4xl:grid-cols-4">
+          <label className="min-w-0 text-xs text-muted @md:col-span-2">Proveedor *<select className={input} value={idProveedor} onChange={(e) => setIdProveedor(Number(e.target.value))}>{proveedores.some((p) => p.id_proveedor === comp.id_proveedor) ? null : <option value={comp.id_proveedor}>{proveedor}</option>}{proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}</select></label>
+          <label className="min-w-0 text-xs text-muted">Cuit<input className={input} value={(idProveedor === comp.id_proveedor ? cuit : proveedores.find((p) => p.id_proveedor === idProveedor)?.cuit) ?? "—"} readOnly title="Sale del proveedor elegido" /></label>
+          <label className="min-w-0 text-xs text-muted">Tipo *<input className={input} value={tipo} onChange={(e) => setTipo(e.target.value.toUpperCase())} /></label>
+          <label className="min-w-0 text-xs text-muted">Numero *<input className={input} value={numero} onChange={(e) => setNumero(e.target.value)} /></label>
+          <label className="min-w-0 text-xs text-muted">Fecha Comprobante *<input className={input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
+          <label className="min-w-0 text-xs text-muted">Estado *
+            <select className={input} value={estado} onChange={(e) => setEstado(e.target.value)} disabled={conEfectos}
+              title={conEfectos ? "Aprobado: el estado ya no cambia" : "BORRADOR, CARGADO o REVISAR. APROBADO se consigue con el botón Aprobar."}>
+              {!["BORRADOR", "CARGADO", "REVISAR"].includes(estado) && <option value={estado}>{estado}</option>}
+              <option value="BORRADOR">BORRADOR</option>
+              <option value="CARGADO">CARGADO</option>
+              <option value="REVISAR">REVISAR</option>
+            </select>
+          </label>
+          <label className="min-w-0 text-xs text-muted">Nota<input className={input} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
+          <label className="min-w-0 text-xs text-muted">Fecha de registro<input className={input} value={fh(comp.fecha_registro)} readOnly /></label>
+          <label className="min-w-0 text-xs text-muted">Subtotal<input className={`${numInput} w-full`} value={subtotal} onChange={(e) => setSubtotal(e.target.value)} inputMode="decimal" /></label>
+          <label className="min-w-0 text-xs text-muted">Descuento
+            <input className={`${numInput} w-full`} value={descuento} onChange={(e) => setDescuento(e.target.value)} inputMode="decimal" placeholder={money(dtoRenglones)}
+              title={dtoEscrito === null ? "Vacío: el descuento es la suma de los descuentos de los renglones." : `Escrito ${money(dtoEscrito)} − renglones ${money(dtoRenglones)} = descuento general ${money(dtoGeneral)}`} />
+            <span className="mt-0.5 block truncate text-[10px]" title={dtoEscrito === null ? `Vacío: suma de renglones ${money(dtoRenglones)}` : `Escrito ${money(dtoEscrito)} − renglones ${money(dtoRenglones)} = general ${money(dtoGeneral)}`}>
+              {dtoEscrito === null ? `Vacío = renglones ${money(dtoRenglones)}` : `General ${money(dtoGeneral)}`}
+            </span>
+          </label>
+          <label className="min-w-0 text-xs text-muted">IVA<input className={`${numInput} w-full`} value={iva} onChange={(e) => setIva(e.target.value)} inputMode="decimal" /></label>
+          <label className="min-w-0 text-xs text-muted">Perc. IIBB<input className={`${numInput} w-full`} value={percIibb} onChange={(e) => setPercIibb(e.target.value)} inputMode="decimal" /></label>
+          <label className="min-w-0 text-xs text-muted">Perc. IVA<input className={`${numInput} w-full`} value={percIva} onChange={(e) => setPercIva(e.target.value)} inputMode="decimal" /></label>
+          <div className="min-w-0 text-xs text-muted">
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={siRet} onChange={(e) => { setSiRet(e.target.checked); if (!e.target.checked) setRetencion("0"); }} />Retención (Sí/No)</label>
+            {siRet && <input className={`${numInput} mt-1 w-full`} value={retencion} onChange={(e) => setRetencion(e.target.value)} inputMode="decimal" aria-invalid={retSinImporte} placeholder="Importe (obligatorio si es Sí)" title="La retención no suma al total del comprobante" />}
+            {retSinImporte && <p className="mt-1 text-xs text-accent">Si marcás Sí, cargá el importe (mayor a 0).</p>}
+          </div>
+          <label className="min-w-0 text-xs font-semibold text-fg @md:col-span-3 @4xl:col-span-4">Total{ctaCte ? " *" : ""}
+            <input className={`${numInput} w-full bg-hover text-base font-semibold`} value={total} onChange={(e) => setTotal(e.target.value)} inputMode="decimal" />
+          </label>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded-xl border border-line bg-hover px-3 py-2 text-xs text-muted">
+          <span>Id comprobante: <b className="font-semibold">{comp.id_comprobante}</b></span>
+          <span>Modificación: <b className="font-semibold">{fh(comp.fecha_modificacion)}</b></span>
+          <span>Usuario: <b className="font-semibold">{comp.usuario_modificacion ?? comp.aprobado_por ?? comp.usuario_responsable ?? "—"}</b></span>
+          <span className="ml-auto">Solo lectura (auditoría)</span>
+        </div>
+      </div>
 
       {imagenUrl && (
         <div className="rounded-xl border border-line bg-panel p-3">
@@ -766,23 +779,27 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
 
       {msg && <p role="status" className="text-sm font-semibold">{msg}</p>}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button onClick={guardar} disabled={busy !== ""} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-40">
+      {/* Barra de acciones: queda pegada abajo mientras se recorre el comprobante, así no hay que
+          volver al final para guardar o aplicar. En el celular los botones se acomodan en dos filas. */}
+      <div className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-panel/95 px-3 py-2 shadow-[0_-6px_16px_rgba(0,0,0,0.06)] backdrop-blur">
+        <button onClick={guardar} disabled={busy !== ""} className="rounded-lg border border-line px-3 py-1.5 text-sm font-semibold disabled:opacity-40">
           {busy === "guardar" ? "Guardando…" : "Guardar cambios"}
         </button>
         <button onClick={confirmarDatos} disabled={aprobado || estado === "CARGADO" || faltaTotal || faltaNumero || busy !== ""}
           title="Paso 1: confirma los requeridos (proveedor, fecha, tipo, número, fecha del comprobante y total). No aplica efectos."
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
+          className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-fg disabled:opacity-40">
           {estado === "CARGADO" ? "Datos confirmados ✓" : "1 · Confirmar datos"}
         </button>
         <button onClick={aplicarEfectos} disabled={aprobado || estado !== "CARGADO" || busy !== ""}
           title="Paso 2: Aprobar = SÍ. Aplica cuenta, stock y costo según la regla del proveedor para este tipo. Solo con los datos confirmados."
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
+          className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-fg disabled:opacity-40">
           {busy === "aprobar" ? "Aplicando…" : "2 · Aplicar efectos"}
         </button>
-        <label className="flex items-center gap-2 text-sm" title={conEfectos ? "Ya aplicado: no cambia" : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={conEfectos} /> Cuenta corriente</label>
-        <label className="flex items-center gap-2 text-sm" title={conEfectos ? "Ya aplicado: no cambia" : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={conEfectos} /> Stock</label>
-        <label className="flex items-center gap-2 text-sm" title={conEfectos ? "Ya aplicado: no cambia" : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={conEfectos} /> Costo</label>
+        <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <label className="flex items-center gap-1.5" title={conEfectos ? "Ya aplicado: no cambia" : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={conEfectos} /> Cuenta</label>
+          <label className="flex items-center gap-1.5" title={conEfectos ? "Ya aplicado: no cambia" : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={conEfectos} /> Stock</label>
+          <label className="flex items-center gap-1.5" title={conEfectos ? "Ya aplicado: no cambia" : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={conEfectos} /> Costo</label>
+        </div>
       </div>
 
       {previa && (

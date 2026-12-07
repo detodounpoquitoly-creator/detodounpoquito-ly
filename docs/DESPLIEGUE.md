@@ -16,6 +16,9 @@ la tienda, el panel y el tablero; cambia la URL por la que se entra y la variabl
 > inlinean ahí. Un secreto se carga con `npx wrangler secret put <NOMBRE> --name tablero` y eso publica una
 > versión nueva sola. Ojo: las claves que están en Vercel no llegan al Worker; si la variable es *sensitive*
 > tampoco se puede leer desde Vercel, hay que copiarla del panel del proveedor.
+>
+> Si el build de Turbopack falla con *"failed to create junction point … Acceso denegado"* (pasa después de
+> borrar `.next`), crear el enlace a mano y repetir: `cmd /c mklink /J ".next\node_modules\web-push-5043b119f048bede" "node_modules\web-push"`.
 
 ## Qué muestra cada URL
 
