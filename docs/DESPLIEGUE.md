@@ -10,9 +10,12 @@ la tienda, el panel y el tablero; cambia la URL por la que se entra y la variabl
 
 > El Worker se llama **`tablero`** (cuenta `DETODOunpoquito.Ly`, ID `0cfbd630130028739f901e2bae726eb2`)
 > y se despliega con la CLI (`npx opennextjs-cloudflare build` + `npx wrangler deploy`), que es la vía
-> que funciona. Las 8 variables (`NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, `MP_ACCESS_TOKEN`,
-> `DRIVE_ROOT_FOLDER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`) están cargadas como *secrets* del Worker; los
-> `NEXT_PUBLIC_*` además tienen que estar en `.env.local` al momento del build, porque se inlinean ahí.
+> que funciona. Las 9 variables (`NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, `MP_ACCESS_TOKEN`,
+> `DRIVE_ROOT_FOLDER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `ANTHROPIC_API_KEY`) están cargadas como *secrets*
+> del Worker; los `NEXT_PUBLIC_*` además tienen que estar en `.env.local` al momento del build, porque se
+> inlinean ahí. Un secreto se carga con `npx wrangler secret put <NOMBRE> --name tablero` y eso publica una
+> versión nueva sola. Ojo: las claves que están en Vercel no llegan al Worker; si la variable es *sensitive*
+> tampoco se puede leer desde Vercel, hay que copiarla del panel del proveedor.
 
 ## Qué muestra cada URL
 
