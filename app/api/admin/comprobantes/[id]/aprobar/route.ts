@@ -4,13 +4,15 @@ import { descuentoGeneral, descuentoRenglones, totalCuadre } from "@/lib/comprob
 import { previaCostos, renglonesConCosto, type RenglonCosto } from "@/lib/previa-costos";
 
 // Aprobar único (paso 3): todos los botones de aprobar llegan acá y la única función que aplica efectos es
-// aprobar_comprobante (supabase/migrations/20261129_aprobar_unico.sql).
+// aprobar_comprobante (supabase/migrations/20261208_efectos_editables.sql).
 //   aprobar = true (SÍ): cuenta corriente + stock (marca comprobante:<id>:item:<id>) + costo, según
-//                        regla_impacto_proveedor.accion_* del proveedor + tipo. Sin regla = sin efecto.
+//                        regla_impacto_proveedor.accion_* del proveedor + tipo (valor por defecto).
+//                        `efectos: { ctaCte, stock, costo }` permite cambiarlos por comprobante; el signo
+//                        (suma/resta) sigue saliendo de la regla (sin regla: comprobante suma, nota/recibo resta).
 //   aprobar = false (NO): queda en REVISAR, sin ningún efecto.
 // Sin efectos: paso 1 (confirma los requeridos, deja CARGADO) y previa_costos (qué costos cambiarían).
 
-const MIGRACION = "supabase/migrations/20261129_aprobar_unico.sql";
+const MIGRACION = "supabase/migrations/20261208_efectos_editables.sql";
 const sinFuncion = (e: { code?: string } | null) => !!e && (e.code === "PGRST202" || e.code === "42883");
 const DESCARTADOS = ["DESCARTADO", "IGNORAR"];
 type Item = { id_item: number; id_producto: number | null; estado_coincidencia: string | null };
@@ -52,17 +54,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const idComp = parseInt(id);
   if (!idComp) return NextResponse.json({ error: "Comprobante inválido" }, { status: 400 });
 
-  let body: { aprobar?: boolean; nota?: string | null; paso?: 1; previa_costos?: boolean } = {};
+  let body: { aprobar?: boolean; nota?: string | null; paso?: 1; previa_costos?: boolean; efectos?: { ctaCte?: boolean; stock?: boolean; costo?: boolean } } = {};
   try { body = await req.json(); } catch { /* sin cuerpo */ }
   const nota = (body.nota ?? "").trim() || null;
+  // Efectos elegidos a mano en la pantalla (arrancan con la regla del proveedor, se pueden cambiar).
+  const efectosIn = body.efectos && typeof body.efectos === "object" ? body.efectos : null;
 
   const { data: comp, error: errComp } = await sb.from("comprobantes_compra").select("*").eq("id_comprobante", idComp).maybeSingle();
   if (errComp) return NextResponse.json({ error: errComp.message }, { status: 500 });
   if (!comp) return NextResponse.json({ error: "Comprobante no encontrado" }, { status: 404 });
   if (comp.estado === "APROBADO") return NextResponse.json({ error: "El comprobante ya está aprobado" }, { status: 409 });
 
-  const rpcAprobar = async (aprobar: boolean) => {
-    const r = await sb.rpc("aprobar_comprobante", { p_id: idComp, p_aprobar: aprobar, p_nota: nota });
+  const rpcAprobar = async (aprobar: boolean, acciones?: { cta: string; stock: string; costo: string }) => {
+    const r = acciones
+      ? await sb.rpc("aprobar_comprobante", {
+          p_id: idComp, p_aprobar: aprobar, p_nota: nota,
+          p_cta: acciones.cta, p_stock: acciones.stock, p_costo: acciones.costo,
+        })
+      : await sb.rpc("aprobar_comprobante", { p_id: idComp, p_aprobar: aprobar, p_nota: nota });
     if (!r.error) return { data: (r.data ?? {}) as Resultado };
     if (sinFuncion(r.error)) return { res: NextResponse.json({ error: `Para aprobar falta correr en Supabase ${MIGRACION}. No se aplicó nada.` }, { status: 409 }) };
     if (r.error.code === "P0001") return { res: NextResponse.json({ error: `${r.error.message.replace(/\.$/, "")}. No se aplicó nada.` }, { status: 422 }) };
@@ -76,13 +85,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ ok: true, estado: "REVISAR", pasos: [{ paso: "aprobar", ok: true, detalle: "Aprobar = NO: sin efectos." }] });
   }
 
-  // Efectos: solo la regla del proveedor + tipo.
+  // Efectos: la regla del proveedor + tipo es el valor por defecto; la pantalla puede cambiarlos por comprobante.
   const regla = await sb.from("regla_impacto_proveedor").select("accion_cta_cte,accion_stock,accion_costo")
     .eq("id_proveedor", comp.id_proveedor).eq("tipo_comprobante", comp.tipo_comprobante).maybeSingle();
   if (regla.error) return NextResponse.json({ error: regla.error.message }, { status: 500 });
-  const cta = ["suma", "resta"].includes(regla.data?.accion_cta_cte ?? "");
-  const stock = ["suma", "resta"].includes(regla.data?.accion_stock ?? "");
-  const costo = regla.data?.accion_costo === "suma";
+  const reglaCta = String(regla.data?.accion_cta_cte ?? "");
+  const reglaStock = String(regla.data?.accion_stock ?? "");
+  const reglaCosto = String(regla.data?.accion_costo ?? "");
+  // Sin regla y tildado a mano: comprobante suma; nota de crédito o recibo restan (igual criterio que la vista de saldo).
+  const signoDe = (t: string) => (/NOTA_CREDITO|RECIBO/i.test(t) ? "resta" : "suma");
+  const tipoComp = String(comp.tipo_comprobante ?? "");
+  const accionElegida = (elegido: boolean | undefined, reglaAccion: string) =>
+    elegido === false ? "sin_accion" : ["suma", "resta"].includes(reglaAccion) ? reglaAccion : signoDe(tipoComp);
+  const accionCta = efectosIn ? accionElegida(efectosIn.ctaCte, reglaCta) : reglaCta;
+  const accionStock = efectosIn ? accionElegida(efectosIn.stock, reglaStock) : reglaStock;
+  const accionCosto = efectosIn ? (efectosIn.costo === false ? "sin_accion" : "suma") : reglaCosto;
+  const cta = ["suma", "resta"].includes(accionCta);
+  const stock = ["suma", "resta"].includes(accionStock);
+  const costo = accionCosto === "suma";
   const faltaTotal = cta && !(Number(comp.total_comprobante) > 0);
   const esTransferencia = /transferencia/i.test(String(comp.tipo_comprobante ?? ""));
   const numeroProvisorio = !comp.numero_comprobante || /^(BORRADOR|TRANSF)-/.test(String(comp.numero_comprobante));
@@ -157,7 +177,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   // SÍ: la única función que aplica cuenta, stock y costo (todo o nada).
-  const r = await rpcAprobar(true);
+  const r = await rpcAprobar(true, efectosIn ? { cta: accionCta, stock: accionStock, costo: accionCosto } : undefined);
   if (r.res) return r.res;
   return NextResponse.json({ ok: true, resultado: r.data, pasos: pasosDe(r.data) });
 }

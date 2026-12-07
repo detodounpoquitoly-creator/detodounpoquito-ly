@@ -62,6 +62,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!actual) return NextResponse.json({ error: "Comprobante no encontrado" }, { status: 404 });
   const aprobado = actual.estado === "APROBADO" || !!actual.cta_cte_aplicada_at;
 
+  // Estado editable solo entre BORRADOR / CARGADO / REVISAR: APROBADO se consigue con el botón Aprobar.
+  const ESTADOS_EDITABLES = ["BORRADOR", "CARGADO", "REVISAR"];
+  let estadoNuevo: string | null = null;
+  if (typeof body.estado === "string" && body.estado !== actual.estado) {
+    if (!ESTADOS_EDITABLES.includes(body.estado)) return NextResponse.json({ error: "Estado inválido: usá BORRADOR, CARGADO o REVISAR (APROBADO va por el botón Aprobar)." }, { status: 400 });
+    if (aprobado) return NextResponse.json({ error: "Un comprobante aprobado no cambia de estado." }, { status: 409 });
+    estadoNuevo = body.estado;
+  }
+
   const fecha = String(body.fecha_comprobante ?? actual.fecha_comprobante);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return NextResponse.json({ error: "Fecha inválida" }, { status: 400 });
 
@@ -180,6 +189,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const cabeceraExtra: Record<string, unknown> = { ...cabeceraBase, perc_iibb: percIibb, perc_iva: percIva, retenciones };
+  if (estadoNuevo) { cabeceraBase.estado = estadoNuevo; cabeceraExtra.estado = estadoNuevo; }
   if (typeof body.imputa_costo === "boolean") cabeceraExtra.imputa_costo = body.imputa_costo;
   // Efectos: se guardan con el borrador para que sobrevivan a recargar la página.
   const efectos: Record<string, unknown> = {};
@@ -206,6 +216,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (up.error) {
     if (up.error.code === "23505") return NextResponse.json({ error: "Ya existe un comprobante con ese tipo y número para el proveedor" }, { status: 409 });
     return NextResponse.json({ error: up.error.message }, { status: 500 });
+  }
+
+  // El trigger recalcula imputa_* al cambiar tipo o proveedor. Si la pantalla mandó efectos elegidos a mano,
+  // se reescriben en una segunda vuelta (ahí el trigger no se dispara) para que la regla no los pise.
+  const cambioIdentidad = tipo !== String(actual.tipo_comprobante)
+    || (cabeceraBase.id_proveedor != null && Number(cabeceraBase.id_proveedor) !== Number(actual.id_proveedor));
+  if (Object.keys(efectos).length && cambioIdentidad) {
+    const re = await sb.from("comprobantes_compra").update(efectos).eq("id_comprobante", idComp);
+    if (re.error) errores.push(`Efectos: ${re.error.message}`);
   }
 
   for (const it of items) {

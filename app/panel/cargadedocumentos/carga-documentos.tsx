@@ -8,7 +8,9 @@ type Prov = { id_proveedor: number; razon_social: string };
 
 export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }) {
   const router = useRouter();
-  const inputRef = useRef<HTMLInputElement>(null);
+  // Dos entradas separadas: la cámara (celular) y el archivo (PDF o foto ya guardada).
+  const camRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [prov, setProv] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -30,7 +32,8 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
 
   function descartar() {
     elegir(null);
-    if (inputRef.current) inputRef.current.value = "";
+    if (camRef.current) camRef.current.value = "";
+    if (fileRef.current) fileRef.current.value = "";
   }
 
   async function leerLista() {
@@ -76,7 +79,10 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
         setMsg("El documento es una lista de precios: usá el tipo \"Lista de precios\".");
         return;
       }
-      router.push(`/panel/ingreso/revision/${data.id_comprobante}`);
+      // Si el lector no pudo leer el documento (sin clave, error del modelo, etc.), se avisa en la pantalla del
+      // comprobante para completarlo a mano: el borrador y la imagen igual quedan guardados.
+      const aviso = !lec.ok && lecData.error ? "?aviso=lectura" : "";
+      router.push(`/panel/ingreso/comprobantes/${data.id_comprobante}${aviso}`);
     } finally {
       setBusy(false);
     }
@@ -100,12 +106,17 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
             {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
           </select>
         </label>
-        {/* El archivo se elige igual para un comprobante que para una lista. */}
+        {/* El archivo se elige igual para un comprobante que para una lista: cámara y archivo son botones separados. */}
         <div className="flex flex-wrap items-end gap-2">
-          <input ref={inputRef} type="file" accept="image/*,application/pdf" capture="environment" className="hidden"
+          <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden"
             onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
-          <button type="button" onClick={() => inputRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-hover">
-            Abrir cámara / elegir archivo
+          <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden"
+            onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
+          <button type="button" onClick={() => camRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-hover">
+            Tomar foto
+          </button>
+          <button type="button" onClick={() => fileRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-hover">
+            Elegir archivo
           </button>
           {file && <button type="button" onClick={descartar} className="rounded-lg border border-line px-4 py-2 text-sm hover:bg-hover">Descartar</button>}
           {tipo === "lista" && (

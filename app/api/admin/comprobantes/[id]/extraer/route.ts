@@ -16,20 +16,22 @@ const TIPOS_OK = [
 ];
 
 const PROMPT = `Sos el lector de documentos de compra de DTup (pet shop argentino). Recibís la imagen o el PDF de UN documento y devolvés SOLO un objeto JSON:
-{"tipo_documento":"comprobante|lista|pago|no_valido","tipo_comprobante":"FACTURA_A|FACTURA_B|FACTURA_C|FACTURA_X|NOTA_CREDITO_A|NOTA_CREDITO_B|NOTA_CREDITO_X|NOTA_DEBITO_A|REMITO|PRESUPUESTO_X|TRANSFERENCIA|PAGO|OTRO|null","numero":"PPPP-NNNNNNNN o null","fecha":"YYYY-MM-DD o null","proveedor":{"razon_social":"string o null","cuit":"11 dígitos sin guiones o null"},"subtotal":number,"iva":number,"percepciones":number,"total":number,"items":[{"codigo":"string o null","descripcion":"string","cantidad":number,"precio_unitario":number,"descuento_pct":number,"importe":number}],"calidad":"buena|dudosa|ilegible","observaciones":"string o null"}
+{"tipo_documento":"comprobante|lista|pago|no_valido","tipo_comprobante":"FACTURA_A|FACTURA_B|FACTURA_C|FACTURA_X|NOTA_CREDITO_A|NOTA_CREDITO_B|NOTA_CREDITO_X|NOTA_DEBITO_A|REMITO|PRESUPUESTO_X|TRANSFERENCIA|PAGO|OTRO|null","numero":"PPPP-NNNNNNNN o null","fecha":"YYYY-MM-DD o null","proveedor":{"razon_social":"string o null","cuit":"11 dígitos sin guiones o null"},"subtotal":number,"iva":number,"percepciones":number,"retencion":number,"total":number,"items":[{"codigo":"string o null","descripcion":"string","cantidad":number,"precio_unitario":number,"descuento_pct":number,"descuento_02_pct":number,"descuento_03_pct":number,"importe":number}],"calidad":"buena|dudosa|ilegible","observaciones":"string o null"}
 Reglas:
 - tipo_documento "lista" si es una lista de precios o catálogo (muchos productos con precio, sin número de comprobante ni total a pagar).
 - El proveedor es SIEMPRE el EMISOR del documento, nunca el receptor ni "De Todo Un Poquito" ni "Pino Lee Ann".
 - Presupuesto, remito o nota de venta con una X grande: tipo_comprobante "PRESUPUESTO_X" (se unifican como Comprobante X).
 - Los importes en pesos van como número (1.234,50 -> 1234.5). Si no hay IVA discriminado, iva 0.
+- Descuentos: "descuento_pct" es el primer descuento del renglón y "descuento_02_pct" el segundo (los dos fijos, ambos sobre el precio de lista). "descuento_03_pct" es un descuento ocasional o promo que aparece aparte; si no está, 0. No inventes descuentos y no los sumes en un solo número.
+- "retencion": importe retenido en la cabecera (no suma al total); 0 si no hay.
 - Transferencias y recibos de pago: tipo_documento "pago", items [], y numero = el número de operación o de comprobante de la transferencia (por ejemplo "N.º de operación de Mercado Pago" o "No Comprobante" del banco), solo dígitos.
 - Ignorá anotaciones manuscritas para los importes, salvo que sean el único dato; si dudás, calidad "dudosa" y explicalo en observaciones.
 - No inventes datos: si falta un campo usá null o 0.`;
 
-type Linea = { codigo?: string | null; descripcion?: string; cantidad?: number; precio_unitario?: number; descuento_pct?: number; importe?: number };
+type Linea = { codigo?: string | null; descripcion?: string; cantidad?: number; precio_unitario?: number; descuento_pct?: number; descuento_02_pct?: number; descuento_03_pct?: number; importe?: number };
 type Lectura = {
   tipo_documento?: string; tipo_comprobante?: string | null; numero?: string | null; fecha?: string | null;
-  proveedor?: { razon_social?: string | null; cuit?: string | null }; subtotal?: number; iva?: number; percepciones?: number; total?: number;
+  proveedor?: { razon_social?: string | null; cuit?: string | null }; subtotal?: number; iva?: number; percepciones?: number; retencion?: number; total?: number;
   items?: Linea[]; calidad?: string; observaciones?: string | null;
 };
 
@@ -93,7 +95,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   // En una transferencia el número es el de operación; si no se lee, falta el requerido (no se inventa un ID del sistema).
   const numero = lec.numero?.trim() || null;
   const total = r2(n(lec.total));
-  const iva = r2(n(lec.iva)), perc = r2(n(lec.percepciones));
+  const iva = r2(n(lec.iva)), perc = r2(n(lec.percepciones)), ret = r2(n(lec.retencion));
   const subtotal = r2(lec.subtotal != null ? n(lec.subtotal) : total - iva - perc);
   const faltan = [!tipo && "tipo", !numero && "número", !fecha && "fecha", !(total > 0) && "total"].filter(Boolean) as string[];
 
@@ -116,6 +118,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
 
   // 5) Guardar la cabecera (solo lo que se pudo leer).
   const cab: Record<string, unknown> = { subtotal, total_iva: iva, total_percepciones: perc, total_comprobante: total };
+  if (ret > 0) cab.retenciones = ret;
   if (tipo) cab.tipo_comprobante = tipo;
   if (numero) cab.numero_comprobante = numero;
   if (fecha) cab.fecha_comprobante = fecha;
@@ -136,14 +139,27 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       const idProd = mapa.get(norm(String(l.descripcion))) ?? null;
       if (idProd) vinculados++;
       const cantidad = n(l.cantidad), precio = n(l.precio_unitario), dto = Math.min(99.99, Math.max(0, n(l.descuento_pct)));
+      const dto2 = Math.min(99.99, Math.max(0, n(l.descuento_02_pct)));
+      const dto3 = Math.min(99.99, Math.max(0, n(l.descuento_03_pct)));
       return {
         id_comprobante: idComp, id_producto: idProd, codigo_proveedor: l.codigo ?? null, descripcion_original: String(l.descripcion).slice(0, 250),
-        cantidad, precio_unitario: precio, descuento_pct: dto, importe_total: r2(n(l.importe) || cantidad * precio * (1 - dto / 100)),
+        cantidad, precio_unitario: precio, descuento_pct: dto, descuento_02_pct: dto2, descuento_03_pct: dto3,
+        importe_total: r2(n(l.importe) || cantidad * precio * (1 - dto / 100)),
         estado_coincidencia: idProd ? "COINCIDE" : "PENDIENTE", iva_pct: iva > 0 && subtotal > 0 ? Math.round((iva / subtotal) * 100) : 0,
       };
     });
     await sb.from("items_compra").delete().eq("id_comprobante", idComp);
-    const ins = await sb.from("items_compra").insert(filas);
+    let ins = await sb.from("items_compra").insert(filas);
+    // Si la base todavía no tiene Dto2/Dto3 (migración 20261207 sin correr), se cargan las filas sin esas columnas.
+    if (ins.error && (ins.error.code === "42703" || ins.error.code === "PGRST204")) {
+      const sinDtos = filas.map((f) => {
+        const c: Record<string, unknown> = { ...f };
+        delete c.descuento_02_pct;
+        delete c.descuento_03_pct;
+        return c;
+      });
+      ins = await sb.from("items_compra").insert(sinDtos);
+    }
     if (ins.error) avisos.push(`No se guardaron los renglones: ${ins.error.message}`);
   }
 

@@ -2153,7 +2153,7 @@ export type Database = {
     }
     Functions: {
       aprobar_comprobante: {
-        Args: { p_aprobar: boolean; p_id: number; p_nota?: string; p_sin_costo?: number[] }
+        Args: { p_aprobar: boolean; p_id: number; p_nota?: string; p_sin_costo?: number[]; p_cta?: string; p_stock?: string; p_costo?: string }
         Returns: Json
       }
       aplicar_costos_comprobantes: {

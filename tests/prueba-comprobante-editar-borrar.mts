@@ -184,7 +184,7 @@ await caso("aprobar sin la migración: 409 con la ruta de la migración y nada a
   baseConfirmar({ ...soloStock, estado: "CARGADO" }, [sinPrecio], regla("sin_accion", "suma"), (l) => (l.nombre === "aprobar_comprobante" ? falla("PGRST202") : undefined));
   const res = await confirmar.POST(pedido({}), params);
   assert.equal(res.status, 409);
-  assert.match((await res.json()).error, /20261129_aprobar_unico\.sql/);
+  assert.match((await res.json()).error, /20261208_efectos_editables\.sql/);
 });
 await caso("aprobar: el rechazo de la base (P0001) llega como 422", async () => {
   baseConfirmar({ ...soloStock, estado: "CARGADO" }, [sinPrecio], regla("sin_accion", "suma"), (l) => (l.nombre === "aprobar_comprobante" ? falla("P0001", "El comprobante todavía tiene ítems sin vincular") : undefined));
