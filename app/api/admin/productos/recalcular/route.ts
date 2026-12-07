@@ -26,7 +26,8 @@ export async function POST(req: Request) {
   }
 
   const ivaPct = b.ivaPct == null || b.ivaPct === "" ? IVA_DEFAULT : Number(b.ivaPct);
-  const entrada = { X: Number(b.X) || 0, descPct: Number(b.descPct) || 0, ivaPct, piibbPct: Number(b.piibbPct) || 0, pivaPct: Number(b.pivaPct) || 0 };
+  const entrada = { X: Number(b.X) || 0, descPct: Number(b.descPct) || 0, desc2Pct: Number(b.desc2Pct) || 0, desc3Pct: Number(b.desc3Pct) || 0,
+    ivaPct, piibbPct: Number(b.piibbPct) || 0, pivaPct: Number(b.pivaPct) || 0 };
 
   if (b.simular === true) return Response.json({ ok: true, simulado: true, ...calcular(entrada) });
 

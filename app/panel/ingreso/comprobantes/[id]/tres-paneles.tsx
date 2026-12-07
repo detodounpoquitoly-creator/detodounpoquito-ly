@@ -429,7 +429,7 @@ export default function ComprobantesTresPaneles(props: Props) {
         </aside>
 
         <div className={`min-w-0 ${movil === "comprobante" ? "" : "hidden lg:block"}`}>
-          <ComprobanteUnificado {...compProps} volverHref="/panel/ingreso/comprobantes" />
+          <ComprobanteUnificado {...compProps} saldoProveedor={p.saldo} volverHref="/panel/ingreso/comprobantes" />
         </div>
 
         <aside className={`min-w-0 ${movil === "comprobante" ? "hidden lg:block" : ""}`}>

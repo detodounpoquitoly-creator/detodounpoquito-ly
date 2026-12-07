@@ -18,8 +18,8 @@ caso("sin descuento (0 o vacío) no inventa descuento: 1000 + IVA 21% = 1210", (
   assert.equal(totalYAlta({ costo_base: 1000, descuento_pct: "", iva_pct: 21 }), 1210);
   assert.equal(totalYAlta({ costo_base: 1000, iva_pct: 21 }), 1210);
 });
-caso("con descuento 10% e IVA 21%: 1000 − 100 + 210 = 1110", () => {
-  assert.equal(totalYAlta({ costo_base: 1000, descuento_pct: 10, iva_pct: 21 }), 1110);
+caso("con descuento 10% e IVA 21%: (1000 − 100) + 21% = 1089", () => {
+  assert.equal(totalYAlta({ costo_base: 1000, descuento_pct: 10, iva_pct: 21 }), 1089);
 });
 caso("IVA 10,5 y 27 usan su alícuota", () => {
   assert.equal(totalYAlta({ costo_base: 1000, iva_pct: 10.5 }), 1105);
@@ -34,6 +34,27 @@ caso("percepciones suman sobre el costo base: 1000 + 21% + 3% + 1% = 1250", () =
 caso("misma fórmula que calcular() (importar-lista)", () => {
   const y = calcular({ X: 837.5, descPct: 7, ivaPct: 21, piibbPct: 2, pivaPct: 1 }).total;
   assert.equal(totalYAlta({ costo_base: 837.5, descuento_pct: 7, iva_pct: 21, percepcion_pct: 2, retencion_pct: 1 }), y);
+});
+// Factura real de Nestlé (07/12/2026): D1 5% y D2 13% sobre COSTO-01, D3 3% sobre COSTO-02, impuestos sobre COSTO-03.
+caso("cadena de la factura Nestlé: 3 descuentos y impuestos sobre COSTO-03", () => {
+  const r = calcular({ X: 39533.71, descPct: 5, desc2Pct: 13, desc3Pct: 3, ivaPct: 21, piibbPct: 0, pivaPct: 3 });
+  assert.equal(r.costo01, 39533.71);
+  assert.equal(r.desc01, 1976.69);
+  assert.equal(r.desc02, 5139.38);
+  assert.equal(r.costo02, 32417.64);
+  assert.equal(r.desc03, 972.53);
+  assert.equal(r.costo03, 31445.11);
+  assert.equal(r.iva, 6603.47);
+  assert.equal(r.piibb, 0);
+  assert.equal(r.piva, 943.35);
+  assert.equal(r.total, 38991.93);
+  // La factura muestra 38.991,92 y unitario 2.599,46 (diferencia de un centavo por redondeos de línea).
+  assert.ok(Math.abs(r.total - 38991.92) <= 0.02);
+  assert.ok(Math.abs(r.total / 15 - 2599.46) <= 0.01);
+  // Sin D2 ni D3 es la misma cadena de siempre con un solo descuento.
+  const simple = calcular({ X: 1000, descPct: 10, ivaPct: 21, piibbPct: 0, pivaPct: 0 });
+  assert.equal(simple.costo03, 900);
+  assert.equal(simple.total, 1089);
 });
 caso("sin costo base devuelve el valor informado (no calcula)", () => {
   assert.equal(totalYAlta({ costo_base: null, iva_pct: 21 }, 500), 500);
@@ -86,7 +107,7 @@ caso("químicos: opciones de presentación en litros", () => {
 caso("hijo fraccionado: misma definición que el padre (costo_base limpio y Total Y calculado por separado)", () => {
   const padre = { costo_base: 1000, descuento_pct: 0, iva_pct: 21, percepcion_pct: 0, retencion_pct: 0 };
   assert.deepEqual(H(padre, 10, 1), { costo_base: 100, total: 121 }); // X = 1000/10×1 (sin IVA) · Y = 100 + 21%
-  assert.deepEqual(H({ ...padre, descuento_pct: 10 }, 10, 3), { costo_base: 300, total: 333 }); // 300 − 30 (10%) + 63 (21% del costo base)
+  assert.deepEqual(H({ ...padre, descuento_pct: 10 }, 10, 3), { costo_base: 300, total: 326.7 }); // 300 − 30 (10%) → 270 + 21% de 270
   assert.deepEqual(H({ ...padre, iva_pct: 10.5, percepcion_pct: 3 }, 10, 1), { costo_base: 100, total: 113.5 });
   assert.deepEqual(H({ ...padre, costo_base: null }, 10, 1), { costo_base: 0, total: 0 }); // sin costo base del padre no se inventa nada
   assert.deepEqual(H(padre, 0, 1), { costo_base: 0, total: 0 }); // sin contenido tampoco
@@ -94,13 +115,16 @@ caso("hijo fraccionado: misma definición que el padre (costo_base limpio y Tota
 const { cuerpoCosto } = await import(pathToFileURL(`${REPO}/lib/costo-cliente.ts`).href);
 caso("escritura de costos desde pantallas: se manda el costo BASE con las condiciones del producto (0% = 0, nunca un descuento inventado)", () => {
   assert.deepEqual(cuerpoCosto(7, 1000, { descuento_pct: 0, iva_pct: 21, percepcion_pct: 0, retencion_pct: 0 }),
-    { id_producto: 7, X: 1000, descPct: 0, ivaPct: 21, piibbPct: 0, pivaPct: 0 });
+    { id_producto: 7, X: 1000, descPct: 0, desc2Pct: 0, desc3Pct: 0, ivaPct: 21, piibbPct: 0, pivaPct: 0 });
   assert.deepEqual(cuerpoCosto(7, "800" as unknown as number, { descuento_pct: "", iva_pct: null, tiene_iva: false }),
-    { id_producto: 7, X: 800, descPct: 0, ivaPct: 0, piibbPct: 0, pivaPct: 0 }); // sin IVA: 0; descuento vacío: 0
+    { id_producto: 7, X: 800, descPct: 0, desc2Pct: 0, desc3Pct: 0, ivaPct: 0, piibbPct: 0, pivaPct: 0 }); // sin IVA: 0; descuento vacío: 0
   assert.deepEqual(cuerpoCosto(7, 1000, { descuento_pct: 10, iva_pct: 10.5, percepcion_pct: 3, retencion_pct: 1 }),
-    { id_producto: 7, X: 1000, descPct: 10, ivaPct: 10.5, piibbPct: 3, pivaPct: 1 });
-  // El Total Y que calcula el servidor con ese cuerpo: 1000 − 100 + 105 + 30 + 10 = 1045
-  assert.equal(calcular({ X: 1000, descPct: 10, ivaPct: 10.5, piibbPct: 3, pivaPct: 1 }).total, 1045);
+    { id_producto: 7, X: 1000, descPct: 10, desc2Pct: 0, desc3Pct: 0, ivaPct: 10.5, piibbPct: 3, pivaPct: 1 });
+  // Nestlé: dos descuentos del proveedor y una promo ocasional (la cadena completa).
+  assert.deepEqual(cuerpoCosto(7, 1000, { descuento_pct: 5, descuento_02_pct: 13, descuento_03_pct: 3, iva_pct: 21 }),
+    { id_producto: 7, X: 1000, descPct: 5, desc2Pct: 13, desc3Pct: 3, ivaPct: 21, piibbPct: 0, pivaPct: 0 });
+  // El Total Y que calcula el servidor con ese cuerpo: (1000 − 100) + 10,5% + 3% + 1% = 1030,5
+  assert.equal(calcular({ X: 1000, descPct: 10, ivaPct: 10.5, piibbPct: 3, pivaPct: 1 }).total, 1030.5);
 });
 caso("recetas: porcentaje O cantidad del costo base del producto base (Lavandina 75 %, Lavavajillas 60 %, R2 = 0,025)", () => {
   const { costoReceta } = CC;

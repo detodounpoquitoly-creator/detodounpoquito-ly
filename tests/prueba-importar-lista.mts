@@ -212,7 +212,7 @@ await caso("descuento de lista válido (> 0) se propaga a futuro aunque el costo
   assert.deepEqual(pu.map((p) => [p.id, p.costo_base, p.descuento_pct]), [[11, 1000, 12]]); // solo el producto con descuento válido
   assert.equal(w.filter((l) => l.nombre === "historial_costos").length, 0, "no registra un cambio de costo que no existió");
   const pr = w.filter((l) => l.nombre === "precios" && l.op === "update").map((l) => l.datos as Record<string, number>)[0];
-  assert.equal(pr.costo_unitario, Math.round(1000 * (1 - 0.12 + 0.21 + 0.025 + 0.03) * 100) / 100); // Total Y con el descuento nuevo
+  assert.equal(pr.costo_unitario, Math.round(1000 * (1 - 0.12) * (1 + 0.21 + 0.025 + 0.03) * 100) / 100); // Total Y: impuestos sobre el costo ya descontado
 });
 
 await caso("lista con IVA incluido: el costo base usa la alícuota elegida (10,5 / 21 / 27); sin alícuota válida, 21; sin IVA incluido no divide", async () => {

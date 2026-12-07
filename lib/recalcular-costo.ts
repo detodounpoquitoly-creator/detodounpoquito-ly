@@ -12,6 +12,15 @@ export function preciosDe(total: number, margen: number | null, categoria: strin
   return { publico, reventa: precioReventaCentena(publico, categoria) };
 }
 
+// Hijos de un producto con sus condiciones de costo. Las columnas de los descuentos 02/03 son nuevas: si la migración todavía
+// no corrió, se reintenta sin ellas (la propagación no se rompe).
+async function dependientesDe(sb: SupabaseClient, cols: string, campo: string, id: number): Promise<Record<string, unknown>[]> {
+  const q = (c: string) => sb.from("productos").select(c).eq(campo, id) as unknown as PromiseLike<{ data: unknown[] | null; error: { code?: string } | null }>;
+  let r = await q(`${cols},descuento_02_pct,descuento_03_pct`);
+  if (r.error) r = await q(cols);
+  return (r.data ?? []) as Record<string, unknown>[];
+}
+
 // Propaga el costo de `idBase` a sus dependientes, con UNA sola definición (costo base limpio en productos.costo_base y Total Y en
 // precios.costo_unitario): hijos (padre → costo base del padre ÷ contenido × cantidad) y recetas (receta_id_producto → un porcentaje
 // O una cantidad del costo base del producto base). Cada dependiente usa sus propias condiciones (descuento, IVA, percepciones).
@@ -20,10 +29,10 @@ export async function propagarCosto(sb: SupabaseClient, idBase: number, ahora: s
   const { data: base } = await sb.from("productos").select("costo_base,cantidad_fraccion").eq("id_producto", idBase).single();
   if (!base || !(Number(base.costo_base) > 0)) return 0;
   const cols = "id_producto,categoria,es_fraccion,tipo_fraccion,cantidad_fraccion,descuento_pct,iva_pct,tiene_iva,percepcion_pct,retencion_pct";
-  const { data: hijosDb } = await sb.from("productos").select(cols).eq("id_producto_padre", idBase);
+  const hijosDb = await dependientesDe(sb, cols, "id_producto_padre", idBase);
   // Recetas: columnas de la migración 20261125_receta_costo.sql; si todavía no existe, no hay recetas que propagar.
   const rec = await sb.from("productos").select(cols + ",receta_pct,receta_cantidad").eq("receta_id_producto", idBase);
-  const hijos = (hijosDb ?? []) as unknown as Record<string, unknown>[];
+  const hijos = hijosDb;
   const recetas = (rec.error ? [] : (rec.data ?? [])) as unknown as Record<string, unknown>[];
   type Fila = Record<string, unknown>;
   let n = 0;
@@ -35,7 +44,9 @@ export async function propagarCosto(sb: SupabaseClient, idBase: number, ahora: s
       x = costosHijo({ costo_base: base.costo_base }, base.cantidad_fraccion, h.cantidad_fraccion).costo_base;
     }
     if (!(x > 0)) continue;
-    const total = calcular({ X: x, descPct: Number(h.descuento_pct) || 0, ivaPct: ivaDeProducto(h), piibbPct: Number(h.percepcion_pct) || 0, pivaPct: Number(h.retencion_pct) || 0 }).total;
+    const total = calcular({ X: x, descPct: Number(h.descuento_pct) || 0,
+      desc2Pct: Number(h.descuento_02_pct) || 0, desc3Pct: Number(h.descuento_03_pct) || 0,
+      ivaPct: ivaDeProducto(h), piibbPct: Number(h.percepcion_pct) || 0, pivaPct: Number(h.retencion_pct) || 0 }).total;
     const m = margenSugerido(margenes, { categoria: String(h.categoria), es_fraccion: true, tipo_fraccion: (h.tipo_fraccion as string | null) ?? null, cantidad_fraccion: Number(h.cantidad_fraccion) });
     const pr = preciosDe(total, m, h.categoria as string, true, Number(h.cantidad_fraccion), envases);
     await sb.from("productos").update({ costo_base: x }).eq("id_producto", h.id_producto as number);
@@ -59,7 +70,7 @@ export async function propagarCosto(sb: SupabaseClient, idBase: number, ahora: s
 // Fórmula única del costo (regla de Ly): X = costo base (sin descuento, IVA ni percepciones).
 // Total (Y) = X × (1 − descuento + IVA + percepciones). El margen sale SOLO de margenes_categoria.
 // Escribe: productos.costo_base / iva_pct, precios.costo_unitario (Y), precio público y reventa, y recalcula los hijos.
-export type EntradaCosto = { X: number; descPct: number; ivaPct?: number | null; piibbPct: number; pivaPct: number };
+export type EntradaCosto = { X: number; descPct: number; desc2Pct?: number; desc3Pct?: number; ivaPct?: number | null; piibbPct: number; pivaPct: number };
 
 // Propaga el costo de un producto a sus dependientes SIN tocar precios (los hijos y recetas conservan el precio cargado; se actualizan el costo base,
 // el Total Y y los márgenes guardados). Si el producto es un hijo, se recalcula desde su padre (por ejemplo al cambiar su cantidad).
@@ -82,16 +93,23 @@ export async function propagarDependientes(sb: SupabaseClient, id: number, conPr
 
 export async function recalcularCosto(sb: SupabaseClient, id: number, e: EntradaCosto, usuario: string) {
   const ivaPct = e.ivaPct == null || Number.isNaN(Number(e.ivaPct)) ? IVA_DEFAULT : Number(e.ivaPct);
-  const res = calcular({ X: Number(e.X) || 0, descPct: Number(e.descPct) || 0, ivaPct, piibbPct: Number(e.piibbPct) || 0, pivaPct: Number(e.pivaPct) || 0 });
+  const res = calcular({ X: Number(e.X) || 0, descPct: Number(e.descPct) || 0, desc2Pct: Number(e.desc2Pct) || 0, desc3Pct: Number(e.desc3Pct) || 0,
+    ivaPct, piibbPct: Number(e.piibbPct) || 0, pivaPct: Number(e.pivaPct) || 0 });
   const ahora = new Date().toISOString();
   let aviso = "";
-  // Se guardan TODOS los componentes (costo base, descuento, IVA y percepciones): el Total se calcula con ellos y la vista
+  // Se guardan TODOS los componentes (costo base, descuentos, IVA y percepciones): el Total se calcula con ellos y la vista
   // muestra sus importes. Si no se guardaran, cada edición pisaría a la anterior y los importes quedarían en cero.
-  const guardarBase = await sb.from("productos").update({
+  const componentes = {
     costo_base: Number(e.X) || 0, iva_pct: ivaPct,
     descuento_pct: Number(e.descPct) || 0, percepcion_pct: Number(e.piibbPct) || 0, retencion_pct: Number(e.pivaPct) || 0,
+  };
+  let guardarBase = await sb.from("productos").update({
+    ...componentes, descuento_02_pct: Number(e.desc2Pct) || 0, descuento_03_pct: Number(e.desc3Pct) || 0,
   }).eq("id_producto", id);
-  if (guardarBase.error?.code === "42703" || guardarBase.error?.code === "PGRST204") aviso = " (falta la migración costo_base/iva_pct)";
+  if (guardarBase.error?.code === "42703" || guardarBase.error?.code === "PGRST204") {
+    guardarBase = await sb.from("productos").update(componentes).eq("id_producto", id);
+    aviso = " (falta la migración costo_base/iva_pct)";
+  }
 
   const [{ data: prod }, { data: mg }, { data: pr }] = await Promise.all([
     sb.from("productos").select("categoria,es_fraccion,tipo_fraccion,cantidad_fraccion").eq("id_producto", id).single(),

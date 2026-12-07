@@ -12,6 +12,7 @@ type ItemIn = {
   // Sin importes y con `id_producto` (número o null): sólo vincula/desvincula el renglón (y crea el alias del proveedor).
   id_item: number; cantidad?: number; precio_unitario?: number; descuento_pct?: number; importe_total?: number;
   iva_pct?: number | null; perc_iibb?: number | null; perc_iva?: number | null;
+  descuento_02_pct?: number | null; descuento_03_pct?: number | null;
   // Sólo vienen si se cambiaron en la pantalla.
   descripcion_original?: string; factor_unidad?: number; id_producto?: number | null;
 };
@@ -143,6 +144,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (mandaDescuento) cab.descuento = descuento;
 
     const filas: Record<string, unknown>[] = [];
+    const descuentosExtra: Array<{ id_item: number; descuento_02_pct?: number; descuento_03_pct?: number }> = [];
     for (const it of items) {
       const op = opcionales(it);
       const valores = { cantidad: num(it.cantidad), precio_unitario: num(it.precio_unitario), descuento_pct: num(it.descuento_pct), importe_total: importeDe(it) };
@@ -151,6 +153,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
       const extra: Record<string, unknown> = {};
       for (const k of ["iva_pct", "perc_iibb", "perc_iva"] as const) if (it[k] != null) extra[k] = num(it[k]);
+      // Descuentos 02 y 03: la RPC todavía no los conoce, se guardan después (ver abajo).
+      const dtos: Record<string, unknown> = {};
+      for (const k of ["descuento_02_pct", "descuento_03_pct"] as const) if (it[k] != null) dtos[k] = num(it[k]);
+      if (Object.keys(dtos).length) descuentosExtra.push({ id_item: it.id_item, ...dtos });
       filas.push({ id_item: it.id_item, ...valores, ...extra, ...op.campos });
     }
 
@@ -163,6 +169,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: r.error.message }, { status: 500 });
     }
     await terminarVinculos();
+    // Descuentos 02/03 (cadena nueva): columnas que la RPC no maneja. Si faltan, se ignora sin romper.
+    for (const d of descuentosExtra) {
+      const { id_item, ...valoresD } = d;
+      const upd = await sb.from("items_compra").update(valoresD).eq("id_item", id_item).eq("id_comprobante", idComp);
+      if (upd.error && !sinColumna(upd.error)) return NextResponse.json({ error: `Renglón ${id_item}: ${upd.error.message}` }, { status: 500 });
+    }
     const res = (r.data ?? {}) as { deuda?: unknown[]; stock?: unknown[] };
     return NextResponse.json({ ok: true, deuda: res.deuda ?? [], stock: res.stock ?? [] });
   }
@@ -207,7 +219,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // El importe se guarda como lo muestra la pantalla (se puede corregir a mano).
     const base: Record<string, unknown> = { cantidad, precio_unitario: precio, descuento_pct: dto, importe_total: importe, ...op.campos };
     if ("id_producto" in op.campos) base.estado_coincidencia = op.campos.id_producto ? "MANUAL" : "PENDIENTE";
-    const extra = { ...base, iva_pct: num(it.iva_pct ?? 21), perc_iibb: num(it.perc_iibb ?? 0), perc_iva: num(it.perc_iva ?? 0) };
+    const extra = {
+      ...base, iva_pct: num(it.iva_pct ?? 21), perc_iibb: num(it.perc_iibb ?? 0), perc_iva: num(it.perc_iva ?? 0),
+      descuento_02_pct: num(it.descuento_02_pct ?? 0), descuento_03_pct: num(it.descuento_03_pct ?? 0),
+    };
     let r = await sb.from("items_compra").update(extra).eq("id_item", it.id_item).eq("id_comprobante", idComp);
     if (r.error && sinColumna(r.error)) r = await sb.from("items_compra").update(base).eq("id_item", it.id_item).eq("id_comprobante", idComp);
     if (r.error) errores.push(`Ítem ${it.id_item}: ${r.error.message}`);

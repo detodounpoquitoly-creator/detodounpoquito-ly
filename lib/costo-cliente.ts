@@ -4,7 +4,8 @@
 import { ivaDeProducto } from "@/lib/calculos-costos";
 
 export type CondicionesCosto = {
-  descuento_pct?: number | string | null; iva_pct?: number | string | null; tiene_iva?: boolean | null;
+  descuento_pct?: number | string | null; descuento_02_pct?: number | string | null; descuento_03_pct?: number | string | null;
+  iva_pct?: number | string | null; tiene_iva?: boolean | null;
   percepcion_pct?: number | string | null; retencion_pct?: number | string | null;
 };
 
@@ -12,7 +13,8 @@ export type ResultadoCosto = { ok: boolean; error?: string; total?: number; publ
 
 // Cuerpo de la API: se completa con las condiciones del producto (0 % = 0, nunca se inventa un descuento).
 export const cuerpoCosto = (id: number, X: number, c: CondicionesCosto) => ({
-  id_producto: id, X: Number(X) || 0, descPct: Number(c.descuento_pct) || 0, ivaPct: ivaDeProducto(c),
+  id_producto: id, X: Number(X) || 0, descPct: Number(c.descuento_pct) || 0,
+  desc2Pct: Number(c.descuento_02_pct) || 0, desc3Pct: Number(c.descuento_03_pct) || 0, ivaPct: ivaDeProducto(c),
   piibbPct: Number(c.percepcion_pct) || 0, pivaPct: Number(c.retencion_pct) || 0,
 });
 

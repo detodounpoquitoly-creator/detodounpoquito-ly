@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
 import { descuentoGeneral, descuentoRenglones, leerImporte, totalCuadre } from "@/lib/comprobante-cuadre";
 import { costoXDeRenglon, descuentoDeRenglon } from "@/lib/costo-renglon";
+import { calcular } from "@/lib/calculos-costos";
 import type { PreviaCostos } from "@/lib/previa-costos";
 
 type Comp = {
@@ -21,9 +22,10 @@ type ItemDb = {
   id_item: number; id_producto: number | null; descripcion_original: string; cantidad: number; precio_unitario: number;
   descuento_pct: number; importe_total: number; factor_unidad: number; estado_coincidencia: string;
   iva_pct?: number | null; perc_iibb?: number | null; perc_iva?: number | null;
+  descuento_02_pct?: number | null; descuento_03_pct?: number | null;
 };
-type Fila = { id_item: number; descripcion: string; id_producto: number | null; cantidad: number; precio: number; dto: number; iva: number; importe: number; factor: number };
-type CampoNum = "cantidad" | "precio" | "dto" | "iva" | "importe" | "factor";
+type Fila = { id_item: number; descripcion: string; id_producto: number | null; cantidad: number; precio: number; dto: number; dto2: number; dto3: number; iva: number; importe: number; factor: number };
+type CampoNum = "cantidad" | "precio" | "dto" | "dto2" | "dto3" | "iva" | "importe" | "factor";
 type Proveedor = { id_proveedor: number; razon_social: string; cuit: string | null };
 type Prod = { id_producto: number; nombre: string; stock_actual?: number | null };
 type Costo = { id_producto: number; costo_unitario: number };
@@ -31,6 +33,8 @@ type Costo = { id_producto: number; costo_unitario: number };
 const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const num = (v: string) => { const n = leerImporte(String(v)); return Number.isFinite(n) ? n : 0; };
+// Número para textos: hasta 2 decimales, sin símbolo.
+const nf = (v: number) => (Math.round((Number(v) || 0) * 100) / 100).toLocaleString("es-AR");
 // La tabla usa nombres cortos (precio/dto/importe/factor); el helper de X usa los de items_compra.
 const comoRenglon = (f: Fila) => ({ cantidad: f.cantidad, precio_unitario: f.precio, importe_total: f.importe, descuento_pct: f.dto, factor_unidad: f.factor });
 
@@ -59,8 +63,10 @@ function ProductoInput({ id, nombre, onElegir, className, etiqueta }: { id: numb
   );
 }
 
-export default function ComprobanteUnificado({ comp, items, proveedor, cuit, proveedores, productos, catalogo, costos, imagenUrl, volverHref = "/panel/ingreso/revision" }: {
+export default function ComprobanteUnificado({ comp, items, proveedor, cuit, proveedores, productos, catalogo, costos, imagenUrl, saldoProveedor = null, volverHref = "/panel/ingreso/revision" }: {
   comp: Comp; items: ItemDb[]; proveedor: string; cuit: string | null; proveedores: Proveedor[]; productos: Prod[]; catalogo: Prod[]; costos: Costo[]; imagenUrl: string | null;
+  // Saldo del proveedor (cuentas_proveedor.saldo_deuda) para la línea «saldo actual ± total = saldo nuevo».
+  saldoProveedor?: number | null;
   // A dónde vuelve "←" y el borrado. En la pantalla de tres paneles apunta a la lista de comprobantes.
   volverHref?: string;
 }) {
@@ -94,10 +100,12 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [filas, setFilas] = useState<Fila[]>(items.map((i) => ({
     id_item: i.id_item, descripcion: i.descripcion_original, id_producto: i.id_producto,
     cantidad: Number(i.cantidad), precio: Number(i.precio_unitario), dto: Number(i.descuento_pct),
+    dto2: Number(i.descuento_02_pct ?? 0), dto3: Number(i.descuento_03_pct ?? 0),
     iva: Number(i.iva_pct ?? 21), importe: Number(i.importe_total), factor: Number(i.factor_unidad) || 1,
   })));
   const original = useMemo(() => new Map(items.map((i) => [i.id_item, i])), [items]);
   const [msg, setMsg] = useState("");
+  const [idCompara, setIdCompara] = useState<number | null>(null);
   const [aplicando, setAplicando] = useState<number | null>(null);
   const router = useRouter();
   const [busy, setBusy] = useState<"" | "guardar" | "aprobar">("");
@@ -242,6 +250,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         total_comprobante: totalN, nota_revision: nota, imputa_costo: costo, imputa_cta_cte: ctaCte, imputa_stock: stock,
         items: filas.map((f, idx) => ({
           id_item: f.id_item, cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto,
+          descuento_02_pct: f.dto2, descuento_03_pct: f.dto3,
           importe_total: f.importe, iva_pct: f.iva, perc_iibb: perc[idx].iibb, perc_iva: perc[idx].iva,
           // Estos tres sólo viajan si se cambiaron.
           ...(f.descripcion !== original.get(f.id_item)!.descripcion_original ? { descripcion_original: f.descripcion } : {}),
@@ -407,6 +416,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
               <th className="p-2 text-right" title="Unidades de stock por cada unidad facturada">Factor</th>
               <th className="p-2 text-right">Precio</th>
               <th className="p-2 text-right">Dto %</th>
+              <th className="p-2 text-right" title="Segundo descuento: se resta del costo base, igual que D-01">Dto2 %</th>
+              <th className="p-2 text-right" title="Tercer descuento (promo ocasional): se aplica sobre el costo ya descontado">Dto3 %</th>
               <th className="p-2 text-right">IVA %</th>
               <th className="p-2 text-right">Importe</th>
               <th className="p-2 text-right">IVA $</th>
@@ -423,7 +434,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
               const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
               // Costo comp. = X (sin descuento, sin IVA, sin percepciones). Regla única en lib/costo-renglon.ts.
               const dtoX = descuentoDeRenglon(comoRenglon(f));
-              const unitario = costoXDeRenglon(comoRenglon(f));
+              // Con D-02/D-03 el importe ya trae todos los descuentos: X por unidad de stock = precio / factor.
+              const unitario = f.dto2 > 0 || f.dto3 > 0 ? r2(f.precio / (f.factor || 1)) : costoXDeRenglon(comoRenglon(f));
               // Sin precio (0) no hay costo que comparar ni aplicar.
               const dif = unitario > 0 && actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
               return (
@@ -437,6 +449,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                   <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Factor" valor={f.factor} onValor={(v) => setFila(f.id_item, "factor", v)} /></td>
                   <td className="p-2"><NumeroInput className={`${numInput} w-28`} aria-label="Precio" valor={f.precio} onValor={(v) => setFila(f.id_item, "precio", v)} /></td>
                   <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Descuento %" valor={f.dto} onValor={(v) => setFila(f.id_item, "dto", v)} /></td>
+                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Descuento 2 %" valor={f.dto2} onValor={(v) => setFila(f.id_item, "dto2", v)} /></td>
+                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Descuento 3 %" valor={f.dto3} onValor={(v) => setFila(f.id_item, "dto3", v)} /></td>
                   <td className="p-2"><select className={`${numInput} w-24`} value={String(f.iva)} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} title="IVA del renglón: No (0%) o Sí con su alícuota">{[0, 10.5, 21, 27].includes(f.iva) ? null : <option value={String(f.iva)}>Sí {f.iva}%</option>}<option value="0">No</option><option value="10.5">Sí 10,5%</option><option value="21">Sí 21%</option><option value="27">Sí 27%</option></select></td>
                   <td className="p-2"><NumeroInput className={`${numInput} w-28 font-semibold`} aria-label="Importe" valor={f.importe} onValor={(v) => setFila(f.id_item, "importe", v)} /></td>
                   <td className="p-2 text-right">{money(r2(f.importe * f.iva / 100))}</td>
@@ -521,6 +535,14 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
                 <label className="block text-xs">
                   <span className="mb-0.5 block font-semibold text-muted">Descuento %</span>
                   <NumeroInput className={`${numInput} w-full`} aria-label="Descuento %" valor={f.dto} onValor={(v) => setFila(f.id_item, "dto", v)} />
+                </label>
+                <label className="block text-xs">
+                  <span className="mb-0.5 block font-semibold text-muted">Dto2 %</span>
+                  <NumeroInput className={`${numInput} w-full`} aria-label="Descuento 2 %" valor={f.dto2} onValor={(v) => setFila(f.id_item, "dto2", v)} />
+                </label>
+                <label className="block text-xs">
+                  <span className="mb-0.5 block font-semibold text-muted">Dto3 % (promo)</span>
+                  <NumeroInput className={`${numInput} w-full`} aria-label="Descuento 3 %" valor={f.dto3} onValor={(v) => setFila(f.id_item, "dto3", v)} />
                 </label>
                 <label className="block text-xs">
                   <span className="mb-0.5 block font-semibold text-muted">IVA</span>
@@ -626,6 +648,87 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
           );
         })}
       </ul>
+
+      {/* Tabla de Comparaciones: la cadena de costos del renglón elegido (misma regla que lib/calculos-costos.ts). */}
+      {filas.length > 0 && (() => {
+        const f = filas.find((x) => x.id_item === idCompara) ?? filas[0];
+        const idx = filas.indexOf(f);
+        const unidades = r2((f.cantidad || 0) * (f.factor || 1));
+        // Con D-02/D-03 el importe ya trae todos los descuentos: X es precio unitario × cantidad (bruto).
+        // Sin ellos se mantiene el criterio de siempre (X derivado del importe con el D% del renglón).
+        const X = f.dto2 > 0 || f.dto3 > 0 ? r2(f.precio * (f.cantidad || 0)) : r2(costoXDeRenglon(comoRenglon(f)) * unidades);
+        const pIibb = perc[idx]?.iibb ?? 0, pIva = perc[idx]?.iva ?? 0;
+        const c = calcular({ X, descPct: f.dto, desc2Pct: f.dto2, desc3Pct: f.dto3, ivaPct: f.iva, piibbPct: 0, pivaPct: 0 });
+        const finalTotal = r2(c.costo03 + c.iva + pIibb + pIva);
+        const unitFinal = unidades > 0 ? finalTotal / unidades : 0;
+        const pctIibb = c.costo03 > 0 ? r2(pIibb / c.costo03 * 100) : 0;
+        const pctIva = c.costo03 > 0 ? r2(pIva / c.costo03 * 100) : 0;
+        const stockActual = f.id_producto ? stockProd.get(f.id_producto) ?? null : null;
+        const linea = (k: string, v: ReactNode) => (
+          <div key={k} className="flex items-baseline justify-between gap-3 border-t border-line py-1">
+            <span className="text-muted">{k}</span><span className="text-right font-mono tabular-nums">{v}</span>
+          </div>
+        );
+        const fracciones: [string, number][] = [["x250", 0.25], ["x500", 0.5], ["x1", 1], ["x3", 3], ["x5", 5]];
+        return (
+          <section className="rounded-xl border border-line bg-panel p-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold uppercase tracking-wide">Tabla de comparaciones</h2>
+              <select value={f.id_item} onChange={(e) => setIdCompara(Number(e.target.value))} aria-label="Renglón de la comparación"
+                className="max-w-full rounded-lg border border-line bg-panel px-2 py-1 text-xs">
+                {filas.map((x) => <option key={x.id_item} value={x.id_item}>{x.descripcion || `Renglón ${x.id_item}`}</option>)}
+              </select>
+            </div>
+            <div className="text-sm">
+              {linea("Costo-01 sin impuestos, sin descuentos", money(c.costo01))}
+              {linea(`Descuento-01 % (${nf(f.dto)})`, money(c.desc01))}
+              {linea(`Descuento-02 % (${nf(f.dto2)})`, money(c.desc02))}
+              {linea("Costo-01 menos descuento-01 menos descuento-02", money(c.costo02))}
+              {linea(`Descuento-03 % (${nf(f.dto3)})`, money(c.desc03))}
+              {linea("Costo-02 menos descuento-03", money(c.costo03))}
+              {linea(`IVA % (${nf(f.iva)})`, money(c.iva))}
+              {linea(`P.IIBB % (${nf(pctIibb)})`, money(pIibb))}
+              {linea(`P.IVA % (${nf(pctIva)})`, money(pIva))}
+              {linea("Costo-03 más IVA más P.IIBB más P.IVA", <b>{money(finalTotal)}</b>)}
+              {linea("Cantidad", nf(unidades))}
+              {linea("Costo final unitario (para fraccionados)", <b>{money(unitFinal)}</b>)}
+              {fracciones.map(([t, k]) => linea(t, money(unitFinal * k)))}
+              {stockActual != null && linea(`Stock actual · ${stock ? "suma" : "sin efecto"} ${nf(unidades)} · queda`, `${nf(stockActual)} → ${nf(r2(stockActual + (stock ? unidades : 0)))}`)}
+            </div>
+            {f.dto3 > 0 && (
+              <p className="mt-2 text-xs text-muted">Aviso: el Dto3 es un descuento ocasional (promo) para cuadrar el costo final; dejalo en 0 si no corresponde.</p>
+            )}
+          </section>
+        );
+      })()}
+
+      {/* Cuenta corriente: saldo actual ± el total del comprobante = saldo nuevo. El signo sale del tipo. */}
+      {!esTransferencia && (
+        <section className="rounded-xl border border-line bg-panel p-4">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide">Cuenta corriente</h2>
+          {saldoProveedor == null ? (
+            <p className="text-sm text-muted">El proveedor no tiene saldo cargado en cuentas_proveedor.</p>
+          ) : (() => {
+            const signo = /NOTA_CREDITO|RECIBO/i.test(tipo) ? -1 : 1;
+            const efecto = ctaCte ? r2(signo * totalN) : 0;
+            return (
+              <div className="text-sm">
+                <div className="flex items-baseline justify-between gap-3 border-t border-line py-1">
+                  <span className="text-muted">Saldo actual</span><span className="font-mono tabular-nums">{money(saldoProveedor)}</span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-t border-line py-1">
+                  <span className="text-muted">Este comprobante {ctaCte ? (efecto >= 0 ? "(suma deuda)" : "(resta deuda)") : "(no imputa)"}</span>
+                  <span className="font-mono tabular-nums">{efecto >= 0 ? "+" : ""}{money(efecto)}</span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-t border-line py-1">
+                  <span className="text-muted">Saldo nuevo</span><b className="font-mono tabular-nums">{money(r2(saldoProveedor + efecto))}</b>
+                </div>
+              </div>
+            );
+          })()}
+          <p className="mt-2 text-xs text-muted">El signo lo fija la regla del proveedor para este tipo (comprobante: suma deuda; nota de crédito o recibo: resta).</p>
+        </section>
+      )}
 
       {!ctaCte && !esTransferencia && <p className="text-sm text-muted">No imputa a cuenta corriente: el total y el cuadre de abajo son informativos, no frenan.</p>}
       <div className="grid gap-2 text-sm sm:grid-cols-2">
