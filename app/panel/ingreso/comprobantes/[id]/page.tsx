@@ -31,9 +31,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     sb.from("proveedores")
       .select("id_proveedor,razon_social,cuit,condicion_iva,telefono,email,direccion,web,nombre_corto,logo_path,drive_folder_id,fecha_creacion,estado,celular,contacto,nota")
       .order("razon_social"),
-    // Para vincular renglones a productos.
-    traerTodo<{ id_producto: number; nombre: string }>((a, b) =>
-      sb.from("productos").select("id_producto,nombre").eq("estado", "ACTIVO").order("id_producto").range(a, b)),
+    // Para vincular renglones a productos (nombre y código de barras: la cámara del renglón busca por código).
+    traerTodo<{ id_producto: number; nombre: string; codigo_ean: string | null; codigo_interno: string | null }>((a, b) =>
+      sb.from("productos").select("id_producto,nombre,codigo_ean,codigo_interno").eq("estado", "ACTIVO").order("id_producto").range(a, b)),
     admin.from("v_comprobantes_lista").select("*")
       .order("fecha_comprobante", { ascending: false }).order("id_comprobante", { ascending: false }).limit(1000),
     admin.from("cuentas_proveedor").select("id_proveedor,saldo_deuda,fecha_actualizacion"),

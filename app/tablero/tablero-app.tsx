@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { ArrowUpRight, Boxes, Camera, LogOut, ShoppingCart, Store, type LucideIcon } from "lucide-react";
 import ThemeToggle from "@/components/theme-toggle";
+import ElegirCarga from "./elegir-carga";
 
 export type BaldosaKey = "deposito" | "mostrador" | "comprobante";
 
@@ -12,6 +14,8 @@ export type Baldosa = {
   label: string;
   descripcion: string;
 };
+
+type Prov = { id_proveedor: number; razon_social: string };
 
 const ICONOS: Record<BaldosaKey, LucideIcon> = {
   deposito: Boxes,
@@ -26,17 +30,25 @@ const TONOS: Record<BaldosaKey, string> = {
   comprobante: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
 };
 
+// Misma apariencia para el Link y para el botón que abre el cartel.
+const BALDOSA = "group relative flex min-h-44 w-full flex-col justify-between rounded-3xl border border-line bg-panel p-5 text-left shadow-[0_18px_40px_-22px_rgba(0,0,0,0.45)] transition duration-300 ease-out hover:-translate-y-1 hover:shadow-[0_30px_60px_-24px_rgba(0,0,0,0.55)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fg motion-reduce:transition-none touch-manipulation";
+
 export default function TableroApp({
   baldosas,
   nombre,
   rol,
   modoInterno,
+  proveedores,
 }: {
   baldosas: Baldosa[];
   nombre: string;
   rol: string;
   modoInterno: boolean;
+  proveedores: Prov[];
 }) {
+  // «Cargar comprobante» no navega directo: abre el cartel para elegir tipo, proveedor y cámara/archivo.
+  const [elegirCarga, setElegirCarga] = useState(false);
+
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-5 py-6 sm:px-8">
       <header className="flex items-start justify-between gap-3">
@@ -66,12 +78,8 @@ export default function TableroApp({
           <div className="grid gap-4 sm:grid-cols-2 md:[transform:rotateX(12deg)_rotateY(-8deg)] md:[transform-style:preserve-3d] lg:grid-cols-3">
             {baldosas.map((b) => {
               const Icono = ICONOS[b.key];
-              return (
-                <Link
-                  key={b.key}
-                  href={b.href}
-                  className="group relative flex min-h-44 flex-col justify-between rounded-3xl border border-line bg-panel p-5 shadow-[0_18px_40px_-22px_rgba(0,0,0,0.45)] transition duration-300 ease-out hover:-translate-y-1 hover:shadow-[0_30px_60px_-24px_rgba(0,0,0,0.55)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fg motion-reduce:transition-none"
-                >
+              const contenido = (
+                <>
                   <div className="flex items-start justify-between">
                     <span className={`grid size-12 place-items-center rounded-2xl ${TONOS[b.key]}`}>
                       <Icono size={24} />
@@ -85,6 +93,19 @@ export default function TableroApp({
                     <p className="text-lg font-bold">{b.label}</p>
                     <p className="mt-0.5 text-sm text-muted">{b.descripcion}</p>
                   </div>
+                </>
+              );
+
+              if (b.key === "comprobante") {
+                return (
+                  <button key={b.key} type="button" onClick={() => setElegirCarga(true)} aria-haspopup="dialog" className={BALDOSA}>
+                    {contenido}
+                  </button>
+                );
+              }
+              return (
+                <Link key={b.key} href={b.href} className={BALDOSA}>
+                  {contenido}
                 </Link>
               );
             })}
@@ -102,6 +123,9 @@ export default function TableroApp({
         </Link>
         <p className="text-xs text-muted">Copia interna · DTup</p>
       </footer>
+
+      {/* Fuera del contenedor 3D: el position: fixed del cartel no debe heredar la inclinación. */}
+      {elegirCarga && <ElegirCarga proveedores={proveedores} onCerrar={() => setElegirCarga(false)} />}
     </div>
   );
 }

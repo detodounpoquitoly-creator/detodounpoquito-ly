@@ -7,9 +7,15 @@ import BorrarBorrador from "./borrar-borrador";
 export const metadata = { title: "Cargar documentos | De Todo Un Poquito" };
 
 // Estilo tablero: blanco, gris y negro, sin acento de color.
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ origen?: string; tipo?: string; proveedor?: string }> }) {
   const { rol, sb } = await usuarioActual();
   if (rol !== "administrador") redirect("/panel");
+
+  // Lo que se eligió en el cartel del tablero (cámara / archivo, tipo y proveedor).
+  const sp = await searchParams;
+  const origenInicial = sp.origen === "camara" || sp.origen === "archivo" ? sp.origen : undefined;
+  const tipoInicial = sp.tipo === "lista" ? "lista" : sp.tipo === "comprobante" ? "comprobante" : undefined;
+  const proveedorInicial = sp.proveedor && /^\d+$/.test(sp.proveedor) ? sp.proveedor : "";
 
   const [{ data: provs }, { data: borradores }] = await Promise.all([
     sb.from("proveedores").select("id_proveedor,razon_social").order("razon_social"),
@@ -28,7 +34,12 @@ export default async function Page() {
         </p>
       </header>
 
-      <CargaDocumentos proveedores={(provs ?? []) as { id_proveedor: number; razon_social: string }[]} />
+      <CargaDocumentos
+        proveedores={(provs ?? []) as { id_proveedor: number; razon_social: string }[]}
+        origenInicial={origenInicial}
+        tipoInicial={tipoInicial}
+        proveedorInicial={proveedorInicial}
+      />
 
       <section>
         <h2 className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted">Borradores sin terminar</h2>

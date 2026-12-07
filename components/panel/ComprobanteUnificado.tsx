@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
+import { Camera } from "lucide-react";
 import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
+import LectorCodigo from "@/components/panel/lector-codigo";
 import { descuentoGeneral, descuentoRenglones, leerImporte, totalCuadre } from "@/lib/comprobante-cuadre";
 import { costoXDeRenglon, descuentoDeRenglon } from "@/lib/costo-renglon";
 import { calcular } from "@/lib/calculos-costos";
@@ -27,7 +29,7 @@ type ItemDb = {
 type Fila = { id_item: number; descripcion: string; id_producto: number | null; cantidad: number; precio: number; dto: number; dto2: number; dto3: number; iva: number; importe: number; factor: number };
 type CampoNum = "cantidad" | "precio" | "dto" | "dto2" | "dto3" | "iva" | "importe" | "factor";
 type Proveedor = { id_proveedor: number; razon_social: string; cuit: string | null };
-type Prod = { id_producto: number; nombre: string; stock_actual?: number | null };
+type Prod = { id_producto: number; nombre: string; stock_actual?: number | null; codigo_ean?: string | null; codigo_interno?: string | null };
 type Costo = { id_producto: number; costo_unitario: number };
 
 const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
@@ -49,17 +51,27 @@ function NumeroInput({ valor, onValor, ...props }: { valor: number; onValor: (v:
 }
 
 // Vínculo del renglón con un producto: se busca por nombre. Vacío = sin vincular.
-function ProductoInput({ id, nombre, onElegir, className, etiqueta }: { id: number | null; nombre: string; onElegir: (id: number | null) => void; className: string; etiqueta: string }) {
+// El botón de cámara escanea el código de barras y vincula el producto sin teclear (tablet / all-in-one).
+function ProductoInput({ id, nombre, onElegir, className, etiqueta, onEscanear }: { id: number | null; nombre: string; onElegir: (id: number | null) => void; className: string; etiqueta: string; onEscanear?: () => void }) {
   const [texto, setTexto] = useState<string | null>(null);
   return (
-    <input className={className} list="catalogo-productos" aria-label={etiqueta} placeholder="Sin vincular: escribí para buscar"
-      value={texto ?? (id ? `${nombre} #${id}` : "")}
-      onChange={(e) => {
-        const v = e.target.value;
-        const m = v.match(/#(\d+)$/);
-        if (!v.trim()) { onElegir(null); setTexto(""); } else if (m) { onElegir(Number(m[1])); setTexto(null); } else setTexto(v);
-      }}
-      onBlur={() => setTexto(null)} />
+    <div className="flex items-center gap-1">
+      <input className={`${className} min-w-0 flex-1`} list="catalogo-productos" aria-label={etiqueta} placeholder="Sin vincular: escribí para buscar"
+        value={texto ?? (id ? `${nombre} #${id}` : "")}
+        onChange={(e) => {
+          const v = e.target.value;
+          const m = v.match(/#(\d+)$/);
+          if (!v.trim()) { onElegir(null); setTexto(""); } else if (m) { onElegir(Number(m[1])); setTexto(null); } else setTexto(v);
+        }}
+        onBlur={() => setTexto(null)} />
+      {onEscanear && (
+        <button type="button" onClick={onEscanear} aria-label="Escanear el código de barras con la cámara"
+          title="Escanear el código de barras y vincular el producto"
+          className="grid size-11 shrink-0 place-items-center rounded-lg border border-line bg-panel hover:bg-hover touch-manipulation">
+          <Camera size={20} />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -115,6 +127,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [busy, setBusy] = useState<"" | "guardar" | "aprobar">("");
   // Costos que cambiarían: con datos, está abierto el diálogo del paso 2.
   const [previa, setPrevia] = useState<(PreviaCostos & { aplica: boolean }) | null>(null);
+  // Renglón que se está escaneando con la cámara (null = cartel cerrado).
+  const [escaner, setEscaner] = useState<number | null>(null);
 
   const nombreProd = useMemo(() => new Map([...catalogo, ...productos].map((p) => [p.id_producto, p.nombre])), [catalogo, productos]);
   const costoProd = useMemo(() => new Map(costos.map((c) => [c.id_producto, Number(c.costo_unitario)])), [costos]);
@@ -122,6 +136,17 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     () => new Map(productos.filter((p) => p.stock_actual != null).map((p) => [p.id_producto, Number(p.stock_actual)])),
     [productos],
   );
+  // Códigos del catálogo para vincular un renglón escaneando el código de barras.
+  const porCodigo = useMemo(() => {
+    const m = new Map<string, Prod>();
+    for (const p of catalogo) {
+      const ean = (p.codigo_ean ?? "").trim();
+      const interno = (p.codigo_interno ?? "").trim();
+      if (ean) m.set(ean, p);
+      if (interno) m.set(interno, p);
+    }
+    return m;
+  }, [catalogo]);
 
   const dtoRenglones = descuentoRenglones(filas.map((f) => ({ cantidad: f.cantidad, precio_unitario: f.precio, descuento_pct: f.dto })));
   const dtoEscrito = descuento.trim() === "" ? null : num(descuento);
@@ -155,6 +180,19 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
   function setDato(id: number, datos: Partial<Pick<Fila, "descripcion" | "id_producto">>) {
     setFilas((xs) => xs.map((f) => (f.id_item === id ? { ...f, ...datos } : f)));
+  }
+
+  // Cámara del renglón: el código leído (EAN o interno) se busca en el catálogo y se vincula.
+  function vincularPorCodigo(idItem: number, codigo: string) {
+    const c = codigo.trim();
+    const p = porCodigo.get(c);
+    setEscaner(null);
+    if (!p) {
+      setMsg(`No encontré un producto con el código ${c}. Buscalo por nombre.`);
+      return;
+    }
+    setDato(idItem, { id_producto: p.id_producto });
+    setMsg(`Renglón vinculado: ${p.nombre} (código ${c}).`);
   }
 
   function setFila(id: number, campo: CampoNum, valor: string) {
@@ -477,7 +515,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
               return (
                 <tr key={f.id_item} className="border-t border-line">
                   <td className="p-2">
-                    <ProductoInput className={`${input} min-w-64 font-medium`} etiqueta={`Producto del renglón ${f.id_item}`} id={f.id_producto} nombre={f.id_producto ? nombreProd.get(f.id_producto) ?? "Producto" : ""} onElegir={(id) => setDato(f.id_item, { id_producto: id })} />
+                    <ProductoInput className={`${input} min-w-64 font-medium`} etiqueta={`Producto del renglón ${f.id_item}`} id={f.id_producto} nombre={f.id_producto ? nombreProd.get(f.id_producto) ?? "Producto" : ""} onElegir={(id) => setDato(f.id_item, { id_producto: id })} onEscanear={() => setEscaner(f.id_item)} />
                     <input className={`${input} mt-1 text-xs`} aria-label={`Descripción del renglón ${f.id_item}`} value={f.descripcion} maxLength={250} onChange={(e) => setDato(f.id_item, { descripcion: e.target.value })} />
                   </td>
                   <td className="p-2 text-right tabular-nums">{f.id_producto ? stockProd.get(f.id_producto) ?? "—" : "—"}</td>
@@ -545,6 +583,7 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
                   id={f.id_producto}
                   nombre={f.id_producto ? nombreProd.get(f.id_producto) ?? "Producto" : ""}
                   onElegir={(id) => setDato(f.id_item, { id_producto: id })}
+                  onEscanear={() => setEscaner(f.id_item)}
                 />
                 <input
                   className={`${input} mt-1 text-xs`}
@@ -817,6 +856,26 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
               <button type="button" autoFocus onClick={cancelarEfectos} className="rounded-lg border border-line px-4 py-2 font-semibold">Cancelar (no aplicar nada)</button>
               <button type="button" onClick={() => enviarEfectos()} className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-fg">Aprobar</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cámara del renglón: escanea el código de barras y vincula el producto. Pensado para tablet. */}
+      {escaner !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3" role="dialog" aria-modal="true" aria-label="Escanear producto">
+          <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-4">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold">Escanear producto</p>
+                <p className="text-xs text-muted">Renglón {escaner} · apuntá al código de barras</p>
+              </div>
+              <button type="button" onClick={() => setEscaner(null)}
+                className="rounded-xl border border-line px-3 py-2 text-sm font-semibold hover:bg-hover touch-manipulation">
+                Cerrar
+              </button>
+            </div>
+            <LectorCodigo soloCamara abrirInicial onLeer={(codigo) => vincularPorCodigo(escaner, codigo)} />
+            <p className="mt-2 text-xs text-muted">Si el producto no está en el catálogo, buscalo por nombre en el renglón.</p>
           </div>
         </div>
       )}

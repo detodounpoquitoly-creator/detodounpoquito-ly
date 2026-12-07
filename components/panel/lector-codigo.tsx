@@ -10,13 +10,16 @@ const FORMATOS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "q
 export default function LectorCodigo({
   onLeer,
   soloCamara = false,
+  abrirInicial = false,
   placeholder = "Código de barras o interno",
 }: {
   onLeer: (codigo: string) => void;
   soloCamara?: boolean;
+  // Arranca con la cámara abierta (para usarlo dentro de un cartel donde ya se eligió escanear).
+  abrirInicial?: boolean;
   placeholder?: string;
 }) {
-  const [abierto, setAbierto] = useState(false);
+  const [abierto, setAbierto] = useState(abrirInicial);
   const [codigo, setCodigo] = useState("");
   const [error, setError] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);

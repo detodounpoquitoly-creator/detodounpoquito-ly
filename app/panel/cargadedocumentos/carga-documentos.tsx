@@ -2,22 +2,39 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { Camera, FolderOpen } from "lucide-react";
 import CargarLista from "../proveedores/cargar-lista";
 
 type Prov = { id_proveedor: number; razon_social: string };
 
-export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }) {
+// Botón grande para dedo: cámara o archivo. El elegido desde el tablero queda en negro.
+const OPCION = "flex min-h-28 w-full flex-col items-start justify-between gap-2 rounded-2xl border p-4 text-left transition duration-200 ease-out active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fg touch-manipulation";
+const OPCION_ELEGIDA = "border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900";
+const OPCION_NORMAL = "border-line bg-panel hover:bg-hover";
+
+export default function CargaDocumentos({
+  proveedores,
+  origenInicial,
+  tipoInicial,
+  proveedorInicial = "",
+}: {
+  proveedores: Prov[];
+  // Elección hecha en el cartel del tablero: resalta cámara o archivo y precarga tipo/proveedor.
+  origenInicial?: "camara" | "archivo";
+  tipoInicial?: "comprobante" | "lista";
+  proveedorInicial?: string;
+}) {
   const router = useRouter();
-  // Dos entradas separadas: la cámara (celular) y el archivo (PDF o foto ya guardada).
+  // Dos entradas separadas: la cámara (celular/tablet) y el archivo (PDF o foto ya guardada).
   const camRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [prov, setProv] = useState("");
+  const [prov, setProv] = useState(proveedorInicial);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   // Ly: la carga se conecta con las 3 vistas: comprobante -> Ingresos, lista -> Listas, proveedor -> Proveedores.
-  const [tipo, setTipo] = useState<"comprobante" | "lista">("comprobante");
+  const [tipo, setTipo] = useState<"comprobante" | "lista">(tipoInicial ?? "comprobante");
   const [modalLista, setModalLista] = useState(false);
   const [textoLista, setTextoLista] = useState("");
   const [ivaLista, setIvaLista] = useState<boolean | null>(null);
@@ -88,46 +105,74 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
     }
   }
 
+  const camElegida = origenInicial === "camara";
+  const archElegida = origenInicial === "archivo";
+
   return (
     <div className="space-y-4 rounded-2xl border border-line bg-panel p-5 sm:p-6">
-      <label className="flex flex-wrap items-center gap-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">Tipo de documento</span>
         <select value={tipo} onChange={(e) => { setTipo(e.target.value as "comprobante" | "lista"); setMsg(""); }}
           className="rounded-lg border border-line bg-panel px-3 py-2">
           <option value="comprobante">Comprobante → Ingresos</option>
           <option value="lista">Lista de precios → Listas</option>
         </select>
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm">
-          Proveedor
-          <select value={prov} onChange={(e) => setProv(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-panel px-3 py-2">
-            <option value="">Elegí el proveedor</option>
-            {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
-          </select>
-        </label>
-        {/* El archivo se elige igual para un comprobante que para una lista: cámara y archivo son botones separados. */}
-        <div className="flex flex-wrap items-end gap-2">
-          <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden"
-            onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
-          <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden"
-            onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
-          <button type="button" onClick={() => camRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-hover">
-            Tomar foto
-          </button>
-          <button type="button" onClick={() => fileRef.current?.click()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-hover">
-            Elegir archivo
-          </button>
-          {file && <button type="button" onClick={descartar} className="rounded-lg border border-line px-4 py-2 text-sm hover:bg-hover">Descartar</button>}
-          {tipo === "lista" && (
-            <button type="button" disabled={!prov} onClick={() => setModalLista(true)}
-              className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-hover disabled:opacity-40"
-              title="Pegar o elegir un CSV a mano, sin leer un archivo">
-              Cargar lista a mano
-            </button>
-          )}
-        </div>
       </div>
+
+      <label className="block text-sm">
+        Proveedor
+        <select value={prov} onChange={(e) => setProv(e.target.value)}
+          className="mt-1 w-full rounded-xl border border-line bg-panel px-3 py-3 text-base">
+          <option value="">Elegí el proveedor</option>
+          {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
+        </select>
+      </label>
+
+      {/* Entradas ocultas: los botones grandes de abajo son los que abren cámara o archivo. */}
+      <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden"
+        onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
+      <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden"
+        onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
+
+      <div>
+        <p className="mb-2 text-sm font-medium">¿De dónde sale el documento?</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <button type="button" onClick={() => camRef.current?.click()}
+            className={`${OPCION} ${camElegida ? OPCION_ELEGIDA : OPCION_NORMAL}`}>
+            <span className={`grid size-12 place-items-center rounded-2xl ${camElegida ? "bg-white/15 dark:bg-black/10" : "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100"}`}>
+              <Camera size={24} />
+            </span>
+            <span>
+              <span className="block text-lg font-bold">Abrir cámara</span>
+              <span className={`mt-0.5 block text-sm ${camElegida ? "opacity-80" : "text-muted"}`}>Sacar la foto ahora</span>
+            </span>
+          </button>
+          <button type="button" onClick={() => fileRef.current?.click()}
+            className={`${OPCION} ${archElegida ? OPCION_ELEGIDA : OPCION_NORMAL}`}>
+            <span className={`grid size-12 place-items-center rounded-2xl ${archElegida ? "bg-white/15 dark:bg-black/10" : "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100"}`}>
+              <FolderOpen size={24} />
+            </span>
+            <span>
+              <span className="block text-lg font-bold">Buscar archivo</span>
+              <span className={`mt-0.5 block text-sm ${archElegida ? "opacity-80" : "text-muted"}`}>PDF o foto guardada</span>
+            </span>
+          </button>
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          En una compu sin cámara, «Abrir cámara» abre el explorador de archivos: no se rompe nada.
+        </p>
+      </div>
+
+      {file && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1 truncate text-muted">
+            {file.name} ({file.type.startsWith("image/") ? "foto" : "archivo"}, {(file.size / 1024 / 1024).toFixed(1)} MB)
+          </span>
+          <button type="button" onClick={descartar} className="rounded-xl border border-line px-4 py-2 hover:bg-hover touch-manipulation">
+            Descartar
+          </button>
+        </div>
+      )}
 
       {preview && (
         <div className="rounded-xl border border-line p-2">
@@ -135,11 +180,10 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
           <img src={preview} alt="Vista previa" className="mx-auto max-h-80 rounded" />
         </div>
       )}
-      {file && !preview && <p className="text-sm text-muted">Archivo: {file.name} ({(file.size / 1024 / 1024).toFixed(1)} MB)</p>}
 
       {tipo === "comprobante" ? (
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={crearBorrador} disabled={busy} className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200">
+          <button onClick={crearBorrador} disabled={busy} className="min-h-12 rounded-xl bg-neutral-900 px-5 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 touch-manipulation">
             {busy ? "Subiendo…" : "Crear borrador y completar"}
           </button>
           <span className="text-xs text-muted">Después completás tipo, número, fecha, totales e ítems, y aprobás. Los renglones se ven en Ingresos.</span>
@@ -147,11 +191,16 @@ export default function CargaDocumentos({ proveedores }: { proveedores: Prov[] }
       ) : (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-3">
-            <button onClick={leerLista} disabled={busy || !file || !prov} className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200">
+            <button onClick={leerLista} disabled={busy || !file || !prov} className="min-h-12 rounded-xl bg-neutral-900 px-5 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 touch-manipulation">
               {busy ? "Leyendo la lista…" : "Leer la lista y cargarla"}
             </button>
-            <span className="text-xs text-muted">Se lee el archivo, se simula con las reglas de precios y se vincula a productos; no se escribe nada hasta Aplicar.</span>
+            <button type="button" disabled={!prov} onClick={() => setModalLista(true)}
+              className="min-h-12 rounded-xl border border-line px-4 py-3 text-sm font-semibold hover:bg-hover disabled:opacity-40 touch-manipulation"
+              title="Pegar o elegir un CSV a mano, sin leer un archivo">
+              Cargar lista a mano
+            </button>
           </div>
+          <span className="block text-xs text-muted">Se lee el archivo, se simula con las reglas de precios y se vincula a productos; no se escribe nada hasta Aplicar.</span>
           <p className="text-sm text-muted">Los renglones aparecen en Listas. Si el proveedor es nuevo, crealo desde Proveedores.</p>
         </div>
       )}
