@@ -6,11 +6,13 @@ la tienda, el panel y el tablero; cambia la URL por la que se entra y la variabl
 | Destino | Config en el repo | URL | Uso |
 |---|---|---|---|
 | **Vercel** | `vercel.json` | https://detodounpoquito.vercel.app | Deploy principal y tienda pública. Corre los cron. |
-| **Cloudflare Workers** (OpenNext) | `wrangler.jsonc`, `open-next.config.ts` | https://detodounpoquito-ly.clon-c1b.workers.dev | Modo interno: la portada redirige al tablero. |
+| **Cloudflare Workers** (OpenNext) | `wrangler.jsonc`, `open-next.config.ts` | https://tablero.detodounpoquito-ly-0cf.workers.dev | Modo interno: la portada redirige al tablero. |
 
-> Ese Worker (`detodounpoquito-ly`, cuenta `clon-c1b`) está conectado al repo de GitHub y compila solo.
-> Si la última compilación falló, el Worker sigue sirviendo la versión anterior (puede ser la plantilla
-> "Hello world" si nunca se desplegó la app): revisar Implementaciones en el panel de Cloudflare.
+> El Worker se llama **`tablero`** (cuenta `DETODOunpoquito.Ly`, ID `0cfbd630130028739f901e2bae726eb2`)
+> y se despliega con la CLI (`npx opennextjs-cloudflare build` + `npx wrangler deploy`), que es la vía
+> que funciona. Las 8 variables (`NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, `MP_ACCESS_TOKEN`,
+> `DRIVE_ROOT_FOLDER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`) están cargadas como *secrets* del Worker; los
+> `NEXT_PUBLIC_*` además tienen que estar en `.env.local` al momento del build, porque se inlinean ahí.
 
 ## Qué muestra cada URL
 
@@ -37,5 +39,8 @@ la tienda, el panel y el tablero; cambia la URL por la que se entra y la variabl
 
 ## Cómo publicar
 
-- **Vercel**: merge a `main` → deploy automático (preview por PR, producción al mergear).
-- **Cloudflare**: `npx opennextjs-cloudflare build` y después `npx wrangler deploy`.
+- **Vercel**: merge a `main` → deploy automático (preview por PR, producción al mergear). Ojo: el proyecto de Vercel
+  (`dtup-web`, dominio `detodounpoquito.vercel.app`) construye desde el repo **`dtup-web`**, no desde este.
+- **Cloudflare**: `npx opennextjs-cloudflare build` y después `npx wrangler deploy` (con
+  `CLOUDFLARE_ACCOUNT_ID=0cfbd630130028739f901e2bae726eb2` si hay varias cuentas). Lo que se publique es
+  lo que haya en la carpeta local, no lo que esté pusheado.
