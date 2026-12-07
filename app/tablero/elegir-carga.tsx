@@ -16,14 +16,17 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
   const [tipo, setTipo] = useState<"comprobante" | "lista">("comprobante");
   const [prov, setProv] = useState("");
   const primerBoton = useRef<HTMLButtonElement>(null);
+  const cerrarRef = useRef(onCerrar);
 
   // Escape cierra y el foco arranca en la primera opción (teclado y lector de pantalla).
+  // El ref evita reenfocar cada vez que se elige un tipo o proveedor (robaría el foco del selector).
+  useEffect(() => { cerrarRef.current = onCerrar; }, [onCerrar]);
   useEffect(() => {
     primerBoton.current?.focus();
-    const alTeclear = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
+    const alTeclear = (e: KeyboardEvent) => { if (e.key === "Escape") cerrarRef.current(); };
     window.addEventListener("keydown", alTeclear);
     return () => window.removeEventListener("keydown", alTeclear);
-  }, [onCerrar]);
+  }, []);
 
   function ir(origen: "camara" | "archivo") {
     const q = new URLSearchParams({ origen, tipo });

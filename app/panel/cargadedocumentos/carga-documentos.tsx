@@ -113,7 +113,7 @@ export default function CargaDocumentos({
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">Tipo de documento</span>
         <select value={tipo} onChange={(e) => { setTipo(e.target.value as "comprobante" | "lista"); setMsg(""); }}
-          className="rounded-lg border border-line bg-panel px-3 py-2">
+          className="rounded-xl border border-line bg-panel px-3 py-3 text-base">
           <option value="comprobante">Comprobante → Ingresos</option>
           <option value="lista">Lista de precios → Listas</option>
         </select>
