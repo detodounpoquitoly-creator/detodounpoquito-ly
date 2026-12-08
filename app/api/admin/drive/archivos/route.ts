@@ -20,10 +20,10 @@ export async function GET(req: NextRequest) {
     }
 
     // Sin texto, se navega la carpeta pedida o la raíz configurada.
-    // Si la raíz no está compartida con la cuenta de servicio, se arranca en «Comprobantes Recibidos».
+    // carpeta=root es «Mi unidad» (todo el Drive del administrador), para poder subir desde cualquier carpeta.
     const raiz = process.env.DRIVE_ROOT_FOLDER_ID ?? "";
     let id = carpetaParam || raiz;
-    let carpeta = id ? await obtenerCarpeta(id) : null;
+    let carpeta = id === "root" ? { id: "root", name: "Mi unidad" } : id ? await obtenerCarpeta(id) : null;
     if (!carpeta) {
       const { carpetaId } = await listarCarpeta("Comprobantes Recibidos");
       id = carpetaId;

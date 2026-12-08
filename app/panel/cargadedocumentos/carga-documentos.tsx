@@ -43,10 +43,11 @@ export default function CargaDocumentos({
   // Explorador de Drive (solo comprobantes: una lista se carga desde el archivo).
   const [driveAbierto, setDriveAbierto] = useState(false);
 
-  // Si se entró desde el cartel del tablero con «Buscar en Drive», se abre el explorador solo.
+  // Si se entró desde el cartel del tablero con «Buscar en Drive», se abre el explorador solo
+  // (aunque falte el proveedor: se puede buscar el archivo y el proveedor se pide al crear el borrador).
   useEffect(() => {
-    if (origenInicial === "drive" && proveedorInicial) setDriveAbierto(true);
-  }, [origenInicial, proveedorInicial]);
+    if (origenInicial === "drive") setDriveAbierto(true);
+  }, [origenInicial]);
 
   function elegir(f: File | null) {
     setMsg("");
@@ -160,6 +161,17 @@ export default function CargaDocumentos({
         </select>
       </div>
 
+      {/* Proveedor: primero el proveedor, después de dónde sale el archivo. */}
+      <label className="block text-sm">
+        Proveedor
+        <select value={prov} onChange={(e) => setProv(e.target.value)}
+          className="mt-1 w-full rounded-xl border border-line bg-panel px-3 py-3 text-base">
+          <option value="">Elegí el proveedor</option>
+          {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
+        </select>
+      </label>
+      {!prov && <p className="text-xs text-muted">Se puede elegir después, pero hace falta para crear el borrador.</p>}
+
       {/* Entradas ocultas: los botones grandes de abajo son los que abren cámara o archivo. */}
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden"
         onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
@@ -206,17 +218,6 @@ export default function CargaDocumentos({
           En una compu sin cámara, «Abrir cámara» abre el explorador de archivos: no se rompe nada.
         </p>
       </div>
-
-      {/* Proveedor: se elige después del origen (mismo orden que el cartel del tablero). */}
-      <label className="block text-sm">
-        Proveedor
-        <select value={prov} onChange={(e) => setProv(e.target.value)}
-          className="mt-1 w-full rounded-xl border border-line bg-panel px-3 py-3 text-base">
-          <option value="">Elegí el proveedor</option>
-          {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
-        </select>
-      </label>
-      {!prov && <p className="text-xs text-muted">Elegí el proveedor para avanzar.</p>}
 
       {file && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -267,7 +268,7 @@ export default function CargaDocumentos({
           onListo={() => { setModalLista(false); setMsg("Lista cargada. Los renglones ya están en Listas."); }} />;
       })()}
       {driveAbierto && (
-        <DriveElegir onElegir={crearDesdeDrive} onCerrar={() => setDriveAbierto(false)} />
+        <DriveElegir onElegir={crearDesdeDrive} onCerrar={() => setDriveAbierto(false)} sinProveedor={!prov} />
       )}
     </div>
   );

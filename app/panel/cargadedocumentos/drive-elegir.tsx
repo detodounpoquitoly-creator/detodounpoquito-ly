@@ -24,11 +24,14 @@ export default function DriveElegir({
   onElegir,
   onCerrar,
   usando = false,
+  sinProveedor = false,
 }: {
   onElegir: (archivo: ArchivoDriveElegido) => void;
   onCerrar: () => void;
   // Mientras la pantalla de carga baja el archivo, el cartel queda bloqueado.
   usando?: boolean;
+  // Se puede buscar sin proveedor, pero para usar el archivo el proveedor es obligatorio.
+  sinProveedor?: boolean;
 }) {
   const [pila, setPila] = useState<Carpeta[]>([]);
   const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
@@ -94,6 +97,9 @@ export default function DriveElegir({
   }
 
   const actual = pila[pila.length - 1];
+  // «Mi unidad» es la raíz del Drive: siempre está en la miga para poder subir desde cualquier carpeta.
+  const enRaiz = pila.length === 1 && pila[0].id === "root";
+  const miga = pila.filter((c) => c.id !== "root");
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6" onClick={() => { if (!usando) onCerrar(); }}>
@@ -141,14 +147,23 @@ export default function DriveElegir({
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-1 border-b border-line bg-hover px-4 py-2 text-xs">
-            {pila.map((c, i) => (
-              <span key={c.id} className="flex items-center gap-1">
-                {i > 0 && <ChevronRight size={12} className="text-muted" />}
-                <button type="button" onClick={() => volverA(i)} className={i === pila.length - 1 ? "font-semibold" : "underline"}>
-                  {c.name}
-                </button>
-              </span>
-            ))}
+            <span className="flex items-center gap-1">
+              <button type="button" onClick={() => { setQ(""); void cargar("root", "raiz"); }}
+                className={enRaiz ? "font-semibold" : "underline"}>
+                Mi unidad
+              </button>
+            </span>
+            {miga.map((c) => {
+              const i = pila.findIndex((x) => x.id === c.id);
+              return (
+                <span key={c.id} className="flex items-center gap-1">
+                  <ChevronRight size={12} className="text-muted" />
+                  <button type="button" onClick={() => volverA(i)} className={i === pila.length - 1 ? "font-semibold" : "underline"}>
+                    {c.name}
+                  </button>
+                </span>
+              );
+            })}
           </div>
         )}
 
@@ -204,13 +219,15 @@ export default function DriveElegir({
 
         <div className="flex flex-wrap items-center gap-2 border-t border-line p-3">
           <p className="min-w-0 flex-1 truncate text-xs text-muted">
-            {sel ? sel.name : "Elegí un PDF o una foto de la lista."}
+            {sinProveedor
+              ? "Elegí el proveedor en la pantalla para usar el archivo."
+              : sel ? sel.name : "Elegí un PDF o una foto de la lista."}
           </p>
           <button type="button" onClick={onCerrar} disabled={usando}
             className="rounded-xl border border-line px-4 py-2 text-sm font-semibold hover:bg-hover disabled:opacity-40 touch-manipulation">
             Cancelar
           </button>
-          <button type="button" disabled={!sel || usando} onClick={() => sel && onElegir(sel)}
+          <button type="button" disabled={!sel || usando || sinProveedor} onClick={() => sel && onElegir(sel)}
             className="flex items-center gap-2 rounded-xl bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 touch-manipulation">
             {usando && <Loader2 size={16} className="animate-spin" />}
             {usando ? "Trayendo…" : "Usar este archivo"}
