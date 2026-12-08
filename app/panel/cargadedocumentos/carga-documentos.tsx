@@ -32,6 +32,10 @@ export default function CargaDocumentos({
   const [prov, setProv] = useState(proveedorInicial);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  // Archivo de Drive elegido que todavía no se convirtió en borrador (falta el proveedor).
+  const [driveElegido, setDriveElegido] = useState<ArchivoDriveElegido | null>(null);
+  // Hash del archivo local: si ya hay un comprobante con el mismo, no se crea otro.
+  const [yaCargado, setYaCargado] = useState<{ id_comprobante: number; numero_comprobante: string; estado: string } | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   // Ly: la carga se conecta con las 3 vistas: comprobante -> Ingresos, lista -> Listas, proveedor -> Proveedores.
@@ -49,15 +53,33 @@ export default function CargaDocumentos({
     if (origenInicial === "drive") setDriveAbierto(true);
   }, [origenInicial]);
 
-  function elegir(f: File | null) {
+  // Hash SHA-256 del archivo: sirve para detectar el mismo documento cargado de nuevo.
+  async function hashDe(f: File): Promise<string | null> {
+    try {
+      const d = await crypto.subtle.digest("SHA-256", await f.arrayBuffer());
+      return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    } catch { return null; }
+  }
+
+  async function elegir(f: File | null) {
     setMsg("");
+    setDriveElegido(null);
+    setYaCargado(null);
     setFile(f);
     if (preview) URL.revokeObjectURL(preview);
     setPreview(f && f.type.startsWith("image/") ? URL.createObjectURL(f) : null);
+    const hash = f ? await hashDe(f) : null;
+    if (!hash) return;
+    // Solo avisa si la ruta de control respondió (si falta la migración, sigue sin bloquear).
+    try {
+      const r = await fetch(`/api/admin/comprobantes/duplicado?hash=${hash}`);
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.existe && j.comprobante) setYaCargado(j.comprobante);
+    } catch { /* sin conexión al control: no se bloquea la carga */ }
   }
 
   function descartar() {
-    elegir(null);
+    void elegir(null);
     if (camRef.current) camRef.current.value = "";
     if (fileRef.current) fileRef.current.value = "";
   }
@@ -82,7 +104,9 @@ export default function CargaDocumentos({
 
   async function crearBorrador() {
     if (!prov) return setMsg("Elegí el proveedor.");
+    if (driveElegido && !file) return void crearDesdeDrive(driveElegido);
     if (!file) return setMsg("Sacá la foto o elegí el archivo.");
+    if (yaCargado) return setMsg(`Ese archivo ya se cargó como ${yaCargado.numero_comprobante} (${yaCargado.estado}). AbrÍ ese comprobante en vez de cargarlo de nuevo.`);
     setBusy(true); setMsg("");
     try {
       const fd = new FormData();
@@ -91,33 +115,50 @@ export default function CargaDocumentos({
       const upData = await up.json().catch(() => ({}));
       if (!up.ok) { setMsg(upData.error ?? "No se pudo subir el archivo"); return; }
 
+      const hash = await hashDe(file);
       const r = await fetch("/api/admin/comprobantes/borrador", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_proveedor: Number(prov), imagen_path: upData.path }),
+        body: JSON.stringify({ id_proveedor: Number(prov), imagen_path: upData.path, ...(hash ? { hash_archivo: hash } : {}) }),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) { setMsg(data.error ?? "No se pudo crear el borrador"); return; }
-      // Paso 1: el sistema lee el documento y completa los datos; si no puede, el borrador queda vacío para completar a mano.
-      setMsg("Leyendo el documento…");
-      const lec = await fetch(`/api/admin/comprobantes/${data.id_comprobante}/extraer`, { method: "POST" });
-      const lecData = await lec.json().catch(() => ({}));
-      if (lec.ok && lecData.documento === "lista") {
-        setMsg("El documento es una lista de precios: usá el tipo \"Lista de precios\".");
-        return;
-      }
-      // Si el lector no pudo leer el documento (sin clave, error del modelo, etc.), se avisa en la pantalla del
-      // comprobante para completarlo a mano: el borrador y la imagen igual quedan guardados.
-      const aviso = !lec.ok && lecData.error ? "?aviso=lectura" : "";
-      router.push(`/panel/ingreso/comprobantes/${data.id_comprobante}${aviso}`);
+      await leerYAbrir(data.id_comprobante);
     } finally {
       setBusy(false);
     }
   }
 
+  // Paso 1: el sistema lee el documento y completa los datos; si no puede, el borrador queda vacío para completar a mano.
+  // Si el comprobante ya existía (duplicado), se borra este borrador vacío y se abre el original.
+  async function leerYAbrir(idComp: number) {
+    setMsg("Leyendo el documento…");
+    const lec = await fetch(`/api/admin/comprobantes/${idComp}/extraer`, { method: "POST" });
+    const lecData = await lec.json().catch(() => ({}));
+    if (lec.ok && lecData.documento === "lista") {
+      setMsg("El documento es una lista de precios: usá el tipo \"Lista de precios\".");
+      return;
+    }
+    if (lecData.duplicado && lecData.id_existente) {
+      // Este borrador nació repetido y nunca se podrá guardar: se borra (no toca el original) y se abre el existente.
+      await fetch(`/api/admin/comprobantes/${idComp}/borrar-borrador`, { method: "POST" });
+      setMsg(`Ese comprobante ya estaba cargado (${lecData.numero ?? "mismo número"}): lo abrimos.`);
+      router.push(`/panel/ingreso/comprobantes/${lecData.id_existente}`);
+      return;
+    }
+    // Si el lector no pudo leer el documento (sin clave, error del modelo, etc.), se avisa en la pantalla del
+    // comprobante para completarlo a mano: el borrador y la imagen igual quedan guardados.
+    const aviso = !lec.ok && lecData.error
+      ? `?aviso=lectura&motivo=${encodeURIComponent(String(lecData.error).slice(0, 200))}`
+      : "";
+    router.push(`/panel/ingreso/comprobantes/${idComp}${aviso}`);
+  }
+
   // Desde Drive: el servidor baja el archivo, lo copia al bucket y crea el borrador (con id_archivo_drive).
+  // Sin proveedor se puede elegir el archivo: queda en pantalla y el borrador se crea cuando lo elijas.
   async function crearDesdeDrive(archivo: ArchivoDriveElegido) {
-    if (!prov) return setMsg("Elegí el proveedor.");
+    if (!prov) { setDriveAbierto(false); setDriveElegido(archivo); setMsg("Elegí el proveedor para crear el borrador."); return; }
     setDriveAbierto(false);
+    setDriveElegido(null);
     setBusy(true); setMsg("Trayendo el archivo de Drive…");
     try {
       const r = await fetch("/api/admin/comprobantes/desde-drive", {
@@ -132,15 +173,7 @@ export default function CargaDocumentos({
         router.push(`/panel/ingreso/comprobantes/${data.id_comprobante}`);
         return;
       }
-      setMsg("Leyendo el documento…");
-      const lec = await fetch(`/api/admin/comprobantes/${data.id_comprobante}/extraer`, { method: "POST" });
-      const lecData = await lec.json().catch(() => ({}));
-      if (lec.ok && lecData.documento === "lista") {
-        setMsg("El documento es una lista de precios: usá el tipo \"Lista de precios\".");
-        return;
-      }
-      const aviso = !lec.ok && lecData.error ? "?aviso=lectura" : "";
-      router.push(`/panel/ingreso/comprobantes/${data.id_comprobante}${aviso}`);
+      await leerYAbrir(data.id_comprobante);
     } finally {
       setBusy(false);
     }
@@ -230,6 +263,27 @@ export default function CargaDocumentos({
         </div>
       )}
 
+      {driveElegido && !file && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1 truncate text-muted">{driveElegido.name} (Drive)</span>
+          <button type="button" onClick={() => setDriveElegido(null)} className="rounded-xl border border-line px-4 py-2 hover:bg-hover touch-manipulation">
+            Descartar
+          </button>
+        </div>
+      )}
+
+      {yaCargado && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-hover p-3 text-sm">
+          <span className="min-w-0 flex-1">
+            Este archivo ya se cargó como <strong>{yaCargado.numero_comprobante}</strong> ({yaCargado.estado}).
+          </span>
+          <a href={`/panel/ingreso/comprobantes/${yaCargado.id_comprobante}`}
+            className="rounded-xl bg-neutral-900 px-4 py-2 font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900 touch-manipulation">
+            Abrir ese comprobante
+          </a>
+        </div>
+      )}
+
       {preview && (
         <div className="rounded-xl border border-line p-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -239,7 +293,7 @@ export default function CargaDocumentos({
 
       {tipo === "comprobante" ? (
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={crearBorrador} disabled={busy} className="min-h-12 rounded-xl bg-neutral-900 px-5 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 touch-manipulation">
+          <button onClick={crearBorrador} disabled={busy || !!yaCargado} className="min-h-12 rounded-xl bg-neutral-900 px-5 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 touch-manipulation">
             {busy ? "Subiendo…" : "Crear borrador y completar"}
           </button>
           <span className="text-xs text-muted">Después completás tipo, número, fecha, totales e ítems, y aprobás. Los renglones se ven en Ingresos.</span>
@@ -268,7 +322,7 @@ export default function CargaDocumentos({
           onListo={() => { setModalLista(false); setMsg("Lista cargada. Los renglones ya están en Listas."); }} />;
       })()}
       {driveAbierto && (
-        <DriveElegir onElegir={crearDesdeDrive} onCerrar={() => setDriveAbierto(false)} sinProveedor={!prov} />
+        <DriveElegir onElegir={crearDesdeDrive} onCerrar={() => setDriveAbierto(false)} />
       )}
     </div>
   );

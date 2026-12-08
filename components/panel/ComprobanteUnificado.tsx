@@ -9,6 +9,7 @@ import LectorCodigo from "@/components/panel/lector-codigo";
 import { descuentoGeneral, descuentoRenglones, leerImporte, totalCuadre } from "@/lib/comprobante-cuadre";
 import { costoXDeRenglon, descuentoDeRenglon } from "@/lib/costo-renglon";
 import { calcular } from "@/lib/calculos-costos";
+import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
 import type { PreviaCostos } from "@/lib/previa-costos";
 
 type Comp = {
@@ -305,7 +306,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     });
     const data = await res.json().catch(() => ({}));
     setBusy("");
-    if (!res.ok && res.status !== 207) { setMsg(data.error ?? "No se pudo guardar"); return false; }
+    if (!res.ok && res.status !== 207) { setMsg(data.error ?? `No se pudo guardar (HTTP ${res.status})`); return false; }
     if (res.status === 207) { setMsg(`Guardado con avisos: ${(data.errores ?? []).join("; ")}`); return true; }
     setMsg(conEfectos
       ? `Cambios guardados.${(data.deuda ?? []).length ? ` Deuda ajustada: ${(data.deuda as { cambio: number }[]).map((d) => `${d.cambio >= 0 ? "+" : ""}${money(d.cambio)}`).join(" / ")}.` : ""}${(data.stock ?? []).length ? ` Stock ajustado en ${data.stock.length} renglón(es).` : ""}`
@@ -421,7 +422,13 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <div className="grid gap-x-3 gap-y-2 rounded-xl border border-line bg-panel p-3 @md:grid-cols-3 @4xl:grid-cols-4">
           <label className="min-w-0 text-xs text-muted @md:col-span-2">Proveedor *<select className={input} value={idProveedor} onChange={(e) => setIdProveedor(Number(e.target.value))}>{proveedores.some((p) => p.id_proveedor === comp.id_proveedor) ? null : <option value={comp.id_proveedor}>{proveedor}</option>}{proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}</select></label>
           <label className="min-w-0 text-xs text-muted">Cuit<input className={input} value={(idProveedor === comp.id_proveedor ? cuit : proveedores.find((p) => p.id_proveedor === idProveedor)?.cuit) ?? "—"} readOnly title="Sale del proveedor elegido" /></label>
-          <label className="min-w-0 text-xs text-muted">Tipo *<input className={input} value={tipo} onChange={(e) => setTipo(e.target.value.toUpperCase())} /></label>
+          <label className="min-w-0 text-xs text-muted">Tipo *
+            <select className={input} value={tipo} onChange={(e) => setTipo(e.target.value)} title="Tipo de comprobante del catálogo">
+              {/* Un tipo viejo o escrito a mano que no está en el catálogo se conserva como opción. */}
+              {(TIPOS_COMPROBANTE as readonly string[]).includes(tipo) ? null : <option value={tipo}>{tipo}</option>}
+              {TIPOS_COMPROBANTE.map((t) => <option key={t} value={t}>{labelTipoComprobante(t)}</option>)}
+            </select>
+          </label>
           <label className="min-w-0 text-xs text-muted">Numero *<input className={input} value={numero} onChange={(e) => setNumero(e.target.value)} /></label>
           <label className="min-w-0 text-xs text-muted">Fecha Comprobante *<input className={input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
           <label className="min-w-0 text-xs text-muted">Estado *

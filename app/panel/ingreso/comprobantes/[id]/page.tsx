@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 // Pantalla de tres paneles: movimientos (izquierda), comprobante (centro) y proveedor (derecha).
 // La lista de movimientos se lee con el cliente de servicio porque la vista supera el timeout con RLS.
-export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ aviso?: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ aviso?: string; motivo?: string }> }) {
   const { rol, sb } = await usuarioActual();
   if (rol !== "administrador") redirect("/panel");
 
@@ -18,8 +18,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const idComp = parseInt(id);
   if (!idComp) notFound();
   // Aviso que deja la carga cuando el lector no pudo leer el documento (hay que completar a mano).
-  const aviso = (await searchParams).aviso === "lectura"
-    ? "El documento se cargó pero no se pudo leer automáticamente: completá los datos y los renglones a mano."
+  const sp = await searchParams;
+  const aviso = sp.aviso === "lectura"
+    ? `El documento se cargó pero no se pudo leer automáticamente: completá los datos y los renglones a mano.${sp.motivo ? ` Motivo: ${sp.motivo}` : ""}`
     : undefined;
 
   const { data: comp } = await sb.from("comprobantes_compra").select("*").eq("id_comprobante", idComp).maybeSingle();

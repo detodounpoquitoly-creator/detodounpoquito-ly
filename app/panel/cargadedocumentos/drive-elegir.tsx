@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, FileText, Folder, HardDrive, Image as ImageIcon, Loader2, Search, X } from "lucide-react";
 
-export type ArchivoDriveElegido = { id: string; name: string; mimeType: string; modifiedTime: string; size?: string };
+export type ArchivoDriveElegido = { id: string; name: string; mimeType: string; modifiedTime: string; size?: string; ya_cargado?: { id_comprobante: number; estado: string } | null };
 type Carpeta = { id: string; name: string };
 
 const soportado = (mime: string) => mime === "application/pdf" || mime.startsWith("image/");
@@ -24,14 +24,11 @@ export default function DriveElegir({
   onElegir,
   onCerrar,
   usando = false,
-  sinProveedor = false,
 }: {
   onElegir: (archivo: ArchivoDriveElegido) => void;
   onCerrar: () => void;
   // Mientras la pantalla de carga baja el archivo, el cartel queda bloqueado.
   usando?: boolean;
-  // Se puede buscar sin proveedor, pero para usar el archivo el proveedor es obligatorio.
-  sinProveedor?: boolean;
 }) {
   const [pila, setPila] = useState<Carpeta[]>([]);
   const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
@@ -203,6 +200,12 @@ export default function DriveElegir({
                         <span className="block truncate text-sm font-medium">{a.name}</span>
                         <span className="block text-xs text-muted">{tipoTexto(a.mimeType)} · {fecha(a.modifiedTime)}{tamano(a.size) ? ` · ${tamano(a.size)}` : ""}</span>
                       </span>
+                      {a.ya_cargado && (
+                        <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted"
+                          title={`Ya tiene el comprobante ${a.ya_cargado.id_comprobante} (${a.ya_cargado.estado}): al usarlo se abre ese`}>
+                          Ya cargado
+                        </span>
+                      )}
                       {elegido && <span className="shrink-0 text-xs font-semibold">Elegido</span>}
                     </button>
                   </li>
@@ -219,15 +222,13 @@ export default function DriveElegir({
 
         <div className="flex flex-wrap items-center gap-2 border-t border-line p-3">
           <p className="min-w-0 flex-1 truncate text-xs text-muted">
-            {sinProveedor
-              ? "Elegí el proveedor en la pantalla para usar el archivo."
-              : sel ? sel.name : "Elegí un PDF o una foto de la lista."}
+            {sel ? sel.name : "Elegí un PDF o una foto de la lista."}
           </p>
           <button type="button" onClick={onCerrar} disabled={usando}
             className="rounded-xl border border-line px-4 py-2 text-sm font-semibold hover:bg-hover disabled:opacity-40 touch-manipulation">
             Cancelar
           </button>
-          <button type="button" disabled={!sel || usando || sinProveedor} onClick={() => sel && onElegir(sel)}
+          <button type="button" disabled={!sel || usando} onClick={() => sel && onElegir(sel)}
             className="flex items-center gap-2 rounded-xl bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 touch-manipulation">
             {usando && <Loader2 size={16} className="animate-spin" />}
             {usando ? "Trayendo…" : "Usar este archivo"}

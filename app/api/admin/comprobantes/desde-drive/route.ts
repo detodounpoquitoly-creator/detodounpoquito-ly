@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { descargarArchivo, metadatosArchivo } from "@/lib/google-drive";
@@ -42,6 +43,14 @@ export async function POST(req: NextRequest) {
     const bytes = await descargarArchivo(idArchivo);
     if (bytes.byteLength > MAX) return NextResponse.json({ error: "El archivo supera los 10 MB." }, { status: 413 });
 
+    // Mismo archivo ya cargado con otro id de Drive (copia/renombrado): se abre el comprobante existente.
+    const hash = createHash("sha256").update(Buffer.from(bytes)).digest("hex");
+    const { data: porHash, error: eHash } = await admin.from("comprobantes_compra")
+      .select("id_comprobante,estado").eq("hash_archivo", hash).limit(1).maybeSingle();
+    if (!eHash && porHash?.id_comprobante) {
+      return NextResponse.json({ id_comprobante: porHash.id_comprobante, existente: true, estado: porHash.estado });
+    }
+
     const ahora = new Date();
     const path = `${ahora.getFullYear()}/${crypto.randomUUID()}.${ext}`;
     const up = await admin.storage.from("comprobantes")
@@ -58,12 +67,19 @@ export async function POST(req: NextRequest) {
       usuario_responsable: (nombre || user.email || "admin").slice(0, 150),
       imagen_path: path,
       id_archivo_drive: idArchivo,
+      hash_archivo: hash,
     };
     let ins = await admin.from("comprobantes_compra").insert(base).select("id_comprobante").single();
-    // Tolerancia si falta la columna nueva en algún entorno (el archivo igual queda subido).
-    if (ins.error?.code === "42703" || ins.error?.code === "PGRST204") {
-      const { id_archivo_drive: _omitir, ...sinDrive } = base;
-      ins = await admin.from("comprobantes_compra").insert(sinDrive).select("id_comprobante").single();
+    // Tolerancia si falta una columna nueva en algún entorno (el archivo igual queda subido):
+    // primero se saca el hash, después el id de Drive.
+    const sinColumna = (e: { code?: string } | null) => e?.code === "42703" || e?.code === "PGRST204";
+    if (sinColumna(ins.error)) {
+      const { hash_archivo: _h, ...sinHash } = base;
+      ins = await admin.from("comprobantes_compra").insert(sinHash).select("id_comprobante").single();
+    }
+    if (sinColumna(ins.error)) {
+      const { hash_archivo: _h, id_archivo_drive: _d, ...sinNuevas } = base;
+      ins = await admin.from("comprobantes_compra").insert(sinNuevas).select("id_comprobante").single();
     }
     if (ins.error) {
       await admin.storage.from("comprobantes").remove([path]);

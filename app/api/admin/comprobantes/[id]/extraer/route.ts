@@ -125,8 +125,24 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   if (efectos) Object.assign(cab, { imputa_cta_cte: efectos.cta, imputa_stock: efectos.stock, imputa_costo: efectos.costo });
   const up = await sb.from("comprobantes_compra").update(cab).eq("id_comprobante", idComp);
   if (up.error) {
-    const dup = up.error.code === "23505";
-    return NextResponse.json({ error: dup ? "Ya existe un comprobante con ese tipo y número para este proveedor." : up.error.message, duplicado: dup }, { status: dup ? 409 : 500 });
+    // Factura repetida: lo bloquea el trigger (23505 o el control por número) aunque ya esté aprobada.
+    const dup = up.error.code === "23505" || /ya está cargada/i.test(up.error.message);
+    if (!dup) return NextResponse.json({ error: up.error.message }, { status: 500 });
+    // Se busca el comprobante existente (mismo proveedor y mismo número, comparando solo los dígitos)
+    // para poder abrirlo en vez de dejar un borrador vacío que nunca se podrá guardar.
+    const digitos = (s: unknown) => String(s ?? "").replace(/\D/g, "").replace(/^0+/, "");
+    const numLeido = digitos(numero);
+    const { data: candidatos } = await sb.from("comprobantes_compra")
+      .select("id_comprobante,numero_comprobante,estado")
+      .eq("id_proveedor", comp.id_proveedor).neq("id_comprobante", idComp);
+    const existente = numLeido
+      ? (candidatos ?? []).find((c) => digitos(c.numero_comprobante) === numLeido) ?? null
+      : null;
+    return NextResponse.json({
+      error: up.error.message, duplicado: true,
+      id_existente: existente?.id_comprobante ?? null, estado_existente: existente?.estado ?? null,
+      numero: existente?.numero_comprobante ?? numero,
+    }, { status: 409 });
   }
 
   // 6) Renglones, vinculados con el mapeo del proveedor.
