@@ -15,7 +15,10 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
   const router = useRouter();
   const [tipo, setTipo] = useState<"comprobante" | "lista">("comprobante");
   const [prov, setProv] = useState("");
+  // Aviso al tocar un botón sin proveedor: el origen se elige primero, el proveedor después.
+  const [avisoProv, setAvisoProv] = useState(false);
   const primerBoton = useRef<HTMLButtonElement>(null);
+  const provRef = useRef<HTMLSelectElement>(null);
   const cerrarRef = useRef(onCerrar);
 
   // Escape cierra y el foco arranca en la primera opción (teclado y lector de pantalla).
@@ -32,6 +35,16 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
     const q = new URLSearchParams({ origen, tipo });
     if (prov) q.set("proveedor", prov);
     router.push(`/panel/cargadedocumentos?${q.toString()}`);
+  }
+
+  // Primero el origen; si falta el proveedor no se navega, se señala el selector.
+  function elegir(origen: "camara" | "archivo" | "drive") {
+    if (!prov) {
+      setAvisoProv(true);
+      provRef.current?.focus();
+      return;
+    }
+    ir(origen);
   }
 
   const faltaProv = !prov;
@@ -85,23 +98,9 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
           </button>
         </div>
 
-        {/* Proveedor: selector grande (queda elegido en la pantalla de carga). */}
-        <label className="mt-4 block text-sm font-medium">
-          Proveedor
-          <select
-            value={prov}
-            onChange={(e) => setProv(e.target.value)}
-            className="mt-1 w-full rounded-2xl border border-line bg-panel px-3 py-3 text-base"
-          >
-            <option value="">Elegí el proveedor</option>
-            {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
-          </select>
-        </label>
-        {faltaProv && <p className="mt-1 text-xs text-muted">Elegí el proveedor para seguir.</p>}
-
         {/* De dónde sale el documento: cámara, archivo o Drive. Con lista no hay Drive (la lista se carga desde el archivo). */}
         <div className={`mt-5 grid gap-3 ${tipo === "comprobante" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-          <button ref={primerBoton} type="button" disabled={faltaProv} onClick={() => ir("camara")} className={OPCION}>
+          <button ref={primerBoton} type="button" onClick={() => elegir("camara")} className={OPCION}>
             <span className="grid size-12 place-items-center rounded-2xl bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100">
               <Camera size={24} />
             </span>
@@ -110,7 +109,7 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
               <span className="mt-0.5 block text-sm text-muted">Sacar la foto ahora</span>
             </span>
           </button>
-          <button type="button" disabled={faltaProv} onClick={() => ir("archivo")} className={OPCION}>
+          <button type="button" onClick={() => elegir("archivo")} className={OPCION}>
             <span className="grid size-12 place-items-center rounded-2xl bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100">
               <FolderOpen size={24} />
             </span>
@@ -120,7 +119,7 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
             </span>
           </button>
           {tipo === "comprobante" && (
-            <button type="button" disabled={faltaProv} onClick={() => ir("drive")} className={OPCION}>
+            <button type="button" onClick={() => elegir("drive")} className={OPCION}>
               <span className="grid size-12 place-items-center rounded-2xl bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100">
                 <HardDrive size={24} />
               </span>
@@ -131,6 +130,25 @@ export default function ElegirCarga({ proveedores, onCerrar }: { proveedores: Pr
             </button>
           )}
         </div>
+
+        {/* Proveedor: se elige después del origen; sin él no se puede avanzar. */}
+        <label className="mt-4 block text-sm font-medium">
+          Proveedor
+          <select
+            ref={provRef}
+            value={prov}
+            onChange={(e) => { setProv(e.target.value); setAvisoProv(false); }}
+            className={`mt-1 w-full rounded-2xl border bg-panel px-3 py-3 text-base ${faltaProv && avisoProv ? "border-neutral-900 dark:border-neutral-100" : "border-line"}`}
+          >
+            <option value="">Elegí el proveedor</option>
+            {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
+          </select>
+        </label>
+        {faltaProv && (
+          <p className={`mt-1 text-xs ${avisoProv ? "font-semibold text-fg" : "text-muted"}`}>
+            Elegí el proveedor para seguir.
+          </p>
+        )}
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted">

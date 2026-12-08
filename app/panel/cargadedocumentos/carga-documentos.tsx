@@ -160,15 +160,6 @@ export default function CargaDocumentos({
         </select>
       </div>
 
-      <label className="block text-sm">
-        Proveedor
-        <select value={prov} onChange={(e) => setProv(e.target.value)}
-          className="mt-1 w-full rounded-xl border border-line bg-panel px-3 py-3 text-base">
-          <option value="">Elegí el proveedor</option>
-          {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
-        </select>
-      </label>
-
       {/* Entradas ocultas: los botones grandes de abajo son los que abren cámara o archivo. */}
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden"
         onChange={(e) => elegir(e.target.files?.[0] ?? null)} />
@@ -215,6 +206,17 @@ export default function CargaDocumentos({
           En una compu sin cámara, «Abrir cámara» abre el explorador de archivos: no se rompe nada.
         </p>
       </div>
+
+      {/* Proveedor: se elige después del origen (mismo orden que el cartel del tablero). */}
+      <label className="block text-sm">
+        Proveedor
+        <select value={prov} onChange={(e) => setProv(e.target.value)}
+          className="mt-1 w-full rounded-xl border border-line bg-panel px-3 py-3 text-base">
+          <option value="">Elegí el proveedor</option>
+          {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
+        </select>
+      </label>
+      {!prov && <p className="text-xs text-muted">Elegí el proveedor para avanzar.</p>}
 
       {file && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
