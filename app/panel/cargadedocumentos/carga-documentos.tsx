@@ -97,7 +97,8 @@ export default function CargaDocumentos({
       setFechaLista(j.fecha_lista ?? null);
       setTextoLista(j.texto ?? "");
       setIvaLista(j.precios_con_iva ?? null);
-      setMsg(`Se leyeron ${j.filas} productos${j.observaciones ? ` (${j.observaciones})` : ""}. Revisá y simulá.`);
+      // Si el lector principal no pudo y se usó el respaldo, se dice: sirve para saber con qué se leyó.
+      setMsg(`Se leyeron ${j.filas} productos${j.lector === "gemini" ? " (con el lector de respaldo)" : ""}${j.observaciones ? ` (${j.observaciones})` : ""}. Revisá y simulá.`);
       setModalLista(true);
     } finally { setBusy(false); }
   }
