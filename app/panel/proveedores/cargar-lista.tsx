@@ -5,6 +5,7 @@
 import { useState, useEffect } from "react";
 import type { FilaLista, ResultadoLista } from "@/lib/scripts/importar-lista";
 import { ALICUOTAS_IVA } from "@/lib/reglas-precios";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import { Aviso, Modal, btn, btnPrimary, etiqueta, hoy, inputCls, money } from "./ui";
 
 const SEPARADORES: [string, string][] = [["auto", "Detectar"], [";", "Punto y coma"], [",", "Coma"], ["\t", "Tabulación"], ["|", "Barra |"], ["espacios", "2 o más espacios"]];
@@ -157,13 +158,24 @@ export default function CargarLista({ proveedor, onCerrar, onListo, textoInicial
       columna_precio_sugerido: col.precio_sugerido || null, columna_kg: col.kg || null,
     };
     try {
-      const r = await fetch("/api/admin/listas/importar", {
+      const pedir = () => fetch("/api/admin/listas/importar", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id_proveedor: proveedor.id_proveedor, contenido, nombre_lista: nombre, fecha_lista: fecha, mapeo, aplicar, registrar, vinculos_confirmados: vin, lista_con_iva: conIva, lista_iva_pct: conIva ? Number(ivaLista) : undefined, marca: marca || undefined, costo_tipo: costoTipo || undefined, archivo_path: archivo?.nombre, id_archivo_drive: archivo?.id_drive ?? undefined }),
       });
-      const j = await r.json();
-      if (!r.ok) setError(j.errores?.join(" · ") || j.error || `Error ${r.status}`);
-      else { setRes(j); if (aplicar) onListo(); }
+      let r = await pedir();
+      // La sesión pudo vencer con la pantalla abierta: se refresca y se reintenta una sola vez.
+      if (r.status === 401) {
+        try { await supabaseBrowser().auth.refreshSession(); } catch { /* si tampoco se puede, se avisa abajo */ }
+        r = await pedir();
+      }
+      // El servidor puede contestar una página de error (no JSON): se avisa lo que pasó en vez de "Unexpected token '<'".
+      const crudo = await r.text();
+      let j: Record<string, unknown> = {};
+      try { j = JSON.parse(crudo); } catch { j = {}; }
+      if (r.status === 401) setError("Se venció la sesión. Recargá la página (F5) y volvé a entrar; después repetí la carga.");
+      else if (!r.ok) setError(j.errores instanceof Array && j.errores.length ? j.errores.join(" · ") : String(j.error ?? `El servidor respondió ${r.status} sin detalle. Revisá el log del Worker.`));
+      else if (!Object.keys(j).length) setError(`El servidor devolvió una respuesta que no es JSON (${r.status}).${crudo ? ` Empieza con: ${crudo.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140)}` : ""}`);
+      else { setRes(j as unknown as ResultadoLista); if (aplicar) onListo(); }
     } catch (e) { setError(String(e)); } finally { setBusy(false); }
   }
 

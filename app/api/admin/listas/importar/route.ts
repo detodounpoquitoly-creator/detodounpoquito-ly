@@ -41,23 +41,34 @@ export async function POST(request: NextRequest) {
     registrar = { id_lista: `${String(prov.razon_social).replace(/[^A-Za-z0-9]/g, '')}${nro}` };
   }
 
-  const res = await importarLista(sb, {
-    id_proveedor: Number(body.id_proveedor),
-    contenido: body.contenido,
-    nombre_lista: String(body.nombre_lista ?? ''),
-    fecha_lista: String(body.fecha_lista ?? ''),
-    id_mapeo: body.id_mapeo ? Number(body.id_mapeo) : undefined,
-    mapeo: body.mapeo,
-    usuario: nombre || user.email || 'admin',
-    vinculos_confirmados: vinculosDe(body.vinculos_confirmados),
-    lista_con_iva: body.lista_con_iva === true,
-    lista_iva_pct: body.lista_con_iva === true ? Number(body.lista_iva_pct) || undefined : undefined,
-    marca: typeof body.marca === 'string' ? body.marca : undefined,
-    costo_tipo: body.costo_tipo,
-    archivo_path: typeof body.archivo_path === 'string' ? body.archivo_path : undefined,
-    id_archivo_drive: typeof body.id_archivo_drive === 'string' ? body.id_archivo_drive : undefined,
-  }, { aplicar: body.aplicar === true, registrar });
+  // Sin red de seguridad, cualquier excepción salía como página HTML y la pantalla mostraba
+  // "SyntaxError: Unexpected token '<'". Ahora el motivo viaja como JSON y queda en el log del Worker.
+  let res: Awaited<ReturnType<typeof importarLista>>;
+  try {
+    res = await importarLista(sb, {
+      id_proveedor: Number(body.id_proveedor),
+      contenido: body.contenido,
+      nombre_lista: String(body.nombre_lista ?? ''),
+      fecha_lista: String(body.fecha_lista ?? ''),
+      id_mapeo: body.id_mapeo ? Number(body.id_mapeo) : undefined,
+      mapeo: body.mapeo,
+      usuario: nombre || user.email || 'admin',
+      vinculos_confirmados: vinculosDe(body.vinculos_confirmados),
+      lista_con_iva: body.lista_con_iva === true,
+      lista_iva_pct: body.lista_con_iva === true ? Number(body.lista_iva_pct) || undefined : undefined,
+      marca: typeof body.marca === 'string' ? body.marca : undefined,
+      costo_tipo: body.costo_tipo,
+      archivo_path: typeof body.archivo_path === 'string' ? body.archivo_path : undefined,
+      id_archivo_drive: typeof body.id_archivo_drive === 'string' ? body.id_archivo_drive : undefined,
+    }, { aplicar: body.aplicar === true, registrar });
+  } catch (err) {
+    const mensaje = err instanceof Error ? err.message : String(err);
+    console.error(`Listas: falló la importación (aplicar=${body.aplicar === true}) — ${mensaje}`);
+    return NextResponse.json({ error: `No se pudo procesar la lista: ${mensaje}` }, { status: 500 });
+  }
 
   const status = { invalido: 400, sin_permiso: 403 }[res.estado as string] ?? 200;
+  // Deja rastro en `wrangler tail`: con qué modo entró y qué contestó (para diagnosticar sin la pantalla).
+  console.log(`Listas: proveedor=${body.id_proveedor} aplicar=${body.aplicar === true} registrar=${registrar ? "si" : "no"} → ${res.estado} (${res.filas.length} filas, ${res.errores.length} errores)`);
   return NextResponse.json(res, { status });
 }

@@ -26,8 +26,15 @@ const cabecerasSeguridad = [
 const nextConfig: NextConfig = {
   // No anunciar el framework en cada respuesta.
   poweredByHeader: false,
-  // El asistente lee la ayuda (content/ayuda.html) en tiempo de ejecución: que viaje con su ruta.
-  outputFileTracingIncludes: { "/api/asistente": ["./content/ayuda.html"] },
+  // La ayuda (content/ayuda.html) se lee en tiempo de ejecución desde dos lugares:
+  // la página /panel/ayuda (y su vista por rol) y el asistente. Sin esto, el Worker publicado
+  // responde "no such file or directory, readAll '/bundle/content/ayuda.html'".
+  outputFileTracingIncludes: {
+    "/api/asistente": ["./content/ayuda.html"],
+    "/api/asistente/**": ["./content/ayuda.html"],
+    "/panel/ayuda": ["./content/ayuda.html"],
+    "/panel/ayuda/**": ["./content/ayuda.html"],
+  },
   // web-push usa módulos nativos de Node (crypto, https); se carga tal cual en el servidor.
   serverExternalPackages: ["web-push"],
   async headers() {
