@@ -112,25 +112,47 @@ await caso("lector: el 400 de Anthropic muestra el mensaje real", () => conEntor
   assert.equal(cuerpo.error, "El lector respondió 400: Could not process PDF");
 })));
 
-await caso("lector: si Anthropic falla, lee con el respaldo de Gemini", () => conEntorno(CON_RESPALDO, () => conSesion(admin, async () => {
+await caso("lector: lee con Gemini sin tocar Anthropic", () => conEntorno(CON_RESPALDO, () => conSesion(admin, async () => {
   const urls: string[] = [];
   const { res, cuerpo } = await conFetch((url) => {
     urls.push(url);
-    return url.includes("anthropic") ? errorAnthropic("Could not process PDF") : leidaPorGemini(BUENA);
+    return leidaPorGemini(BUENA);
   }, async () => pedir(pdfDe()));
   assert.equal(res.status, 200, `status ${res.status}`);
   assert.equal(cuerpo.lector, "gemini");
   assert.equal(cuerpo.texto, "Alimento perro 15 kg;12345.6;A1");
-  assert.ok(urls.some((u) => u.endsWith("/functions/v1/leer-documento")), `urls: ${urls.join(" ")}`);
+  assert.ok(urls[0].endsWith("/functions/v1/leer-documento"), `urls: ${urls.join(" ")}`);
+  assert.equal(urls.filter((u) => u.includes("anthropic")).length, 0, `urls: ${urls.join(" ")}`);
 })));
 
-await caso("lector: si el respaldo también falla, el mensaje dice por qué", () => conEntorno(CON_RESPALDO, () => conSesion(admin, async () => {
+await caso("lector: si Gemini se apaga (546) se reintenta y sale bien", () => conEntorno(CON_RESPALDO, () => conSesion(admin, async () => {
+  let llamadas = 0;
+  const { res, cuerpo } = await conFetch(() => {
+    llamadas++;
+    return llamadas === 1
+      ? json({ error: "Function failed due to not having enough compute resources (please check logs)" }, 546)
+      : leidaPorGemini(BUENA);
+  }, async () => pedir(pdfDe()));
+  assert.equal(res.status, 200, `status ${res.status}`);
+  assert.equal(llamadas, 2, `llamadas: ${llamadas}`);
+  assert.equal(cuerpo.lector, "gemini");
+})));
+
+await caso("lector: si Gemini falla, Anthropic lee igual (respaldo)", () => conEntorno(CON_RESPALDO, () => conSesion(admin, async () => {
   const { res, cuerpo } = await conFetch((url) => (url.includes("anthropic")
-    ? errorAnthropic("Could not process PDF")
+    ? leidaPorAnthropic(BUENA)
+    : json({ error: "Gemini 3.8-flash 429: quota" }, 502)), async () => pedir(pdfDe()));
+  assert.equal(res.status, 200, `status ${res.status}`);
+  assert.equal(cuerpo.lector, "anthropic");
+})));
+
+await caso("lector: si fallan los dos, el mensaje dice por qué", () => conEntorno(CON_RESPALDO, () => conSesion(admin, async () => {
+  const { res, cuerpo } = await conFetch((url) => (url.includes("anthropic")
+    ? errorAnthropic("Your credit balance is too low to access the Anthropic API")
     : json({ error: "Gemini 3.8-flash 429: quota" }, 502)), async () => pedir(pdfDe()));
   assert.equal(res.status, 502);
-  assert.match(String(cuerpo.error), /El lector respondió 400: Could not process PDF/);
-  assert.match(String(cuerpo.error), /Respaldo con Gemini: Gemini respondió 502/);
+  assert.match(String(cuerpo.error), /Gemini respondió 502/);
+  assert.match(String(cuerpo.error), /El lector respondió 400: Your credit balance is too low/);
 })));
 
 await caso("lector: si el modelo rechaza max_tokens se reintenta con 4096", () => conEntorno(ANTHROPIC, () => conSesion(admin, async () => {

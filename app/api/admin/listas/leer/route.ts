@@ -3,12 +3,14 @@ import { usuarioActual } from "@/lib/supabase/server";
 
 // Lee una lista de precios (foto o PDF) y devuelve su texto "descripcion;precio;codigo" para el cargador de listas.
 // No escribe nada: la simulación y el "Aplicar" siguen siendo del cargador existente.
-// Lector principal: Anthropic. Si rechaza el archivo, se recurre a Gemini vía la Edge Function `leer-documento`.
+// Lector principal: Gemini (vía la Edge Function `leer-documento`). Respaldo: Anthropic, cuando hay crédito.
 export const maxDuration = 120;
 
 const MODELO = process.env.ANTHROPIC_COMPROBANTES_MODEL || "claude-sonnet-5-5";
 const MAX = 10 * 1024 * 1024;
 const MEDIA: Record<string, string> = { "image/jpeg": "image/jpeg", "image/png": "image/png", "image/webp": "image/webp", "application/pdf": "application/pdf" };
+// Los mismos modelos que usa procesar-comprobante: si uno se retira, se prueba el siguiente.
+const MODELOS_GEMINI = ["gemini-3.8-flash", "gemini-flash-latest"];
 
 const PROMPT = `Sos el lector de listas de precios de proveedores de DTup (pet shop argentino). Recibís la imagen o el PDF de una LISTA y devolvés SOLO un JSON:
 {"es_lista":true|false,"fecha_lista":"YYYY-MM-DD o null","calidad":"buena|dudosa|ilegible","precios_con_iva":true|false|null,"items":[{"codigo":"string o null","descripcion":"string","precio":number}],"observaciones":"string o null"}
@@ -82,24 +84,69 @@ async function conAnthropic(apiKey: string, media: string, b64: string): Promise
   return texto ? { texto } : { error: "El lector no devolvió texto" };
 }
 
-// Respaldo: la Edge Function `leer-documento` lee con Gemini (la clave GEMINI_API_KEY vive en Supabase,
-// no en el Worker). Se le manda el mismo prompt: una sola definición de lo que es una lista.
-async function conRespaldo(media: string, b64: string): Promise<Respuesta | null> {
+// Gemini directo desde el Worker (si `GEMINI_API_KEY` es un secreto del Worker).
+async function leerConGeminiDirecto(apiKey: string, media: string, b64: string): Promise<Respuesta> {
+  let ultimo = "";
+  for (const modelo of MODELOS_GEMINI) {
+    const moderno = /2\.5|3\.|latest/.test(modelo);
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: PROMPT }] },
+        contents: [{ role: "user", parts: [{ inline_data: { mime_type: media, data: b64 } }, { text: "Leé la lista y devolvé el JSON." }] }],
+        generationConfig: {
+          temperature: 0, maxOutputTokens: 16000, responseMimeType: "application/json",
+          ...(moderno ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        },
+      }),
+    });
+    const cuerpo: unknown = await r.json().catch(() => null);
+    if (!r.ok) {
+      const detalle = detalleError(cuerpo);
+      ultimo = `Gemini respondió ${r.status}${detalle ? `: ${detalle}` : ""}`;
+      console.error(`Listas: ${ultimo}`);
+      // 400/404 = modelo retirado o sin acceso: se prueba el siguiente de la lista.
+      if (r.status === 400 || r.status === 404) continue;
+      return { error: ultimo };
+    }
+    const partes = (cuerpo as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null)?.candidates?.[0]?.content?.parts ?? [];
+    const texto = partes.map((p) => p.text ?? "").join("");
+    if (texto) return { texto };
+    ultimo = "Gemini no devolvió texto";
+  }
+  return { error: ultimo || "Gemini no devolvió texto" };
+}
+
+// Gemini lee el archivo. Dos caminos, según dónde esté la clave:
+// - `GEMINI_API_KEY` en el Worker (lo más directo, si Ly la agrega con `wrangler secret put`).
+// - si no, la Edge Function `leer-documento` de Supabase, que ya tiene la clave. Esa función se apaga cada
+//   150 s y devuelve 546 si justo cae en el apagado (pasó el 08/12), así que se reintenta una vez.
+// Devuelve null si no hay ningún camino configurado.
+async function conGemini(media: string, b64: string): Promise<Respuesta | null> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (apiKey) return leerConGeminiDirecto(apiKey, media, b64);
+
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const clave = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !clave) return null;
-  const r = await fetch(`${url}/functions/v1/leer-documento`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${clave}` },
-    body: JSON.stringify({ mime: media, base64: b64, system: PROMPT }),
-  });
-  const cuerpo: unknown = await r.json().catch(() => null);
-  const texto = (cuerpo as { texto?: unknown } | null)?.texto;
-  if (r.ok && typeof texto === "string" && texto) return { texto };
-  const detalle = detalleError(cuerpo) || (typeof (cuerpo as { error?: unknown } | null)?.error === "string" ? String((cuerpo as { error?: string }).error) : "");
-  const motivo = `Gemini respondió ${r.status}${detalle ? `: ${detalle}` : ""}`;
-  console.error(`Listas: ${motivo}`);
-  return { error: motivo };
+
+  let motivo = "";
+  for (let intento = 1; intento <= 2; intento++) {
+    const r = await fetch(`${url}/functions/v1/leer-documento`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${clave}` },
+      body: JSON.stringify({ mime: media, base64: b64, system: PROMPT }),
+    });
+    const cuerpo: unknown = await r.json().catch(() => null);
+    const texto = (cuerpo as { texto?: unknown } | null)?.texto;
+    if (r.ok && typeof texto === "string" && texto) return { texto };
+    const detalle = detalleError(cuerpo);
+    motivo = `Gemini respondió ${r.status}${detalle ? `: ${detalle}` : ""}`;
+    console.error(`Listas: ${motivo}${intento === 1 ? " (reintentando)" : ""}`);
+    if (r.status < 500 || intento === 2) break;
+  }
+  return { error: motivo || "Gemini no devolvió texto" };
 }
 
 export async function POST(req: NextRequest) {
@@ -107,7 +154,9 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
   if (rol !== "administrador") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return NextResponse.json({ error: "Falta ANTHROPIC_API_KEY en el servidor." }, { status: 503 });
+  // Gemini es el lector principal; Anthropic el respaldo. Sólo se corta si no hay ninguno de los dos.
+  const hayGemini = !!(process.env.GEMINI_API_KEY || (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY));
+  if (!apiKey && !hayGemini) return NextResponse.json({ error: "Falta ANTHROPIC_API_KEY en el servidor." }, { status: 503 });
 
   const form = await req.formData().catch(() => null);
   const file = form?.get("archivo");
@@ -130,11 +179,14 @@ export async function POST(req: NextRequest) {
   }
   const b64 = Buffer.from(bytes).toString("base64");
 
-  let lector = "anthropic";
-  let r = await conAnthropic(apiKey, media, b64);
-  if (r.error) {
-    const g = await conRespaldo(media, b64);
-    if (g?.texto) { r = g; lector = "gemini"; } else if (g) r = { error: `${r.error}. Respaldo con Gemini: ${g.error}` };
+  // Gemini primero: el 08/12 Anthropic quedó sin saldo ("Your credit balance is too low") y devolvía 400
+  // en TODAS las lecturas. Anthropic queda como respaldo y, cuando haya crédito, como segunda opinión.
+  let lector = "gemini";
+  let r = (await conGemini(media, b64)) ?? { error: "" };
+  if (!r.texto) {
+    if (!apiKey) return NextResponse.json({ error: r.error || "No hay lector configurado en el servidor." }, { status: 502 });
+    const a = await conAnthropic(apiKey, media, b64);
+    if (a.texto) { r = a; lector = "anthropic"; } else r = { error: [r.error, a.error].filter(Boolean).join(". ") };
   }
   if (!r.texto) return NextResponse.json({ error: r.error ?? "No se pudo leer la lista" }, { status: 502 });
 
