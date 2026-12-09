@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase/client';
+import { cuadreItems } from '@/lib/comprobante-cuadre';
 
 type Item = { id_item: number; codigo: string | null; descripcion: string; cantidad: number; precio: number; dto: number; importe: number };
 type Comp = {
@@ -71,7 +72,9 @@ export default function RevisionComprobantes() {
 
   const sumaItems = sel ? sel.items.reduce((a, i) => a + Number(i.importe || 0), 0) : 0;
   const tolItems = sel ? Math.max(1, Math.abs(Number(sel.subtotal)) * 0.005) : 1;
-  const okItems = sel ? Math.abs(sumaItems - Number(sel.subtotal)) <= tolItems : false;
+  // Las bonificaciones (Dto ≥ 90%) pueden venir dentro o fuera del subtotal del papel: se aceptan las dos.
+  const cuadre = sel ? cuadreItems(sel.items, Number(sel.subtotal), tolItems) : null;
+  const okItems = sel ? (cuadre?.ok ?? false) : false;
   const sumaTot = sel ? Number(sel.subtotal) + Number(sel.total_iva) + Number(sel.total_percepciones) : 0;
   const okTotal = sel ? Math.abs(sumaTot - Number(sel.total_comprobante)) <= 1 : false;
 
@@ -202,7 +205,7 @@ export default function RevisionComprobantes() {
                   </tbody>
                 </table>
                 <div style={{ marginTop: 10, fontSize: 14, lineHeight: 1.7 }}>
-                  <div>Suma de items: {money(sumaItems)} / Subtotal: {money(sel.subtotal)} <span style={check(okItems)}>{okItems ? 'CUADRA' : 'NO CUADRA'}</span></div>
+                  <div>Suma de items: {money(sumaItems)} / Subtotal: {money(sel.subtotal)} <span style={check(okItems)}>{okItems ? 'CUADRA' : 'NO CUADRA'}</span>{cuadre?.excluyeBonificaciones ? ` (sin las bonificaciones de ${money(cuadre.bonificaciones)})` : ''}</div>
                   <div>Subtotal + IVA + percepciones: {money(sumaTot)} / Total: {money(sel.total_comprobante)} <span style={check(okTotal)}>{okTotal ? 'CUADRA' : 'NO CUADRA'}</span></div>
                 </div>
 

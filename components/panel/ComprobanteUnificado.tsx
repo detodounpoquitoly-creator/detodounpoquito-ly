@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Camera } from "lucide-react";
 import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
 import LectorCodigo from "@/components/panel/lector-codigo";
-import { descuentoGeneral, descuentoRenglones, leerImporte, totalCuadre } from "@/lib/comprobante-cuadre";
+import { cuadreItems, descuentoGeneral, descuentoRenglones, leerImporte, totalCuadre } from "@/lib/comprobante-cuadre";
 import { costoXDeRenglon, descuentoDeRenglon } from "@/lib/costo-renglon";
 import { calcular } from "@/lib/calculos-costos";
 import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
@@ -32,6 +32,18 @@ type CampoNum = "cantidad" | "precio" | "dto" | "dto2" | "dto3" | "iva" | "impor
 type Proveedor = { id_proveedor: number; razon_social: string; cuit: string | null };
 type Prod = { id_producto: number; nombre: string; stock_actual?: number | null; codigo_ean?: string | null; codigo_interno?: string | null };
 type Costo = { id_producto: number; costo_unitario: number };
+type Tildes = { ctaCte: boolean; stock: boolean; costo: boolean };
+type Correccion = {
+  actual: Tildes; propuesto: Tildes; signo: number;
+  cuenta: { antes: number; despues: number; signo: number } | null;
+  stock: { id_producto: number; nombre: string; delta: number; antes: number; despues: number }[];
+  costos: {
+    modo: "aplicar" | "revertir" | null;
+    sube: number; baja: number; igual: number; nuevo: number; total: number;
+    detalle: { id_producto: number; nombre: string; antes: number; despues: number; omite?: boolean }[];
+  };
+  avisos: string[]; bloqueado: boolean; bloqueos: string[];
+};
 
 const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -130,6 +142,12 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [previa, setPrevia] = useState<(PreviaCostos & { aplica: boolean }) | null>(null);
   // Renglón que se está escaneando con la cámara (null = cartel cerrado).
   const [escaner, setEscaner] = useState<number | null>(null);
+  // «Corregir efectos» de un comprobante aprobado: previa (no escribe) + tildes + motivo obligatorio.
+  const [corr, setCorr] = useState<Correccion | null>(null);
+  const [corrTildes, setCorrTildes] = useState<Tildes>({ ctaCte: false, stock: false, costo: false });
+  const [corrBusy, setCorrBusy] = useState(false);
+  const [corrMsg, setCorrMsg] = useState("");
+  const [motivo, setMotivo] = useState("");
 
   const nombreProd = useMemo(() => new Map([...catalogo, ...productos].map((p) => [p.id_producto, p.nombre])), [catalogo, productos]);
   const costoProd = useMemo(() => new Map(costos.map((c) => [c.id_producto, Number(c.costo_unitario)])), [costos]);
@@ -166,7 +184,9 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const percTotal = r2(percIibbN + percIvaN);
   const totalCalc = totalCuadre({ subtotal: subtotalN, descuentoGeneral: dtoGeneral, iva: ivaN, percepciones: percTotal });
   // Sin renglones cargados no hay suma que comparar: solo se exige que subtotal + IVA + percepciones = total.
-  const okItems = filas.length === 0 || Math.abs(sumaItems - subtotalN) <= 1;
+  // Las bonificaciones (Dto ≥ 90%) pueden venir dentro o fuera del subtotal del papel: se aceptan las dos.
+  const cuadre = cuadreItems(filas.map((f) => ({ importe: f.importe, dto: f.dto })), subtotalN);
+  const okItems = filas.length === 0 || cuadre.ok;
   const okTotal = Math.abs(totalCalc - totalN) <= 1;
   const esBorrador = estado === "BORRADOR";
   // El número es el del comprobante (en una transferencia, el de operación): un ID del sistema no cuenta.
@@ -263,6 +283,48 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     setAplicando(null);
     if (!res.ok) { setMsg(data.error ?? "No se pudo actualizar el costo"); return; }
     setMsg(`Costo actualizado: ${money(costo)}`);
+    router.refresh();
+  }
+
+  // Corregir efectos (solo APROBADO): la previa NO escribe; el motivo queda en la auditoría.
+  const urlCorreccion = `/api/admin/comprobantes/${comp.id_comprobante}/corregir-efectos`;
+  async function pedirCorreccion(tildes?: Tildes) {
+    setCorrBusy(true); setCorrMsg("");
+    const res = await fetch(urlCorreccion, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...(tildes ?? {}), solo_previa: true }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setCorrBusy(false);
+    if (!res.ok) { setCorrMsg(data.error ?? "No se pudo preparar la corrección"); setMsg(data.error ?? "No se pudo preparar la corrección"); return; }
+    const d = data as Correccion;
+    setCorr(d);
+    setCorrTildes(tildes ?? d.actual);
+  }
+
+  async function abrirCorreccion() {
+    setMotivo(""); setCorrMsg("");
+    await pedirCorreccion();
+  }
+
+  async function cambiarTilde(campo: keyof Tildes) {
+    const t = { ...corrTildes, [campo]: !corrTildes[campo] };
+    setCorrTildes(t);
+    await pedirCorreccion(t);
+  }
+
+  async function corregirEfectos() {
+    if (motivo.trim().length < 3) { setCorrMsg("Escribí el motivo de la corrección (queda en la auditoría)."); return; }
+    setCorrBusy(true); setCorrMsg("");
+    const res = await fetch(urlCorreccion, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...corrTildes, motivo: motivo.trim() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setCorrBusy(false);
+    if (!res.ok) { setCorrMsg(data.error ?? "No se pudieron corregir los efectos"); return; }
+    setCorr(null); setMotivo("");
+    setMsg(`Efectos corregidos. ${((data.pasos ?? []) as string[]).join(" · ")}`);
     router.refresh();
   }
 
@@ -400,7 +462,9 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
       {conEfectos && (
         <p className="rounded-lg border border-line bg-hover px-3 py-2 text-sm">
           Podés editarlo igual. Al guardar, si cambia el total, proveedor, tipo o número se ajusta la deuda; si cambia una cantidad que ya ingresó stock, se ajusta la diferencia.
-          Los efectos (cuenta, stock y costo) arrancan con la regla del proveedor y se pueden cambiar acá abajo, antes de aplicar.
+          {aprobado
+            ? "Los efectos ya aplicados (cuenta, stock y costo) se cambian con el botón «Corregir efectos» de la barra de abajo: la vista previa muestra qué cambia y el motivo queda en la auditoría."
+            : "Los efectos (cuenta, stock y costo) arrancan con la regla del proveedor y se pueden cambiar acá abajo, antes de aplicar."}
           Los costos de los productos no se modifican solos.
         </p>
       )}
@@ -817,11 +881,12 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
         <p>Suma de ítems: <b>{money(sumaItems)}</b> / Subtotal: <b>{money(subtotalN)}</b>{" "}
           {filas.length === 0
             ? <span className="font-bold text-muted">sin renglones cargados</span>
-            : <span className={okItems ? "font-bold text-neutral-600" : "font-bold text-accent"}>{okItems ? "CUADRA" : "NO CUADRA"}</span>}</p>
+            : <span className={okItems ? "font-bold text-neutral-600" : "font-bold text-accent"}>{okItems ? "CUADRA" : "NO CUADRA"}</span>}
+          {cuadre.excluyeBonificaciones && <span className="text-xs text-muted"> (sin las bonificaciones de {money(cuadre.bonificaciones)}; el subtotal del papel las deja afuera)</span>}</p>
         <p>Subtotal{dtoGeneral > 0 ? ` − descuento general ${money(dtoGeneral)}` : ""} + IVA + percepciones: <b>{money(totalCalc)}</b> / Total: <b>{money(totalN)}</b>{" "}
           <span className={okTotal ? "font-bold text-neutral-600" : "font-bold text-accent"}>{okTotal ? "CUADRA" : "NO CUADRA"}</span></p>
       </div>
-      <p className="text-xs text-muted">Regla del descuento: el subtotal ya viene con los descuentos de los renglones. Si escribís un Descuento (el total del comprobante), sólo se resta lo que supera a esos descuentos, así no se resta dos veces. Las retenciones no suman. No cambia costos.</p>
+      <p className="text-xs text-muted">Regla del descuento: el subtotal ya viene con los descuentos de los renglones. Si escribís un Descuento (el total del comprobante), sólo se resta lo que supera a esos descuentos, así no se resta dos veces. Las retenciones no suman. No cambia costos. Las bonificaciones (Dto 99,99%) a veces quedan fuera del subtotal del papel y a veces adentro: el cuadre acepta las dos lecturas y lo avisa.</p>
 
       {msg && <p role="status" className="text-sm font-semibold">{msg}</p>}
 
@@ -841,10 +906,17 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
           className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-fg disabled:opacity-40">
           {busy === "aprobar" ? "Aplicando…" : "2 · Aplicar efectos"}
         </button>
+        {aprobado && (
+          <button onClick={abrirCorreccion} disabled={busy !== "" || corrBusy}
+            title="Aplica o revierte los efectos ya aplicados (cuenta, stock, costo) con vista previa. No cambia la regla del proveedor."
+            className="rounded-lg border border-line bg-panel px-4 py-2 text-sm font-semibold disabled:opacity-40">
+            {corrBusy ? "Preparando…" : "Corregir efectos"}
+          </button>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <label className="flex items-center gap-1.5" title={conEfectos ? "Ya aplicado: no cambia" : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={conEfectos} /> Cuenta</label>
-          <label className="flex items-center gap-1.5" title={conEfectos ? "Ya aplicado: no cambia" : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={conEfectos} /> Stock</label>
-          <label className="flex items-center gap-1.5" title={conEfectos ? "Ya aplicado: no cambia" : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={conEfectos} /> Costo</label>
+          <label className="flex items-center gap-1.5" title={conEfectos ? "Ya aplicado: para cambiarlo usá «Corregir efectos»." : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={ctaCte} onChange={(e) => setCtaCte(e.target.checked)} disabled={conEfectos} /> Cuenta</label>
+          <label className="flex items-center gap-1.5" title={conEfectos ? "Ya aplicado: para cambiarlo usá «Corregir efectos»." : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} disabled={conEfectos} /> Stock</label>
+          <label className="flex items-center gap-1.5" title={conEfectos ? "Ya aplicado: para cambiarlo usá «Corregir efectos»." : "Precargado desde la regla del proveedor para este tipo. Se puede cambiar por comprobante."}><input type="checkbox" checked={costo} onChange={(e) => setCosto(e.target.checked)} disabled={conEfectos} /> Costo</label>
         </div>
       </div>
 
@@ -862,6 +934,86 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" autoFocus onClick={cancelarEfectos} className="rounded-lg border border-line px-4 py-2 font-semibold">Cancelar (no aplicar nada)</button>
               <button type="button" onClick={() => enviarEfectos()} className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-fg">Aprobar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {corr && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onKeyDown={(e) => { if (e.key === "Escape" && !corrBusy) setCorr(null); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="titulo-corregir" className="max-h-[85vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-xl border border-line bg-panel p-4 text-sm">
+            <h2 id="titulo-corregir" className="text-base font-bold">Corregir efectos de este comprobante aprobado</h2>
+            <p className="text-muted">
+              Aplicado hoy: <b>cuenta {corr.actual.ctaCte ? "SÍ" : "NO"}</b> · <b>stock {corr.actual.stock ? "SÍ" : "NO"}</b> · <b>costo {corr.actual.costo ? "SÍ" : "NO"}</b>.
+              Tildá lo que tiene que quedar aplicado. Lo que destildes se revierte; lo que tildes y falte, se aplica. No cambia la regla del proveedor.
+            </p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <label className="flex items-center gap-2 text-base font-semibold"><input type="checkbox" className="size-5" checked={corrTildes.ctaCte} onChange={() => cambiarTilde("ctaCte")} disabled={corrBusy} /> Cuenta</label>
+              <label className="flex items-center gap-2 text-base font-semibold"><input type="checkbox" className="size-5" checked={corrTildes.stock} onChange={() => cambiarTilde("stock")} disabled={corrBusy} /> Stock</label>
+              <label className="flex items-center gap-2 text-base font-semibold"><input type="checkbox" className="size-5" checked={corrTildes.costo} onChange={() => cambiarTilde("costo")} disabled={corrBusy} /> Costo</label>
+            </div>
+
+            {corr.cuenta && (
+              <p>Deuda del proveedor: <b>{money(corr.cuenta.antes)} → {money(corr.cuenta.despues)}</b> ({corrTildes.ctaCte ? (corr.cuenta.signo >= 0 ? "suma" : "resta") : "se deshace"} el total {money(totalN)}).</p>
+            )}
+
+            {corr.stock.length > 0 && (
+              <div>
+                <p className="font-semibold">Stock {corrTildes.stock ? "a aplicar" : "a quitar"}:</p>
+                <ul className="mt-1 space-y-0.5">
+                  {corr.stock.map((s) => (
+                    <li key={s.id_producto}>{s.nombre}: {nf(s.antes)} → <b>{nf(s.despues)}</b> ({s.delta > 0 ? "+" : ""}{nf(s.delta)})</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {corr.costos.modo === "aplicar" && (
+              <div>
+                <p>Costos (base, sin descuento ni IVA): suben <b>{corr.costos.sube}</b> · bajan <b>{corr.costos.baja}</b> · nuevos <b>{corr.costos.nuevo}</b> · sin cambio <b>{corr.costos.igual}</b>.</p>
+                {corr.costos.detalle.length > 0 && (
+                  <ul className="mt-1 space-y-0.5">
+                    {corr.costos.detalle.map((d) => (
+                      <li key={d.id_producto}>{d.nombre}: {money(d.antes)} → <b>{money(d.despues)}</b></li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {corr.costos.modo === "revertir" && corr.costos.detalle.length > 0 && (
+              <div>
+                <p className="font-semibold">Se devuelve el costo anterior de:</p>
+                <ul className="mt-1 space-y-0.5">
+                  {corr.costos.detalle.map((d) => (
+                    <li key={d.id_producto}>{d.nombre}: {money(d.antes)} → <b>{money(d.despues)}</b>{d.omite ? " (no se revierte: otro lo cambió después)" : ""}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {corr.avisos.length > 0 && (
+              <ul className="space-y-1 rounded-lg border border-line bg-hover px-3 py-2 text-xs">
+                {corr.avisos.map((a, i) => <li key={i}>• {a}</li>)}
+              </ul>
+            )}
+            {corr.bloqueos.length > 0 && (
+              <ul className="space-y-1 text-xs font-semibold text-accent">
+                {corr.bloqueos.map((b, i) => <li key={i}>{b}</li>)}
+              </ul>
+            )}
+
+            <label className="block">
+              <span className="mb-1 block font-semibold">Motivo *</span>
+              <textarea className={`${input} min-h-16`} value={motivo} onChange={(e) => setMotivo(e.target.value)} disabled={corrBusy}
+                placeholder="Por qué se corrigen los efectos (queda en la auditoría)" />
+            </label>
+            {corrMsg && <p role="status" className="font-semibold text-accent">{corrMsg}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" autoFocus onClick={() => setCorr(null)} disabled={corrBusy} className="rounded-lg border border-line px-4 py-2 font-semibold disabled:opacity-40">Cancelar</button>
+              <button type="button" onClick={corregirEfectos} disabled={corrBusy || corr.bloqueado}
+                className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-fg disabled:opacity-40">
+                {corrBusy ? "Corrigiendo…" : "Corregir efectos"}
+              </button>
             </div>
           </div>
         </div>

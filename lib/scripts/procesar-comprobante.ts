@@ -10,6 +10,7 @@
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/supabase/schema/database.types";
+import { cuadreItems } from "@/lib/comprobante-cuadre";
 
 type Sb = SupabaseClient<Database>;
 // La función no existe todavía en la base (migración sin correr).
@@ -306,11 +307,12 @@ export async function procesarComprobante(cliente: SupabaseClient, d: Comprobant
   // 6. Controles de cuadre (mismos criterios que cargar_comprobante_compra). Si fallan, va a revisión.
   const tol = tolerancia(d.total_comprobante);
   const sumaTot = d.subtotal + (d.total_iva ?? 0) + (d.total_percepciones ?? 0);
-  const sumaItems = d.items.reduce((s, i) => s + i.importe_total, 0);
+  const cuadre = cuadreItems(d.items, d.subtotal, tol);
+  const sumaItems = cuadre.suma;
   const sinProducto = items.filter((i) => !i.id_producto).length;
   const problemas = [
     Math.abs(sumaTot - d.total_comprobante) > tol && `subtotal+IVA+percepciones=${sumaTot.toFixed(2)} vs total=${d.total_comprobante}`,
-    d.items.length > 0 && Math.abs(sumaItems - d.subtotal) > tol && `ítems=${sumaItems.toFixed(2)} vs subtotal=${d.subtotal}`,
+    d.items.length > 0 && !cuadre.ok && `ítems=${sumaItems.toFixed(2)} vs subtotal=${d.subtotal}`,
     sinProducto > 0 && `${sinProducto} ítems sin producto vinculado`,
   ].filter(Boolean) as string[];
   if (problemas.length) {
