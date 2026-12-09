@@ -2,11 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Camera, FolderOpen, HardDrive } from "lucide-react";
+import { Camera, ExternalLink, FolderOpen, HardDrive } from "lucide-react";
 import CargarLista from "../proveedores/cargar-lista";
 import DriveElegir, { type ArchivoDriveElegido } from "./drive-elegir";
 
 type Prov = { id_proveedor: number; razon_social: string };
+
+// Artefacto «LISTAS» (Google Apps Script): la app completa de 5 pasos (OCR, mapeo de columnas, staging,
+// edición y alta) cuando se quiere trabajar fuera del Tablero. Se abre en otra pestaña.
+const LISTAS_APP = "https://script.google.com/macros/s/AKfycbwmtABBBnk7qfMVVlGUJLO9muB8VdazRwBW15ssiyLa1-9CxKTZJIYg5n8y7PTdxCj_lw/exec";
 
 // Botón grande para dedo: cámara o archivo. El elegido desde el tablero queda en negro.
 const OPCION = "flex min-h-28 w-full flex-col items-start justify-between gap-2 rounded-2xl border p-4 text-left transition duration-200 ease-out active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fg touch-manipulation";
@@ -310,9 +314,15 @@ export default function CargaDocumentos({
               title="Pegar o elegir un CSV a mano, sin leer un archivo">
               Cargar lista a mano
             </button>
+            <a href={LISTAS_APP} target="_blank" rel="noreferrer"
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-line px-4 py-3 text-sm font-semibold hover:bg-hover touch-manipulation"
+              title="Abrir la app LISTAS (5 pasos: leer, mapear columnas, revisar, editar y dar de alta)">
+              <ExternalLink size={18} />
+              Abrir LISTAS
+            </a>
           </div>
           <span className="block text-xs text-muted">Se lee el archivo, se simula con las reglas de precios y se vincula a productos; no se escribe nada hasta Aplicar.</span>
-          <p className="text-sm text-muted">Los renglones aparecen en Listas. Si el proveedor es nuevo, crealo desde Proveedores.</p>
+          <p className="text-sm text-muted">Los renglones aparecen en Listas. Si el proveedor es nuevo, crealo desde Proveedores. «Abrir LISTAS» lleva a la app completa en otra pestaña.</p>
         </div>
       )}
       {msg && <p className="text-sm font-semibold">{msg}</p>}
