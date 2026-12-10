@@ -33,8 +33,11 @@ type Proveedor = { id_proveedor: number; razon_social: string; cuit: string | nu
 type Prod = { id_producto: number; nombre: string; stock_actual?: number | null; codigo_ean?: string | null; codigo_interno?: string | null };
 type Costo = { id_producto: number; costo_unitario: number };
 type Tildes = { ctaCte: boolean; stock: boolean; costo: boolean };
+// Elección libre por comprobante (la regla del proveedor es solo la sugerencia inicial).
+type AccionesCorr = { cta: string; stock: string; costo: boolean };
 type Correccion = {
   actual: Tildes; propuesto: Tildes; signo: number;
+  acciones: { cta: string; stock: string };
   cuenta: { antes: number; despues: number; signo: number } | null;
   stock: { id_producto: number; nombre: string; delta: number; antes: number; despues: number }[];
   costos: {
@@ -144,7 +147,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [escaner, setEscaner] = useState<number | null>(null);
   // «Corregir efectos» de un comprobante aprobado: previa (no escribe) + tildes + motivo obligatorio.
   const [corr, setCorr] = useState<Correccion | null>(null);
-  const [corrTildes, setCorrTildes] = useState<Tildes>({ ctaCte: false, stock: false, costo: false });
+  const [corrAcciones, setCorrAcciones] = useState<AccionesCorr>({ cta: "sin_accion", stock: "sin_accion", costo: false });
   const [corrBusy, setCorrBusy] = useState(false);
   const [corrMsg, setCorrMsg] = useState("");
   const [motivo, setMotivo] = useState("");
@@ -288,18 +291,20 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
   // Corregir efectos (solo APROBADO): la previa NO escribe; el motivo queda en la auditoría.
   const urlCorreccion = `/api/admin/comprobantes/${comp.id_comprobante}/corregir-efectos`;
-  async function pedirCorreccion(tildes?: Tildes) {
+  async function pedirCorreccion(acciones?: AccionesCorr) {
     setCorrBusy(true); setCorrMsg("");
     const res = await fetch(urlCorreccion, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...(tildes ?? {}), solo_previa: true }),
+      body: JSON.stringify(acciones
+        ? { ctaAccion: acciones.cta, stockAccion: acciones.stock, costo: acciones.costo, solo_previa: true }
+        : { solo_previa: true }),
     });
     const data = await res.json().catch(() => ({}));
     setCorrBusy(false);
     if (!res.ok) { setCorrMsg(data.error ?? "No se pudo preparar la corrección"); setMsg(data.error ?? "No se pudo preparar la corrección"); return; }
     const d = data as Correccion;
     setCorr(d);
-    setCorrTildes(tildes ?? d.actual);
+    setCorrAcciones({ cta: d.acciones?.cta ?? "sin_accion", stock: d.acciones?.stock ?? "sin_accion", costo: acciones?.costo ?? d.actual.costo });
   }
 
   async function abrirCorreccion() {
@@ -307,10 +312,16 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     await pedirCorreccion();
   }
 
-  async function cambiarTilde(campo: keyof Tildes) {
-    const t = { ...corrTildes, [campo]: !corrTildes[campo] };
-    setCorrTildes(t);
-    await pedirCorreccion(t);
+  async function cambiarAccion(campo: "cta" | "stock", valor: string) {
+    const a = { ...corrAcciones, [campo]: valor };
+    setCorrAcciones(a);
+    await pedirCorreccion(a);
+  }
+
+  async function cambiarCosto() {
+    const a = { ...corrAcciones, costo: !corrAcciones.costo };
+    setCorrAcciones(a);
+    await pedirCorreccion(a);
   }
 
   async function corregirEfectos() {
@@ -318,7 +329,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     setCorrBusy(true); setCorrMsg("");
     const res = await fetch(urlCorreccion, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...corrTildes, motivo: motivo.trim() }),
+      body: JSON.stringify({ ctaAccion: corrAcciones.cta, stockAccion: corrAcciones.stock, costo: corrAcciones.costo, motivo: motivo.trim() }),
     });
     const data = await res.json().catch(() => ({}));
     setCorrBusy(false);
@@ -945,21 +956,34 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
             <h2 id="titulo-corregir" className="text-base font-bold">Corregir efectos de este comprobante aprobado</h2>
             <p className="text-muted">
               Aplicado hoy: <b>cuenta {corr.actual.ctaCte ? "SÍ" : "NO"}</b> · <b>stock {corr.actual.stock ? "SÍ" : "NO"}</b> · <b>costo {corr.actual.costo ? "SÍ" : "NO"}</b>.
-              Tildá lo que tiene que quedar aplicado. Lo que destildes se revierte; lo que tildes y falte, se aplica. No cambia la regla del proveedor.
+              Elegí libremente por ESTE comprobante (la regla del proveedor es solo la sugerencia inicial).
+              Lo que falta se aplica y lo que sobra se revierte. No cambia la regla del proveedor.
             </p>
-            <div className="flex flex-wrap gap-x-4 gap-y-2">
-              <label className="flex items-center gap-2 text-base font-semibold"><input type="checkbox" className="size-5" checked={corrTildes.ctaCte} onChange={() => cambiarTilde("ctaCte")} disabled={corrBusy} /> Cuenta</label>
-              <label className="flex items-center gap-2 text-base font-semibold"><input type="checkbox" className="size-5" checked={corrTildes.stock} onChange={() => cambiarTilde("stock")} disabled={corrBusy} /> Stock</label>
-              <label className="flex items-center gap-2 text-base font-semibold"><input type="checkbox" className="size-5" checked={corrTildes.costo} onChange={() => cambiarTilde("costo")} disabled={corrBusy} /> Costo</label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-muted">Cuenta corriente
+                <select className={`${input} mt-1`} value={corrAcciones.cta} onChange={(e) => cambiarAccion("cta", e.target.value)} disabled={corrBusy}>
+                  <option value="sin_accion">No imputa</option>
+                  <option value="suma">Suma deuda</option>
+                  <option value="resta">Resta deuda</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-muted">Stock
+                <select className={`${input} mt-1`} value={corrAcciones.stock} onChange={(e) => cambiarAccion("stock", e.target.value)} disabled={corrBusy}>
+                  <option value="sin_accion">No mueve stock</option>
+                  <option value="suma">Suma stock</option>
+                  <option value="resta">Resta stock</option>
+                </select>
+              </label>
             </div>
+            <label className="flex items-center gap-2 text-base font-semibold"><input type="checkbox" className="size-5" checked={corrAcciones.costo} onChange={cambiarCosto} disabled={corrBusy} /> Costo (aplica el costo de este comprobante)</label>
 
             {corr.cuenta && (
-              <p>Deuda del proveedor: <b>{money(corr.cuenta.antes)} → {money(corr.cuenta.despues)}</b> ({corrTildes.ctaCte ? (corr.cuenta.signo >= 0 ? "suma" : "resta") : "se deshace"} el total {money(totalN)}).</p>
+              <p>Deuda del proveedor: <b>{money(corr.cuenta.antes)} → {money(corr.cuenta.despues)}</b> ({corr.propuesto.ctaCte ? (corr.cuenta.signo >= 0 ? "suma" : "resta") : "se deshace"} el total {money(totalN)}).</p>
             )}
 
             {corr.stock.length > 0 && (
               <div>
-                <p className="font-semibold">Stock {corrTildes.stock ? "a aplicar" : "a quitar"}:</p>
+                <p className="font-semibold">Stock {corr.propuesto.stock ? "a aplicar" : "a quitar"}:</p>
                 <ul className="mt-1 space-y-0.5">
                   {corr.stock.map((s) => (
                     <li key={s.id_producto}>{s.nombre}: {nf(s.antes)} → <b>{nf(s.despues)}</b> ({s.delta > 0 ? "+" : ""}{nf(s.delta)})</li>

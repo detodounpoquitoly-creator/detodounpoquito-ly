@@ -4,19 +4,20 @@ import { previaCostos, renglonesConCosto, type RenglonCosto } from "@/lib/previa
 
 // Corregir los efectos de un comprobante YA APROBADO (botón «Corregir efectos» de la pantalla completa).
 // La única función que los aplica o revierte es corregir_impacto_comprobante
-// (supabase/migrations/20261209_corregir_efectos_completo.sql).
+// (supabase/migrations/20261210_corregir_efectos_libre.sql).
 //
 //   solo_previa: true → NO escribe nada: devuelve el estado real + qué cambiaría.
 //   sin solo_previa   → aplica y deja el motivo en auditoria (CORREGIR_EFECTOS).
 //
 // Reglas (las mismas de aprobar_comprobante / aplicar_cta_cte):
-//   Cuenta  → signo de la regla del proveedor + tipo (con el override efecto_cta_cte); sin regla, no imputa.
-//   Stock   → por producto, con la marca comprobante:<id>:prod:<producto> y su reversa: nunca duplica.
+//   Cuenta/Stock → la acción se elige LIBREMENTE por comprobante (suma/resta/no): la regla del
+//                  proveedor + tipo es solo la sugerencia. Sin elección ni regla, el signo sale
+//                  del tipo (comprobante suma; nota de crédito o recibo resta). Nunca bloquea por falta de regla.
 //   Costo   → X del renglón (sin descuento, sin IVA) contra productos.costo_base; no toca NOTA_*.
 // El estado «real» se mide por el neto de los movimientos, no por los flags: arregla efectos parciales.
 // La corrección NO reescribe la regla del proveedor (p_pisa_regla queda en false).
 
-const MIGRACION = "supabase/migrations/20261209_corregir_efectos_completo.sql";
+const MIGRACION = "supabase/migrations/20261210_corregir_efectos_libre.sql";
 
 type Comp = {
   id_comprobante: number; id_proveedor: number | null; tipo_comprobante: string | null;
@@ -44,6 +45,12 @@ function signoDe(efecto: string | null, accion: string) {
   return 0;
 }
 
+const ACCIONES = ["suma", "resta", "sin_accion"];
+const accionValida = (v: unknown): string | null =>
+  typeof v === "string" && ACCIONES.includes(v) ? v : null;
+// Sin regla ni override: el tipo manda (comprobante suma; nota de crédito o recibo resta).
+const signoPorTipo = (tipo: string) => (tipo.match(/NOTA_CREDITO|RECIBO/i) ? -1 : 1);
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { user, rol, sb, nombre } = await usuarioActual();
   if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
@@ -53,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const idComp = parseInt(id);
   if (!idComp) return NextResponse.json({ error: "Comprobante inválido" }, { status: 400 });
 
-  let body: { ctaCte?: boolean; stock?: boolean; costo?: boolean; motivo?: string; solo_previa?: boolean } = {};
+  let body: { ctaCte?: boolean; stock?: boolean; costo?: boolean; motivo?: string; solo_previa?: boolean; ctaAccion?: string; stockAccion?: string } = {};
   try { body = await req.json(); } catch { /* sin cuerpo */ }
 
   const { data: comp, error: errComp } = await sb.from("comprobantes_compra").select("*").eq("id_comprobante", idComp).maybeSingle();
@@ -108,19 +115,38 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const costoReal = !!(c.confirmacion_costos && (c.confirmacion_costos as { aplicado?: boolean }).aplicado);
   const actual = { ctaCte: ctaReal, stock: stockReal, costo: costoReal };
 
-  // Propuesto: lo que manda la pantalla; si no mandó nada, se queda como está.
-  const prop = {
-    ctaCte: body.ctaCte ?? actual.ctaCte,
-    stock: body.stock ?? actual.stock,
-    costo: body.costo ?? actual.costo,
-  };
+  // Acción elegida por comprobante (libre): manda lo que eligió la pantalla.
+  // Compatibilidad: si solo vino el booleano, se traduce con la regla/override o, sin ellos, con el tipo.
+  if ((body.ctaAccion !== undefined && !accionValida(body.ctaAccion))
+    || (body.stockAccion !== undefined && !accionValida(body.stockAccion))) {
+    return NextResponse.json({ error: "Acción de efecto inválida (suma, resta o sin_accion)." }, { status: 400 });
+  }
 
   const accionCta = String(regla.data?.accion_cta_cte ?? "");
   const accionStock = String(regla.data?.accion_stock ?? "");
-  const signo = signoDe(c.efecto_cta_cte, accionCta);
-  const sentidoStock = accionStock === "suma" || accionStock === "resta"
+  const signoRegla = signoDe(c.efecto_cta_cte, accionCta);
+  const signoBase = signoRegla !== 0 ? signoRegla : signoPorTipo(tipo);
+  const sentidoBase: "suma" | "resta" = accionStock === "suma" || accionStock === "resta"
     ? accionStock
-    : (tipo.match(/NOTA_CREDITO|RECIBO/i) ? "resta" : "suma");
+    : (signoPorTipo(tipo) > 0 ? "suma" : "resta");
+
+  const ctaAccionProp = accionValida(body.ctaAccion)
+    ?? (body.ctaCte === true ? (signoBase > 0 ? "suma" : "resta")
+      : body.ctaCte === false ? "sin_accion"
+      : actual.ctaCte ? (ctaNeto > 0 ? "suma" : "resta") : "sin_accion");
+  const stockAccionProp = accionValida(body.stockAccion)
+    ?? (body.stock === true ? sentidoBase
+      : body.stock === false ? "sin_accion"
+      : actual.stock ? sentidoBase : "sin_accion");
+
+  // Propuesto: las acciones elegidas; si no mandó nada, se queda como está.
+  const prop = {
+    ctaCte: ctaAccionProp !== "sin_accion",
+    stock: stockAccionProp !== "sin_accion",
+    costo: body.costo ?? actual.costo,
+  };
+  const signo = ctaAccionProp === "resta" ? -1 : ctaAccionProp === "suma" ? 1 : signoBase;
+  const sentidoStock = stockAccionProp === "resta" ? "resta" : "suma";
 
   const filas = (items.data ?? []) as unknown as Renglon[];
   const activos = filas.filter((f) => !DESCARTADOS.includes(String(f.estado_coincidencia ?? "")));
@@ -238,17 +264,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const avisos: string[] = [];
   const bloqueos: string[] = [];
 
-  if (prop.ctaCte && !actual.ctaCte) {
-    if (signo === 0) {
-      bloqueos.push("El proveedor y el tipo no tienen acción de cuenta corriente en la regla: no se puede imputar.");
-    } else if (!(total > 0)) {
-      bloqueos.push("El comprobante no tiene total: no se puede imputar a la cuenta corriente.");
-    }
+  if (prop.ctaCte && !actual.ctaCte && !(total > 0)) {
+    bloqueos.push("El comprobante no tiene total: no se puede imputar a la cuenta corriente.");
+  }
+  if (prop.stock && !actual.stock && activos.length === 0) {
+    bloqueos.push("Este comprobante no tiene renglones cargados: el stock no se puede mover. Destildá Stock para seguir con el resto.");
   }
   if (prop.stock && !actual.stock && sinProducto.length > 0) {
     bloqueos.push("Para mover stock, todos los renglones del comprobante tienen que estar vinculados a un producto.");
   }
+  if (prop.ctaCte && !actual.ctaCte && (accionCta === "suma" || accionCta === "resta") && ctaAccionProp !== accionCta) {
+    avisos.push(`La regla de este proveedor sugiere “${accionCta}” para la cuenta, pero elegiste “${ctaAccionProp}” para ESTE comprobante: manda tu elección.`);
+  }
   if (prop.costo && !actual.costo && esNota(tipo)) avisos.push("Las notas de crédito no actualizan costos.");
+  if (prop.costo && !actual.costo && !esNota(tipo) && costos.modo === "aplicar" && costos.total === 0) {
+    avisos.push("No hay renglones con costo para aplicar (sin precio o bonificaciones): el costo no cambia.");
+  }
   if (prop.costo && !actual.costo && costos.baja > 0) {
     avisos.push(`${costos.baja} producto(s) quedarían con un costo más bajo que el actual: revisá el detalle antes de aplicar.`);
   }
@@ -263,6 +294,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       ok: true,
       actual,
       propuesto: prop,
+      acciones: { cta: ctaAccionProp, stock: stockAccionProp },
       regla: regla.data ?? null,
       signo,
       cuenta: cuentaPrevia,
@@ -291,6 +323,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     p_usuario: (nombre || user.email || "admin").slice(0, 150),
     p_motivo: motivo.slice(0, 300),
     p_costo: prop.costo,
+    p_cta_accion: ctaAccionProp,
+    p_stock_accion: stockAccionProp,
   });
   if (r.error) {
     const code = r.error.code;
