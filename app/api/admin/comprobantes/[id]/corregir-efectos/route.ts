@@ -268,7 +268,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     bloqueos.push("El comprobante no tiene total: no se puede imputar a la cuenta corriente.");
   }
   if (prop.stock && !actual.stock && activos.length === 0) {
-    bloqueos.push("Este comprobante no tiene renglones cargados: el stock no se puede mover. Destildá Stock para seguir con el resto.");
+    bloqueos.push("Este comprobante no tiene renglones cargados: el stock no se puede mover. Poné Stock en «No mueve stock» para seguir con el resto.");
   }
   if (prop.stock && !actual.stock && sinProducto.length > 0) {
     bloqueos.push("Para mover stock, todos los renglones del comprobante tienen que estar vinculados a un producto.");
