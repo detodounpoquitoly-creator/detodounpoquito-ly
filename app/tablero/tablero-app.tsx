@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowUpRight, Boxes, Camera, LogOut, ShoppingCart, Store, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Boxes, Camera, ListFilter, LogOut, Settings2, ShoppingCart, Store, type LucideIcon } from "lucide-react";
 import ThemeToggle from "@/components/theme-toggle";
 import ElegirCarga from "./elegir-carga";
 
-export type BaldosaKey = "deposito" | "mostrador" | "comprobante";
+export type BaldosaKey = "deposito" | "mostrador" | "sistema" | "comprobante" | "movimientos";
 
 export type Baldosa = {
   key: BaldosaKey;
@@ -20,14 +20,18 @@ type Prov = { id_proveedor: number; razon_social: string };
 const ICONOS: Record<BaldosaKey, LucideIcon> = {
   deposito: Boxes,
   mostrador: ShoppingCart,
+  sistema: Settings2,
   comprobante: Camera,
+  movimientos: ListFilter,
 };
 
 // Blanco, gris y negro: el mostrador va en negro por ser el de uso diario.
 const TONOS: Record<BaldosaKey, string> = {
   deposito: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
   mostrador: "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900",
+  sistema: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
   comprobante: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
+  movimientos: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
 };
 
 // Misma apariencia para el Link y para el botón que abre el cartel.
@@ -39,7 +43,12 @@ export default function TableroApp({
   rol,
   modoInterno,
   proveedores,
+  titulo = "Tablero",
+  volver,
 }: {
+  titulo?: string;
+  /** Si viene, el encabezado muestra «← Tablero» (pantallas de segundo nivel como Sistema). */
+  volver?: string;
   baldosas: Baldosa[];
   nombre: string;
   rol: string;
@@ -53,8 +62,14 @@ export default function TableroApp({
     <div className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-5 py-6 sm:px-8">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted">De Todo Un Poquito</p>
-          <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Tablero</h1>
+          {volver ? (
+            <Link href={volver} className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-muted hover:text-fg">
+              <ArrowLeft size={12} /> Tablero
+            </Link>
+          ) : (
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted">De Todo Un Poquito</p>
+          )}
+          <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{titulo}</h1>
           <p className="mt-1 text-sm text-muted">{nombre} · {rol}</p>
         </div>
         <div className="flex items-center gap-2">
