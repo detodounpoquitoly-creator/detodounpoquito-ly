@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { claveTipo } from "@/lib/tipos-comprobante";
+import { cuadreItems } from "@/lib/comprobante-cuadre";
 import { extractText } from "unpdf";
 
 // Paso 1 de la carga: lee el documento del borrador, decide si es un comprobante o una lista y
@@ -15,7 +16,9 @@ export const maxDuration = 60;
 
 const MODELO_ANTHROPIC = process.env.ANTHROPIC_COMPROBANTES_MODEL || "claude-sonnet-5-5";
 const MODELO_GROQ_TEXTO = process.env.GROQ_COMPROBANTES_MODEL || "openai/gpt-oss-20b";
-const MODELO_GROQ_VISION = process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
+// Groq retiró los Llama 4 de visión (Maverick 03/2026, Scout 07/2026); el multimodal vigente es
+// qwen/qwen3.8-27b (docs de deprecaciones de Groq). GROQ_VISION_MODEL pisa el default si está seteado.
+const MODELOS_GROQ_VISION = process.env.GROQ_VISION_MODEL ? [process.env.GROQ_VISION_MODEL] : ["qwen/qwen3.8-27b"];
 const MODELOS_GEMINI = ["gemini-3.8-flash", "gemini-flash-latest"];
 const MEDIA: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", pdf: "application/pdf" };
 const TIPOS_OK = [
@@ -94,25 +97,38 @@ async function conGroqTexto(clave: string, textoDoc: string): Promise<RespuestaL
 }
 
 // Groq con la imagen (API compatible con OpenAI). Los PDF no van por acá: Groq no los acepta como imagen.
+// Prueba los modelos de visión en orden (algunos fueron retirados: 400/404 → siguiente).
 async function conGroqVision(clave: string, media: string, b64: string): Promise<RespuestaLector> {
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { authorization: `Bearer ${clave}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      model: MODELO_GROQ_VISION, temperature: 0,
-      messages: [
-        { role: "system", content: PROMPT },
-        { role: "user", content: [
-          { type: "text", text: "Leé el documento y devolvé el JSON." },
-          { type: "image_url", image_url: { url: `data:${media};base64,${b64}` } },
-        ] },
-      ],
-    }),
-  });
-  const cuerpo: unknown = await res.json().catch(() => null);
-  if (!res.ok) return { error: `Groq visión respondió ${res.status}${detalleError(cuerpo) ? `: ${detalleError(cuerpo)}` : ""}` };
-  const texto = String((cuerpo as { choices?: { message?: { content?: string } }[] } | null)?.choices?.[0]?.message?.content ?? "");
-  return texto ? { texto } : { error: "Groq visión no devolvió texto" };
+  let ultimo = "";
+  const fallosVision: string[] = [];
+  for (const modelo of MODELOS_GROQ_VISION) {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${clave}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: modelo, temperature: 0,
+        messages: [
+          { role: "system", content: PROMPT },
+          { role: "user", content: [
+            { type: "text", text: "Leé el documento y devolvé el JSON." },
+            { type: "image_url", image_url: { url: `data:${media};base64,${b64}` } },
+          ] },
+        ],
+      }),
+    });
+    const cuerpo: unknown = await res.json().catch(() => null);
+    if (!res.ok) {
+      ultimo = `Groq visión (${modelo}) respondió ${res.status}${detalleError(cuerpo) ? `: ${detalleError(cuerpo)}` : ""}`;
+      fallosVision.push(ultimo);
+      if (res.status === 400 || res.status === 404 || res.status === 429) continue;
+      return { error: fallosVision.join(" | ") };
+    }
+    const texto = String((cuerpo as { choices?: { message?: { content?: string } }[] } | null)?.choices?.[0]?.message?.content ?? "");
+    if (texto) return { texto };
+    ultimo = `Groq visión (${modelo}) no devolvió texto`;
+    fallosVision.push(ultimo);
+  }
+  return { error: fallosVision.join(" | ") || ultimo || "Groq visión no devolvió texto" };
 }
 
 // Gemini directo (si GEMINI_API_KEY es secret del entorno) — mismo criterio que en listas/leer.
@@ -229,12 +245,33 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
 
   const fallos: string[] = [];
   let lectorUsado = "";
-  let textoLeido = "";
+  // Cada lectura de comprobante con renglones se valida contra su subtotal (suma de ítems ≈ subtotal,
+  // con la tolerancia de bonificaciones de cuadreItems). Si quedó incompleta (ej. Groq texto perdió
+  // renglones del final), no se acepta y sigue la cadena; si ninguna cuadra, gana la más completa.
+  let elegida: { lector: string; lec: Lectura } | null = null;
+  const candidatas: { lector: string; lec: Lectura; diff: number }[] = [];
   const probar = async (lector: string, fn: () => Promise<RespuestaLector>) => {
-    if (textoLeido) return;
+    if (elegida) return;
     const r: RespuestaLector = await fn().catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
-    if (r.texto && interpretar(r.texto)) { textoLeido = r.texto; lectorUsado = lector; return; }
-    fallos.push(`${lector}: ${r.error ?? "sin JSON válido"}`);
+    const lec = r.texto ? interpretar(r.texto) : null;
+    if (!lec) { fallos.push(`${lector}: ${r.error ?? "sin JSON válido"}`); return; }
+    const itemsLec = lec.items ?? [];
+    const subtotalLec = r2(lec.subtotal != null ? n(lec.subtotal) : n(lec.total) - n(lec.iva) - n(lec.percepciones));
+    // Ojo: Groq texto puede rotular "factura" en vez de "comprobante" — se valida igual.
+    const esComprobante = ["comprobante", "factura"].includes(String(lec.tipo_documento ?? "").toLowerCase());
+    if (!esComprobante || !itemsLec.length || !(subtotalLec > 0)) {
+      elegida = { lector, lec };
+      return;
+    }
+    const cuadre = cuadreItems(itemsLec.map((i) => ({
+      importe: n(i.importe) || n(i.cantidad) * n(i.precio_unitario) * (1 - n(i.descuento_pct) / 100),
+      dto: n(i.descuento_pct),
+    })), subtotalLec);
+    const totalLec = n(lec.total);
+    const totalDif = totalLec > 0 ? Math.abs(subtotalLec + n(lec.iva) + n(lec.percepciones) - totalLec) : 0;
+    candidatas.push({ lector, lec, diff: Math.abs(cuadre.suma - subtotalLec) + totalDif });
+    if (cuadre.ok && totalDif <= Math.max(1, totalLec * 0.005)) { elegida = { lector, lec }; return; }
+    fallos.push(`${lector}: lectura incompleta (suma de ítems ${cuadre.suma} vs subtotal ${subtotalLec}; subtotal+IVA+perc vs total difiere ${r2(totalDif)})`);
   };
 
   if (media === "application/pdf") {
@@ -251,11 +288,16 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   if (hayGemini) await probar("gemini", async () => (await conGemini(media, b64)) ?? { error: "Gemini no configurado" });
   if (anthropicKey) await probar("anthropic", () => conAnthropic(anthropicKey, media, b64));
 
-  if (!textoLeido) {
+  if (!elegida && candidatas.length) {
+    elegida = candidatas.reduce((a, b) => (b.diff < a.diff ? b : a));
+    fallos.push(`se usó la lectura más completa (${elegida.lector})`);
+  }
+  if (!elegida) {
     return NextResponse.json({ error: `No se pudo leer el documento. ${fallos.join(". ")}` }, { status: 502 });
   }
+  lectorUsado = elegida.lector;
   console.log(`Extraer: comprobante ${idComp} leído con ${lectorUsado}${fallos.length ? ` (antes falló: ${fallos.join(" · ")})` : ""}`);
-  const lec = interpretar(textoLeido) as Lectura;
+  const lec = elegida.lec;
 
   // 2) Lista de precios: tiene su propio proceso, acá no se escribe nada.
   if (lec.tipo_documento === "lista") return NextResponse.json({ ok: true, documento: "lista", calidad: lec.calidad ?? null });

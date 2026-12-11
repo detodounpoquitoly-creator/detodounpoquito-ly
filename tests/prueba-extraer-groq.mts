@@ -144,6 +144,20 @@ await caso("extraer: PDF con texto lo lee Groq texto y no toca visión ni otros"
   assert.equal((cuerpos[0] as { response_format?: { type?: string } }).response_format?.type, "json_object");
 });
 
+await caso("extraer: Groq texto incompleto (suma ≠ subtotal) no se acepta y lee Gemini", async () => {
+  const incompleta = { ...LECTURA, tipo_documento: "factura", items: [{ codigo: "A1", descripcion: "Premium Perro x 20 kg", cantidad: 1, precio_unitario: 500, descuento_pct: 0, importe: 500 }] };
+  const { res, cuerpo } = await ejecutar({
+    env: { ...GROQ, ...CON_EDGE }, path: "x.pdf",
+    archivo: pdfDe("FACTURA ARGENTINA TEXTO DE PRUEBA PARA GROQ TOTAL 1210"),
+    responder: (url) => (url.includes("groq")
+      ? json({ choices: [{ message: { content: JSON.stringify(incompleta) } }] })
+      : geminiOk()),
+  });
+  assert.equal(res.status, 200, `status ${res.status}: ${JSON.stringify(cuerpo)}`);
+  assert.equal(cuerpo.lector, "gemini");
+  assert.equal(cuerpo.renglones, 1);
+});
+
 await caso("extraer: PDF escaneado (sin texto) salta Groq y lee Gemini", async () => {
   const { res, cuerpo, urls } = await ejecutar({
     env: { ...GROQ, ...CON_EDGE }, path: "x.pdf", archivo: pdfDe(null),
@@ -176,7 +190,18 @@ await caso("extraer: si Groq visión falla (429), sigue Gemini", async () => {
   assert.equal(res.status, 200, `status ${res.status}: ${JSON.stringify(cuerpo)}`);
   assert.equal(cuerpo.lector, "gemini");
   assert.ok(urls[0].includes("groq"));
-  assert.ok(urls[1].endsWith("/functions/v1/leer-documento"));
+  assert.equal(urls.filter((u) => u.includes("groq")).length, 1, urls.join(" "));
+  assert.ok(urls[urls.length - 1].endsWith("/functions/v1/leer-documento"));
+});
+
+await caso("extraer: modelo de visión retirado (404 de Groq) → 502 con el motivo del modelo", async () => {
+  const { res, cuerpo, urls } = await ejecutar({
+    env: GROQ, path: "x.jpg", archivo: foto(),
+    responder: () => json({ error: { message: "The model does not exist or you do not have access to it" } }, 404),
+  });
+  assert.equal(res.status, 502, `status ${res.status}: ${JSON.stringify(cuerpo)}`);
+  assert.match(String(cuerpo.error), /Groq visión \(qwen\/qwen3\.8-27b\) respondió 404/);
+  assert.equal(urls.filter((u) => u.includes("groq")).length, 1, urls.join(" "));
 });
 
 await caso("extraer: si Groq y Gemini fallan, lee Anthropic", async () => {
@@ -194,7 +219,7 @@ await caso("extraer: si los tres fallan, el mensaje trae los tres motivos", asyn
     responder: (url) => (url.includes("groq") ? groqErr() : url.includes("leer-documento") ? geminiErr() : anthropicErr()),
   });
   assert.equal(res.status, 502, `status ${res.status}`);
-  assert.match(String(cuerpo.error), /groq visión: Groq visión respondió 429/);
+  assert.match(String(cuerpo.error), /groq visión: Groq visión \([^)]+\) respondió 429/);
   assert.match(String(cuerpo.error), /gemini: Gemini respondió 502/);
   assert.match(String(cuerpo.error), /anthropic: Anthropic respondió 400: Your credit balance is too low/);
 });
