@@ -2,13 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { claveTipo } from "@/lib/tipos-comprobante";
+import { extractText } from "unpdf";
 
-// Paso 1 de la carga: lee el documento del borrador con un modelo que ve imágenes, decide si es un
-// comprobante o una lista y completa proveedor, fecha, tipo, número, importes y renglones.
+// Paso 1 de la carga: lee el documento del borrador, decide si es un comprobante o una lista y
+// completa proveedor, fecha, tipo, número, importes y renglones.
+// Cadena de lectores (el primero que devuelve JSON válido gana):
+//   PDF con texto   → Groq texto (gpt-oss, texto extraído con unpdf) → Gemini → Anthropic
+//   Imagen          → Groq visión → Gemini → Anthropic
+//   PDF escaneado   → Gemini (Groq no acepta PDF como imagen) → Anthropic (document)
 // Los efectos (cuenta, stock, costo) se preseleccionan desde regla_impacto_proveedor.
 export const maxDuration = 60;
 
-const MODELO = process.env.ANTHROPIC_COMPROBANTES_MODEL || "claude-sonnet-5-5";
+const MODELO_ANTHROPIC = process.env.ANTHROPIC_COMPROBANTES_MODEL || "claude-sonnet-5-5";
+const MODELO_GROQ_TEXTO = process.env.GROQ_COMPROBANTES_MODEL || "openai/gpt-oss-20b";
+const MODELO_GROQ_VISION = process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
+const MODELOS_GEMINI = ["gemini-3.8-flash", "gemini-flash-latest"];
 const MEDIA: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", pdf: "application/pdf" };
 const TIPOS_OK = [
   "FACTURA_A", "FACTURA_B", "FACTURA_C", "FACTURA_M", "FACTURA_X", "NOTA_CREDITO_A", "NOTA_CREDITO_B", "NOTA_CREDITO_C", "NOTA_CREDITO_X",
@@ -46,13 +54,151 @@ function tipoInterno(t: string | null | undefined): string | null {
   return TIPOS_OK.includes(c) ? c : null;
 }
 
+// --- Lectores (misma forma que en /api/admin/listas/leer: texto o motivo) ---------------------
+type RespuestaLector = { texto?: string; error?: string };
+
+function detalleError(cuerpo: unknown): string {
+  const error = (cuerpo as { error?: unknown } | null)?.error;
+  const mensaje = typeof error === "string"
+    ? error
+    : (error as { message?: unknown } | null)?.message ?? (cuerpo as { message?: unknown } | null)?.message;
+  return typeof mensaje === "string" ? mensaje.replace(/\s+/g, " ").slice(0, 300) : "";
+}
+
+function interpretar(texto: string): Lectura | null {
+  const desde = texto.indexOf("{"), hasta = texto.lastIndexOf("}");
+  if (desde < 0 || hasta <= desde) return null;
+  try { return JSON.parse(texto.slice(desde, hasta + 1)) as Lectura; } catch { return null; }
+}
+
+const claveGroq = () => process.env.GROQ_API_KEY?.trim() || process.env.Grock_API_Key?.trim() || "";
+const conGeminiDisponible = () => !!(process.env.GEMINI_API_KEY?.trim() || (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY));
+
+// Groq con texto ya extraído del PDF (mismo patrón que lib/ciclo-comprobantes.ts).
+async function conGroqTexto(clave: string, textoDoc: string): Promise<RespuestaLector> {
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${clave}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: MODELO_GROQ_TEXTO, temperature: 0, response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: PROMPT },
+        { role: "user", content: `Texto del comprobante:\n${textoDoc.slice(0, 12000)}` },
+      ],
+    }),
+  });
+  const cuerpo: unknown = await res.json().catch(() => null);
+  if (!res.ok) return { error: `Groq texto respondió ${res.status}${detalleError(cuerpo) ? `: ${detalleError(cuerpo)}` : ""}` };
+  const texto = String((cuerpo as { choices?: { message?: { content?: string } }[] } | null)?.choices?.[0]?.message?.content ?? "");
+  return texto ? { texto } : { error: "Groq texto no devolvió texto" };
+}
+
+// Groq con la imagen (API compatible con OpenAI). Los PDF no van por acá: Groq no los acepta como imagen.
+async function conGroqVision(clave: string, media: string, b64: string): Promise<RespuestaLector> {
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${clave}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: MODELO_GROQ_VISION, temperature: 0,
+      messages: [
+        { role: "system", content: PROMPT },
+        { role: "user", content: [
+          { type: "text", text: "Leé el documento y devolvé el JSON." },
+          { type: "image_url", image_url: { url: `data:${media};base64,${b64}` } },
+        ] },
+      ],
+    }),
+  });
+  const cuerpo: unknown = await res.json().catch(() => null);
+  if (!res.ok) return { error: `Groq visión respondió ${res.status}${detalleError(cuerpo) ? `: ${detalleError(cuerpo)}` : ""}` };
+  const texto = String((cuerpo as { choices?: { message?: { content?: string } }[] } | null)?.choices?.[0]?.message?.content ?? "");
+  return texto ? { texto } : { error: "Groq visión no devolvió texto" };
+}
+
+// Gemini directo (si GEMINI_API_KEY es secret del entorno) — mismo criterio que en listas/leer.
+async function leerConGeminiDirecto(apiKey: string, media: string, b64: string): Promise<RespuestaLector> {
+  let ultimo = "";
+  for (const modelo of MODELOS_GEMINI) {
+    const moderno = /2\.5|3\.|latest/.test(modelo);
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: PROMPT }] },
+        contents: [{ role: "user", parts: [{ inline_data: { mime_type: media, data: b64 } }, { text: "Leé el documento y devolvé el JSON." }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 16000, responseMimeType: "application/json", ...(moderno ? { thinkingConfig: { thinkingBudget: 0 } } : {}) },
+      }),
+    });
+    const cuerpo: unknown = await r.json().catch(() => null);
+    if (!r.ok) {
+      ultimo = `Gemini respondió ${r.status}${detalleError(cuerpo) ? `: ${detalleError(cuerpo)}` : ""}`;
+      if (r.status === 400 || r.status === 404) continue;
+      return { error: ultimo };
+    }
+    const partes = (cuerpo as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null)?.candidates?.[0]?.content?.parts ?? [];
+    const texto = partes.map((p) => p.text ?? "").join("");
+    if (texto) return { texto };
+    ultimo = "Gemini no devolvió texto";
+  }
+  return { error: ultimo || "Gemini no devolvió texto" };
+}
+
+// Gemini vía la Edge Function `leer-documento` (ya tiene la clave; se reintenta una vez ante el reciclado 546).
+async function conGemini(media: string, b64: string): Promise<RespuestaLector | null> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (apiKey) return leerConGeminiDirecto(apiKey, media, b64);
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const clave = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !clave) return null;
+  let motivo = "";
+  for (let intento = 1; intento <= 2; intento++) {
+    const r = await fetch(`${url}/functions/v1/leer-documento`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${clave}` },
+      body: JSON.stringify({ mime: media, base64: b64, system: PROMPT }),
+    });
+    const cuerpo: unknown = await r.json().catch(() => null);
+    const texto = (cuerpo as { texto?: unknown } | null)?.texto;
+    if (r.ok && typeof texto === "string" && texto) return { texto };
+    motivo = `Gemini respondió ${r.status}${detalleError(cuerpo) ? `: ${detalleError(cuerpo)}` : ""}`;
+    if (r.status < 500 || intento === 2) break;
+  }
+  return { error: motivo || "Gemini no devolvió texto" };
+}
+
+async function conAnthropic(apiKey: string, media: string, b64: string): Promise<RespuestaLector> {
+  const bloque = media === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: media, data: b64 } }
+    : { type: "image", source: { type: "base64", media_type: media, data: b64 } };
+  const enviar = (maxTokens: number) => fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODELO_ANTHROPIC, max_tokens: maxTokens, system: PROMPT, messages: [{ role: "user", content: [bloque, { type: "text", text: "Leé el documento y devolvé el JSON." }] }] }),
+  });
+  let res = await enviar(16000);
+  let cuerpo: unknown = await res.json().catch(() => null);
+  if (!res.ok && res.status === 400 && /max_tokens/i.test(detalleError(cuerpo))) {
+    res = await enviar(4096);
+    cuerpo = await res.json().catch(() => null);
+  }
+  if (!res.ok) return { error: `Anthropic respondió ${res.status}${detalleError(cuerpo) ? `: ${detalleError(cuerpo)}` : ""}` };
+  const texto = ((cuerpo as { content?: { type: string; text?: string }[] } | null)?.content ?? [])
+    .filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+  return texto ? { texto } : { error: "Anthropic no devolvió texto" };
+}
+
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { user, rol, sb } = await usuarioActual();
   if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
   if (rol !== "administrador") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return NextResponse.json({ error: "Falta ANTHROPIC_API_KEY en el servidor: el borrador queda vacío para completar a mano." }, { status: 503 });
+  // Lectores disponibles: Groq (clave del entorno), Gemini (directo o Edge Function) y Anthropic.
+  const groqKey = claveGroq();
+  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  const hayGemini = !!conGeminiDisponible();
+  if (!groqKey && !anthropicKey && !hayGemini) {
+    return NextResponse.json({ error: "Falta configuración de lector en el servidor (GROQ_API_KEY, Gemini o ANTHROPIC_API_KEY): el borrador queda vacío para completar a mano." }, { status: 503 });
+  }
 
   const { id } = await params;
   const idComp = parseInt(id);
@@ -63,27 +209,53 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   if (comp.estado !== "BORRADOR") return NextResponse.json({ error: "Solo se lee un borrador" }, { status: 409 });
   if (!comp.imagen_path) return NextResponse.json({ error: "El borrador no tiene archivo" }, { status: 422 });
 
-  // 1) Descargar el documento y leerlo.
+  // 1) Descargar el documento y leerlo con la cadena Groq → Gemini → Anthropic.
   const dl = await supabaseAdmin().storage.from("comprobantes").download(comp.imagen_path);
   if (dl.error || !dl.data) return NextResponse.json({ error: dl.error?.message ?? "No se pudo leer el archivo" }, { status: 500 });
   const ext = String(comp.imagen_path).split(".").pop()?.toLowerCase() ?? "";
   const media = MEDIA[ext];
   if (!media) return NextResponse.json({ error: "Formato no admitido" }, { status: 415 });
-  const b64 = Buffer.from(await dl.data.arrayBuffer()).toString("base64");
-  const bloque = media === "application/pdf"
-    ? { type: "document", source: { type: "base64", media_type: media, data: b64 } }
-    : { type: "image", source: { type: "base64", media_type: media, data: b64 } };
+  const bytes = new Uint8Array(await dl.data.arrayBuffer());
+  if (media === "application/pdf") {
+    const crudo = new TextDecoder("latin1").decode(bytes);
+    if (!crudo.includes("%PDF-")) {
+      return NextResponse.json({ error: "El archivo no parece un PDF válido: volvé a subirlo o sacale una foto." }, { status: 415 });
+    }
+    if (/\/Encrypt\b/.test(crudo)) {
+      return NextResponse.json({ error: "El PDF tiene contraseña: desbloquealo (Guardar como… sin contraseña) y volvé a subirlo." }, { status: 422 });
+    }
+  }
+  const b64 = Buffer.from(bytes).toString("base64");
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODELO, max_tokens: 4000, system: PROMPT, messages: [{ role: "user", content: [bloque, { type: "text", text: "Leé el documento y devolvé el JSON." }] }] }),
-  });
-  if (!res.ok) return NextResponse.json({ error: `El lector respondió ${res.status}` }, { status: 502 });
-  const cuerpo = await res.json() as { content?: { type: string; text?: string }[] };
-  const texto = (cuerpo.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("");
-  let lec: Lectura;
-  try { lec = JSON.parse(texto.slice(texto.indexOf("{"), texto.lastIndexOf("}") + 1)); } catch { return NextResponse.json({ error: "No se pudo interpretar la lectura del documento" }, { status: 422 }); }
+  const fallos: string[] = [];
+  let lectorUsado = "";
+  let textoLeido = "";
+  const probar = async (lector: string, fn: () => Promise<RespuestaLector>) => {
+    if (textoLeido) return;
+    const r: RespuestaLector = await fn().catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
+    if (r.texto && interpretar(r.texto)) { textoLeido = r.texto; lectorUsado = lector; return; }
+    fallos.push(`${lector}: ${r.error ?? "sin JSON válido"}`);
+  };
+
+  if (media === "application/pdf") {
+    // PDF con capa de texto: Groq lee el texto (sin OCR). Escaneado: sigue Gemini/Anthropic.
+    let textoDoc = "";
+    if (groqKey) {
+      try { textoDoc = String((await extractText(bytes, { mergePages: true }))?.text ?? "").replace(/\s+/g, " ").trim(); }
+      catch { textoDoc = ""; }
+      if (textoDoc.length >= 20) await probar("groq texto", () => conGroqTexto(groqKey, textoDoc));
+    }
+  } else if (groqKey) {
+    await probar("groq visión", () => conGroqVision(groqKey, media, b64));
+  }
+  if (hayGemini) await probar("gemini", async () => (await conGemini(media, b64)) ?? { error: "Gemini no configurado" });
+  if (anthropicKey) await probar("anthropic", () => conAnthropic(anthropicKey, media, b64));
+
+  if (!textoLeido) {
+    return NextResponse.json({ error: `No se pudo leer el documento. ${fallos.join(". ")}` }, { status: 502 });
+  }
+  console.log(`Extraer: comprobante ${idComp} leído con ${lectorUsado}${fallos.length ? ` (antes falló: ${fallos.join(" · ")})` : ""}`);
+  const lec = interpretar(textoLeido) as Lectura;
 
   // 2) Lista de precios: tiene su propio proceso, acá no se escribe nada.
   if (lec.tipo_documento === "lista") return NextResponse.json({ ok: true, documento: "lista", calidad: lec.calidad ?? null });
@@ -181,11 +353,11 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
 
   await sb.from("auditoria").insert({
     modulo: "COMPRAS", accion: "LEER_DOCUMENTO", usuario_responsable: "lector",
-    descripcion: `Comprobante ${idComp}: ${tipo ?? "sin tipo"} ${numero ?? "sin número"}, ${lineas.length} renglones (${vinculados} vinculados)`,
+    descripcion: `Comprobante ${idComp}: ${tipo ?? "sin tipo"} ${numero ?? "sin número"}, ${lineas.length} renglones (${vinculados} vinculados), leído con ${lectorUsado}`,
   });
 
   return NextResponse.json({
     ok: faltan.length === 0, documento: "comprobante", faltan, avisos, rechazar: faltan.length > 0 && lec.calidad === "ilegible",
-    tipo, numero, fecha, total, renglones: lineas.length, vinculados, efectos,
+    tipo, numero, fecha, total, renglones: lineas.length, vinculados, efectos, lector: lectorUsado,
   });
 }
