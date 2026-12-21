@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
+import { PANEL_URL, origenDe, rutaCarga } from "@/lib/origen-carga";
 import CargaDocumentos, { type ReglaEfecto } from "@/app/panel/cargadedocumentos/carga-documentos";
 import BorrarBorrador from "@/app/panel/cargadedocumentos/borrar-borrador";
 
@@ -8,12 +9,15 @@ export const metadata = { title: "Cargar comprobantes | De Todo Un Poquito" };
 
 // Pantalla única para cargar comprobantes y listas (desde el tablero y desde el panel).
 // Orden: tipo de documento, foto o archivo, proveedor y efectos (precargados con la regla del proveedor).
-export default async function Page({ searchParams }: { searchParams: Promise<{ origen?: string; tipo?: string; proveedor?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ origen?: string; tipo?: string; proveedor?: string; desde?: string }> }) {
+  const sp = await searchParams;
+  // Botón volver según de dónde se entró (Panel o Tablero).
+  const desde = origenDe(sp.desde);
   const { user, rol, sb } = await usuarioActual();
-  if (!user) redirect("/login?next=/cargadedocumentos");
+  // Sin sesión: entra y vuelve directo a este formulario.
+  if (!user) redirect(`/login?next=${encodeURIComponent(rutaCarga(desde))}`);
   if (rol !== "administrador") redirect("/tablero");
 
-  const sp = await searchParams;
   const origenInicial = sp.origen === "camara" || sp.origen === "archivo" || sp.origen === "drive" ? sp.origen : undefined;
   const tipoInicial = sp.tipo === "lista" ? "lista" : sp.tipo === "comprobante" ? "comprobante" : undefined;
   const proveedorInicial = sp.proveedor && /^\d+$/.test(sp.proveedor) ? sp.proveedor : "";
@@ -37,9 +41,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
             Sacá una foto o elegí el archivo. Se guarda como borrador y lo terminás de completar en la pantalla del comprobante.
           </p>
         </div>
-        <Link href="/tablero" className="rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800 touch-manipulation">
-          ← Tablero
-        </Link>
+        {desde === "panel" ? (
+          <a href={PANEL_URL} className="rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800 touch-manipulation">
+            ← Panel
+          </a>
+        ) : (
+          <Link href="/tablero" className="rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-semibold hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800 touch-manipulation">
+            ← Tablero
+          </Link>
+        )}
       </header>
 
       <CargaDocumentos
