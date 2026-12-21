@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagrama DTup — Aprobación de comprobantes</title>
+<style>
+  :root{--bg:#f7f7f8;--panel:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7;--bad:#b91c1c;--badbg:#fee2e2;--accent:#2563eb;--violet:#7c3aed}
+  @media(prefers-color-scheme:dark){:root{--bg:#0b0d12;--panel:#141821;--fg:#e5e7eb;--muted:#9ca3af;--line:#263041;--ok:#4ade80;--okbg:#052e16;--warn:#fbbf24;--warnbg:#3a2703;--bad:#f87171;--badbg:#2a0a0a;--accent:#60a5fa}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+  .wrap{max-width:980px;margin:0 auto;padding:28px 16px 64px}
+  h1{font-size:27px;margin:0 0 6px} h2{font-size:19px;margin:36px 0 12px} .lead{color:var(--muted);margin:0 0 20px}
+  .node{background:var(--panel);border:1.5px solid var(--line);border-radius:14px;padding:14px 18px;max-width:640px;margin:0 auto;text-align:center}
+  .node b{display:block;font-size:16px} .node span{color:var(--muted);font-size:13.5px}
+  .node.accent{border-color:var(--accent)} .node.decision{border-color:var(--violet);background:var(--panel);font-weight:700}
+  .node.ok{border-color:var(--ok)} .node.bad{border-color:var(--bad)}
+  .arrow{text-align:center;color:var(--muted);font-size:20px;line-height:1.2;margin:2px 0}
+  .arrow small{display:block;font-size:12px;font-weight:700}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:860px;margin:0 auto}
+  .col{border-radius:14px;padding:14px;border:1.5px solid var(--line);background:var(--panel)}
+  .col.si{border-color:var(--ok)} .col.no{border-color:var(--bad)}
+  .col h3{margin:0 0 8px;font-size:15px}
+  .effects{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0}
+  .effect{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .effect h3{margin:0 0 8px;font-size:16px}
+  .tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;margin:2px 2px 2px 0}
+  .tag.sum{background:var(--okbg);color:var(--ok)} .tag.res{background:var(--warnbg);color:var(--warn)} .tag.none{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+  .formula{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;text-align:center;font-size:15px}
+  .formula code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+  ul{margin:6px 0;padding-left:20px} li{margin:5px 0} .muted{color:var(--muted);font-size:13px}
+  details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-top:12px}
+  summary{cursor:pointer;font-weight:700} pre{overflow-x:auto;font-size:12.5px;line-height:1.55}
+  @media(max-width:640px){.cols{grid-template-columns:1fr} h1{font-size:22px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>DTup — Aprobación de comprobantes y sus efectos</h1>
+  <p class="lead">Flujo único vigente: todo botón de aprobar pasa por <code>aprobar_comprobante</code>. Los efectos se precargan desde la regla del proveedor × tipo, pero la pantalla puede cambiarlos libremente por comprobante.</p>
+
+  <div class="node"><b>1 · Carga del comprobante</b><span>Drive / Apps Script (con OCR) o carga manual (sin OCR) → borrador en Revisión <code>/panel/ingreso/revision/[id]</code></span></div>
+  <div class="arrow">↓</div>
+  <div class="node"><b>2 · Revisión de renglones</b><span>Editar ítems, cantidades y costos del renglón (X = costo base limpio, sin descuento ni impuestos)</span></div>
+  <div class="arrow">↓</div>
+  <div class="node accent"><b>3 · Elegir efectos por comprobante</b><span>Sugeridos por <code>regla_impacto_proveedor</code>; editables: Cuenta / Stock / Costo</span></div>
+  <div class="arrow">↓</div>
+  <div class="node decision">4 · ¿Aprobar?<br><span style="font-weight:400">POST /api/admin/comprobantes/[id]/aprobar → <code>aprobar_comprobante</code> (una transacción)</span></div>
+  <div class="arrow"><small>SÍ ↓&nbsp;&nbsp;&nbsp;NO ↓</small></div>
+
+  <div class="cols">
+    <section class="col si">
+      <h3>✅ SÍ → APROBADO (con efectos)</h3>
+      <ul>
+        <li><strong>Cuenta cte.:</strong> aplica <code>aplicar_cta_cte</code>; el signo lo resuelve la regla o <code>tipos_comprobante.movimiento</code>.</li>
+        <li><strong>Stock:</strong> suma o resta por ítem, con marca <code>comprobante:&lt;id&gt;:item:&lt;id&gt;</code> (idempotente).</li>
+        <li><strong>Costo:</strong> solo si <strong>sube</strong> o no había costo. Las bajas <strong>no</strong> se aplican: vuelven en <code>bajas</code> para decidir.</li>
+      </ul>
+    </section>
+    <section class="col no">
+      <h3>⛔ NO → REVISAR (sin efectos)</h3>
+      <ul>
+        <li>Estado <code>REVISAR</code>.</li>
+        <li>Ningún movimiento de cuenta, stock ni costo.</li>
+        <li>Queda para corregir y volver a aprobar.</li>
+      </ul>
+    </section>
+  </div>
+
+  <h2>Los 3 efectos, en detalle</h2>
+  <div class="effects">
+    <section class="effect">
+      <h3>💳 Cuenta corriente</h3>
+      <span class="tag sum">suma</span><span class="tag res">resta</span><span class="tag none">sin acción</span>
+      <ul>
+        <li>Signo fijo por regla/tipo; lo que cambia en pantalla es la acción.</li>
+        <li>Impacta <code>cuentas_proveedor.saldo_deuda</code> (deuda positiva).</li>
+      </ul>
+    </section>
+    <section class="effect">
+      <h3>📦 Stock</h3>
+      <span class="tag sum">suma</span><span class="tag res">resta</span><span class="tag none">sin acción</span>
+      <ul>
+        <li>Sin regla: comprobante suma, nota/recibo resta (lo fija la pantalla).</li>
+        <li>Los hijos fraccionados muestran el stock del padre.</li>
+      </ul>
+    </section>
+    <section class="effect">
+      <h3>🏷️ Costo</h3>
+      <span class="tag sum">sí aplica</span><span class="tag none">no</span>
+      <ul>
+        <li>Binario. Aplica el costo base limpio X del renglón.</li>
+        <li> Solo subas (o costo actual 0). Bajas = decisión explícita.</li>
+      </ul>
+    </section>
+  </div>
+
+  <h2>Costo: de X al precio (cálculo único)</h2>
+  <div class="formula">
+    <code>Total Y = X − X·D% + X·I% + X·IB% + X·PI%</code><br>
+    <code>Precio = ceil(Y · (1+margen%) / 100) · 100</code>
+    <p class="muted" style="margin:8px 0 0"><code>precios.costo_unitario</code> guarda <strong>Y</strong> (con impuestos); la comparación usa <strong>X</strong> (<code>productos.costo_base</code>). Hijos fraccionados: <code>Y del padre / contenido × fracción</code>, sin margen aparte. Lo hace <code>recalcular_producto</code> en la misma transacción de aprobación.</p>
+  </div>
+
+  <h2>Corrección a posteriori</h2>
+  <div class="node"><b>Botón «Corregir efectos»</b><span><code>corregir_impacto_comprobante</code>: aplica/revierte cuenta, stock y costo por el neto real, con la elección libre guardada en <code>efecto_*</code> — sin pisar la regla del proveedor.</span></div>
+
+  <h2>Flujo paralelo: lista de precios</h2>
+  <div class="node"><b>Simular → Vincular → Aplicar</b><span>Modal de carga de lista (<code>cargar-lista.tsx</code>) → <code>historial_costos_producto</code>. Los originales de Drive no se tocan.</span></div>
+
+  <details>
+    <summary>Ver fuente Mermaid (mismo diagrama, versionable en Git)</summary>
+    <pre>flowchart TD
+    A["1 · Carga: Drive/OCR o manual → borrador en Revisión"] --&gt; B["2 · Revisión de renglones (X limpio)"]
+    B --&gt; C["3 · Elegir efectos: Cuenta / Stock / Costo<br/>sugeridos por regla, editables por comprobante"]
+    C --&gt; D{"4 · ¿Aprobar? aprobar_comprobante"}
+    D --&gt;|"SÍ: APROBADO"| E["Cuenta cte. (signo regla/tipo)<br/>Stock por ítem con marca idempotente<br/>Costo solo si sube → Y y precios ceil-100<br/>Bajas de costo: vuelven en 'bajas'"]
+    D --&gt;|"NO: REVISAR"| F["Sin efectos"]
+    E --&gt; G["Corregir efectos si hace falta<br/>(neto real, sin pisar la regla)"]</pre>
+  </details>
+
+  <p class="muted" style="margin-top:20px">Fuente: reglas vigentes del proyecto (AGENTS.md / memoria técnica) — aprobación única, regla <code>regla_impacto_proveedor</code>, cálculo único X→Y y corrección de efectos. Archivo gemelo en Mermaid: <code>diagrama-dtup.mmd</code>.</p>
+</main>
+</body>
+</html>

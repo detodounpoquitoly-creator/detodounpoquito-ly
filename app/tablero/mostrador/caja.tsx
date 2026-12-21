@@ -29,6 +29,8 @@ export default function Caja({
   nombre,
   admin,
   faltaMigracion,
+  compacta,
+  ocultarVolver,
 }: {
   fecha: string;
   fondoInicial: number;
@@ -36,6 +38,10 @@ export default function Caja({
   nombre: string;
   admin: boolean;
   faltaMigracion: boolean;
+  /** Encaja la caja en una columna (pantalla Facturar). Sin esto se ve igual que siempre. */
+  compacta?: boolean;
+  /** Oculta el enlace «Tablero» (la pantalla que la contiene ya lo tiene). */
+  ocultarVolver?: boolean;
 }) {
   const router = useRouter();
   const [movs, setMovs] = useState<Movimiento[]>(movimientos);
@@ -183,11 +189,21 @@ export default function Caja({
   const teclaOp = "h-14 rounded-xl border border-line bg-hover text-xl font-semibold hover:opacity-80 active:opacity-70";
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-4 py-4 sm:px-6">
+    <div
+      className={
+        compacta
+          ? "flex w-full flex-col"
+          : "mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-4 py-4 sm:px-6"
+      }
+    >
       <header className="flex items-center justify-between gap-3">
-        <Link href="/tablero" className="flex items-center gap-2 text-sm text-muted hover:text-fg">
-          <ArrowLeft size={16} /> Tablero
-        </Link>
+        {ocultarVolver ? (
+          <span />
+        ) : (
+          <Link href="/tablero" className="flex items-center gap-2 text-sm text-muted hover:text-fg">
+            <ArrowLeft size={16} /> Tablero
+          </Link>
+        )}
         <div className="flex items-center gap-2">
           {admin && (
             <button

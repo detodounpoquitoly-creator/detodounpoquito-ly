@@ -1,0 +1,18 @@
+%% DTup — Aprobación de comprobantes y efectos (fuente versionable)
+%% Gemelo de diagrama-dtup.html
+flowchart TD
+    A["1 · Carga: Drive/OCR o manual → borrador en Revisión"] --> B["2 · Revisión de renglones (X limpio)"]
+    B --> C["3 · Elegir efectos: Cuenta / Stock / Costo<br/>sugeridos por regla, editables por comprobante"]
+    C --> D{"4 · ¿Aprobar? aprobar_comprobante"}
+    D -->|"SÍ: APROBADO"| E["Cuenta cte. (signo regla/tipo)<br/>Stock por ítem con marca idempotente<br/>Costo solo si sube → Y y precios ceil-100<br/>Bajas de costo: vuelven en 'bajas'"]
+    D -->|"NO: REVISAR"| F["Sin efectos"]
+    E --> G["Corregir efectos si hace falta<br/>(neto real, sin pisar la regla)"]
+
+    subgraph Costo["Cálculo único X → Y"]
+        X["X = costo_base (sin desc., sin IVA, sin percepciones)"] --> Y["Total Y = X − X·D% + X·I% + X·IB% + X·PI%"]
+        Y --> P["Precio = ceil(Y · (1+margen%) / 100) · 100"]
+    end
+
+    subgraph Lista["Flujo paralelo: lista de precios"]
+        L["Simular → Vincular → Aplicar"] --> H["historial_costos_producto"]
+    end

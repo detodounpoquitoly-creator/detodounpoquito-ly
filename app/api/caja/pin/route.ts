@@ -5,7 +5,9 @@ import { puede } from "@/lib/permisos";
 import { COOKIE_CAJA, FaltaMigracion, cambiarPin, firmar, hoyAR, verificarPin } from "@/lib/caja";
 
 const PIN_OK = /^\d{4,8}$/;
-const COOKIE_PATH = "/tablero/mostrador";
+// La cookie del desbloqueo cubre toda /tablero: la caja se comparte entre
+// /tablero/mostrador y /tablero/facturar (mismo PIN, un solo ingreso).
+const COOKIE_PATH = "/tablero";
 
 // POST /api/caja/pin  { pin }  -> desbloquea la caja por 12 h.
 export async function POST(req: NextRequest) {
@@ -59,5 +61,7 @@ export async function PUT(req: NextRequest) {
 export async function DELETE() {
   const store = await cookies();
   store.set(COOKIE_CAJA, "", { httpOnly: true, sameSite: "lax", path: COOKIE_PATH, maxAge: 0 });
+  // Borra también la cookie vieja que estaba limitada a /tablero/mostrador.
+  store.set(COOKIE_CAJA, "", { httpOnly: true, sameSite: "lax", path: "/tablero/mostrador", maxAge: 0 });
   return NextResponse.json({ ok: true });
 }

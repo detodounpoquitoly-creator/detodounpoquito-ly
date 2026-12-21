@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DTup · Editor visual reutilizable</title>
+<link rel="stylesheet" href="vendor/grapes.min.css">
+<style>
+  /* ===== UI del editor: blanco, gris y negro ===== */
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:#fff;color:#111;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;overflow:hidden}
+  button{font:inherit}
+  #app{display:flex;flex-direction:column;height:100vh}
+
+  #barra{display:flex;align-items:center;gap:6px;padding:0 10px;height:52px;border-bottom:1px solid #e5e7eb;background:#fff;flex:none;min-width:0;overflow-x:auto}
+  .marca{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;margin-right:6px}
+  .marca .logo{width:26px;height:26px;border-radius:7px;background:#111;color:#fff;display:grid;place-items:center;font-size:11px;font-weight:800}
+  .btn{appearance:none;border:1px solid #d4d4d8;background:#fff;color:#111;border-radius:8px;padding:0 10px;height:32px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none}
+  .btn:hover{background:#f4f4f5;border-color:#9ca3af}
+  .btn:active{transform:translateY(1px)}
+  .btn.primario{background:#111;border-color:#111;color:#fff}
+  .btn.primario:hover{background:#222}
+  .btn.icono{width:32px;justify-content:center;padding:0;font-size:15px}
+  .btn.peligro:hover{background:#111;color:#fff;border-color:#111}
+  .sep{width:1px;height:22px;background:#e5e7eb;margin:0 4px;flex:none}
+  .crece{flex:1}
+
+  #main{flex:1;display:grid;grid-template-columns:240px minmax(0,1fr) 280px;min-height:0}
+  aside{background:#fafafa;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  #izq{border-right:1px solid #e5e7eb}
+  #der{border-left:1px solid #e5e7eb}
+  .tabs{display:flex;border-bottom:1px solid #e5e7eb;flex:none}
+  .tabs button{flex:1;appearance:none;border:0;background:transparent;padding:10px 6px;font-weight:700;color:#9ca3af;cursor:pointer;border-bottom:2px solid transparent}
+  .tabs button.on{color:#111;border-bottom-color:#111}
+  .pane{display:none;overflow:auto;flex:1;min-height:0}
+  .pane.on{display:block}
+  .pie{flex:none;padding:8px 10px;border-top:1px solid #e5e7eb;font-size:11px;color:#777;background:#fafafa}
+
+  #lienzo{display:flex;flex-direction:column;min-width:0;min-height:0;background:#ececef}
+  #lienzo-barra{height:38px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:#fff;border-bottom:1px solid #e5e7eb;font-size:12px;color:#555;min-width:0}
+  #plantilla-actual{font-weight:700;color:#111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #estado-guardado{margin-left:auto;color:#555;white-space:nowrap}
+  #gjs{flex:1;min-height:0}
+  .seg{display:inline-flex;border:1px solid #d4d4d8;border-radius:8px;overflow:hidden;margin-left:8px;flex:none}
+  .seg button{appearance:none;border:0;background:#fff;color:#555;font-size:11.5px;font-weight:600;padding:3px 8px;cursor:pointer}
+  .seg button.on{background:#111;color:#fff}
+
+  #der-cab{flex:none;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px;border-bottom:1px solid #e5e7eb;background:#fff}
+  #der-cab b{font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  #sel-info{font-size:11px;color:#555;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #styles{flex:1;overflow:auto}
+
+  .modal{position:fixed;inset:0;background:rgba(17,17,17,.45);display:none;align-items:center;justify-content:center;z-index:1000;padding:16px}
+  .modal.on{display:flex}
+  .modal-caja{background:#fff;border-radius:14px;width:min(720px,100%);max-height:calc(100vh - 40px);overflow:auto;box-shadow:0 24px 70px rgba(0,0,0,.25)}
+  .modal-cab{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid #e5e7eb;position:sticky;top:0;background:#fff}
+  .modal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;padding:14px}
+  .plantilla-card{appearance:none;text-align:left;border:1px solid #d4d4d8;border-radius:12px;background:#fff;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:5px}
+  .plantilla-card:hover{border-color:#111;background:#fafafa}
+  .plantilla-card b{font-size:14px}
+  .plantilla-card span{font-size:12px;color:#555;line-height:1.35}
+  .plantilla-card em{font-style:normal;font-size:11px;color:#777;border-top:1px dashed #e5e7eb;padding-top:6px;margin-top:2px}
+
+  .aviso{position:fixed;left:50%;bottom:18px;transform:translate(-50%,12px);background:#111;color:#fff;padding:9px 14px;border-radius:999px;font-size:12.5px;font-weight:600;opacity:0;pointer-events:none;transition:.18s;z-index:1200;max-width:min(560px,90vw)}
+  .aviso.on{opacity:1;transform:translate(-50%,0)}
+  .aviso.mal{background:#fff;color:#111;border:2px solid #111}
+
+  #app.previa #main{grid-template-columns:minmax(0,1fr)}
+  #app.previa #izq,#app.previa #der,#app.previa #lienzo-barra{display:none}
+
+  .pane::-webkit-scrollbar,#styles::-webkit-scrollbar{width:10px}
+  .pane::-webkit-scrollbar-thumb,#styles::-webkit-scrollbar-thumb{background:#d4d4d8;border-radius:999px;border:3px solid #fafafa}
+
+  /* ===== Tema GrapesJS: claro, minimalista ===== */
+  .gjs-one-bg{background-color:#fff}
+  .gjs-two-color{color:#111}
+  .gjs-three-bg{background-color:#111;color:#fff}
+  .gjs-four-color,.gjs-four-color-h:hover{color:#111}
+  .gjs-editor,.gjs-editor-cont{background:#ececef}
+  .gjs-cv-canvas{background:#ececef;width:100%;height:100%}
+  .gjs-frame-wrapper{background:#fff;left:50%!important;transform:translateX(-50%)}
+  .gjs-cv-canvas .gjs-frame{background:#fff}
+
+  /* Bloques */
+  .gjs-block-categories{margin:0}
+  .gjs-block-category{background:#fff}
+  .gjs-block-category .gjs-title{background:#fafafa;color:#111;border-bottom:1px solid #e5e7eb;font-weight:800;font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:8px 10px}
+  .gjs-block-category .gjs-title .gjs-caret-icon{color:#111}
+  .gjs-blocks-c{display:flex;flex-wrap:wrap;gap:8px;padding:10px}
+  .gjs-block{width:calc(50% - 4px);min-height:auto;margin:0;padding:9px 8px;border:1px solid #d4d4d8;border-radius:10px;background:#fff;color:#111;box-shadow:none;display:flex;flex-direction:column;align-items:flex-start;gap:4px;transition:border-color .12s,background .12s}
+  .gjs-block:hover{background:#f4f4f5;border-color:#111;box-shadow:none;transform:none}
+  .gjs-block-label{font-size:11.5px;line-height:1.25;font-weight:600}
+  .gjs-block__media{margin-bottom:2px;color:#111;display:flex}
+  .bloque-icono{display:grid;place-items:center;width:22px;height:22px;border:1.5px solid #111;border-radius:6px;font-size:12px;font-weight:800;background:#fff}
+
+  /* Capas */
+  .gjs-layers{background:#fff}
+  .gjs-layer{background:#fff;color:#111;border-bottom:1px solid #f1f1f2}
+  .gjs-layer.gjs-selected{background:#111;color:#fff}
+  .gjs-layer-title{padding:7px 8px;font-size:12px}
+  .gjs-layer-name{font-size:12px}
+  .gjs-layer-children{background:#fafafa}
+  .gjs-layer .gjs-layer-vis,.gjs-layer .gjs-layer-caret{color:inherit}
+
+  /* Estilos */
+  .gjs-sm-sectors{background:#fff}
+  .gjs-sm-sector{background:#fff;border-bottom:1px solid #e5e7eb}
+  .gjs-sm-sector-title{background:#fafafa;color:#111;font-weight:800;font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:8px 10px;border-bottom:1px solid #e5e7eb}
+  .gjs-sm-sector-title .gjs-sm-sector-caret{color:#111}
+  .gjs-sm-properties{padding:8px 10px}
+  .gjs-sm-property{margin-bottom:8px}
+  .gjs-sm-label{margin-bottom:3px}
+  .gjs-label{color:#555;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+  .gjs-field{background:#fff;border:1px solid #d4d4d8;border-radius:7px;color:#111;font-size:12px}
+  .gjs-field input,.gjs-field select,.gjs-field textarea{color:#111;background:transparent;font-size:12px}
+  .gjs-field select option{background:#fff;color:#111}
+  .gjs-field-arrow-u{border-bottom-color:#111}
+  .gjs-field-arrow-d{border-top-color:#111}
+  .gjs-btn-prim{background:#111;color:#fff;border-radius:7px}
+  .gjs-btn-prim:hover{background:#333}
+  .gjs-radio-items{border-color:#d4d4d8}
+  .gjs-radio-item{background:#fff;border-color:#d4d4d8;color:#111}
+  .gjs-radio-item input:checked+label,.gjs-radio-item.gjs-radio-item-active{background:#111;color:#fff}
+
+  /* Herramientas dentro del lienzo */
+  .gjs-toolbar{background:#111;color:#fff;border-radius:6px}
+  .gjs-toolbar-item{color:#fff}
+  .gjs-badge,.gjs-com-badge{background:#111;color:#fff;border-radius:6px;font-size:11px}
+  .gjs-rte-toolbar{background:#111;border-radius:8px}
+  .gjs-rte-action{color:#fff;border-right-color:#333}
+  .gjs-rte-action:hover{background:#333}
+  .gjs-placeholder-int{background:#111;opacity:.5}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header id="barra">
+    <div class="marca"><span class="logo">DT</span>Editor visual</div>
+    <button class="btn" data-action="plantillas">Plantillas</button>
+    <button class="btn" data-action="previa">Vista previa</button>
+    <span class="sep"></span>
+    <button class="btn icono" data-action="deshacer" title="Deshacer (Ctrl+Z)">↶</button>
+    <button class="btn icono" data-action="rehacer" title="Rehacer (Ctrl+Shift+Z)">↷</button>
+    <span class="sep"></span>
+    <button class="btn" data-action="copiar">Copiar definiciones</button>
+    <button class="btn" data-action="descargar">Descargar HTML</button>
+    <button class="btn" data-action="abrir">Abrir pantalla</button>
+    <span class="crece"></span>
+    <button class="btn peligro" data-action="reset">Restablecer</button>
+  </header>
+
+  <div id="main">
+    <aside id="izq">
+      <div class="tabs">
+        <button class="on" data-tab="bloques">Bloques</button>
+        <button data-tab="capas">Capas</button>
+      </div>
+      <div class="pane on" id="bloques"><div id="blocks"></div></div>
+      <div class="pane" id="capas"><div id="layers"></div></div>
+      <div class="pie">Todo se guarda solo en este navegador. Nada toca el sistema real.</div>
+    </aside>
+
+    <section id="lienzo">
+      <div id="lienzo-barra">
+        <span id="plantilla-actual">Plantilla: Relevamiento + ayuda</span>
+        <div class="seg" id="dispositivos">
+          <button class="on" data-device="Escritorio">Escritorio</button>
+          <button data-device="Celular">Celular</button>
+        </div>
+        <span id="estado-guardado">Guardado automático</span>
+      </div>
+      <div id="gjs"></div>
+    </section>
+
+    <aside id="der">
+      <div id="der-cab">
+        <b>Propiedades</b>
+        <span id="sel-info">nada seleccionado</span>
+      </div>
+      <div id="styles"></div>
+    </aside>
+  </div>
+</div>
+
+<div id="modal-plantillas" class="modal">
+  <div class="modal-caja">
+    <div class="modal-cab">
+      <b>Elegir plantilla</b>
+      <button class="btn icono" data-action="cerrar-modal" title="Cerrar">✕</button>
+    </div>
+    <div class="modal-grid" id="modal-grid"></div>
+  </div>
+</div>
+
+<div id="aviso" class="aviso"></div>
+
+<script src="vendor/grapes.min.js"></script>
+<script>
+/* =========================================================
+   DTup · Editor visual reutilizable
+   Blanco / gris / negro · minimalista · para empleada nueva
+   ========================================================= */
+
+/* ---------- CSS base de las pantallas DTup ---------- */
+const BASE_CSS = `
+:root{--fg:#111;--muted:#555;--line:#d4d4d8;--soft:#f4f4f5;--bg:#fff}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+.dt-pantalla{max-width:760px;margin:0 auto;padding:22px 16px 48px;display:flex;flex-direction:column;gap:14px}
+.dt-h1{font-size:24px;margin:0;letter-spacing:-.01em}
+.dt-titulo{font-size:20px;margin:0}
+.dt-texto{font-size:14px;color:var(--muted);margin:0}
+.dt-ayuda{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.dt-ayuda h2{margin:0 0 4px;font-size:20px}
+.dt-ayuda p{margin:0 0 10px;color:var(--muted);font-size:14px}
+.dt-ayuda ol{margin:0;padding-left:22px;font-size:15px}
+.dt-ayuda li{margin:5px 0}
+.dt-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px}
+.dt-card h3{margin:0;font-size:17px}
+.dt-meta{color:var(--muted);font-size:13px;margin:2px 0 0}
+.dt-paso{margin-top:14px;border-top:1px solid #e5e7eb;padding-top:12px}
+.dt-paso-t{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.dt-fila{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dt-input{border:1px solid var(--line);border-radius:10px;padding:10px 11px;background:#fff;color:var(--fg);font-size:15px;min-height:42px;font-family:inherit}
+input.dt-input,select.dt-input{flex:1;min-width:170px}
+textarea.dt-input{width:100%;min-height:70px}
+.dt-input--num{max-width:120px;flex:none}
+.dt-btn{border:1px solid var(--line);background:#fff;color:var(--fg);border-radius:10px;padding:9px 15px;font-weight:700;min-height:42px;cursor:pointer;font-size:14px;font-family:inherit}
+.dt-btn--primary{background:#111;border-color:#111;color:#fff}
+.dt-btn--danger{background:#fff;border-color:#111;color:#111;border-width:2px}
+.dt-btn--soft{background:var(--soft)}
+.dt-btn--ghost{border-color:transparent;background:transparent}
+.dt-badge{display:inline-block;font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+.dt-pregunta{background:var(--soft);border:1.5px solid #111;border-radius:12px;padding:12px}
+.dt-pregunta p{margin:0 0 10px;font-weight:800;font-size:15px}
+.dt-label{display:block;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin:10px 0 4px}
+.dt-sep{border:0;border-top:1px solid #e5e7eb;margin:8px 0}
+.dt-nota{font-size:13px;color:var(--muted)}
+.dt-card h3,.dt-meta,.dt-ayuda h2{overflow-wrap:anywhere}
+img,svg,video{max-width:100%}
+
+/* ===== Medidas para distintos dispositivos ===== */
+@media (max-width: 640px){
+  .dt-pantalla{padding:16px 12px 40px;gap:12px}
+  .dt-h1{font-size:21px}
+  .dt-titulo{font-size:18px}
+  .dt-ayuda{padding:14px}
+  .dt-ayuda h2{font-size:18px}
+  .dt-ayuda ol{font-size:14.5px;padding-left:20px}
+  .dt-card{padding:13px;border-radius:14px}
+  .dt-card h3{font-size:16px}
+  .dt-input,button.dt-btn{font-size:16px;min-height:46px}
+  .dt-btn{padding:10px 14px}
+  input.dt-input,select.dt-input{flex:1 1 100%;min-width:0;width:100%}
+  .dt-input--num{max-width:none}
+  .dt-fila .dt-btn{flex:1 1 auto}
+  .dt-pregunta{padding:10px}
+  .dt-badge{font-size:12px}
+}
+@media (max-width: 400px){
+  .dt-pantalla{padding:12px 10px 32px}
+  .dt-h1{font-size:19px}
+  .dt-ayuda{padding:12px}
+  .dt-card{padding:11px}
+  .dt-fila{gap:6px}
+}
+@media (min-width: 900px){
+  .dt-pantalla{padding:26px 20px 56px}
+}
+`;
+
+/* ---------- Bloques reutilizables ---------- */
+const HTML = {
+  ayuda: `<section class="dt-ayuda">
+  <h2>Qué tengo que hacer hoy</h2>
+  <p>Simple y en orden: un paso por vez.</p>
+  <ol>
+    <li>Buscar el producto.</li>
+    <li>Contar cuántas unidades hay.</li>
+    <li>Confirmar o editar la cantidad.</li>
+    <li>Si hay cero, decidir si corresponde borrarlo.</li>
+    <li>Si no se borra, elegir el proveedor de ingreso.</li>
+    <li>Indicar dónde buscar el costo: proveedor, web o lista.</li>
+    <li>Agregar una nota si hace falta.</li>
+  </ol>
+</section>`,
+
+  tarjeta: `<article class="dt-card">
+  <h3>Nombre del producto</h3>
+  <p class="dt-meta">Código 0000 · stock sistema 0 (sin confirmar) · proveedor sistema: —</p>
+</article>`,
+
+  contar: `<div class="dt-paso">
+  <p class="dt-paso-t">1 · Contar cuántos</p>
+  <div class="dt-fila">
+    <input class="dt-input dt-input--num" type="number" min="0" placeholder="Cantidad real">
+    <button class="dt-btn dt-btn--primary" type="button">Confirmar</button>
+    <button class="dt-btn" type="button">Editar</button>
+    <span class="dt-badge">Sin contar</span>
+  </div>
+</div>`,
+
+  borrar: `<div class="dt-pregunta">
+  <p>Stock cero: ¿confirmás BORRARLO?</p>
+  <div class="dt-fila">
+    <button class="dt-btn dt-btn--danger" type="button">Sí, borrarlo</button>
+    <button class="dt-btn" type="button">No borrarlo</button>
+  </div>
+</div>`,
+
+  proveedor: `<div class="dt-paso">
+  <p class="dt-paso-t">2 · Proveedor de ingreso</p>
+  <div class="dt-fila">
+    <select class="dt-input">
+      <option>— elegir proveedor —</option>
+      <option>Distribuidora Ejemplo</option>
+      <option>Mayorista Ejemplo</option>
+      <option>No existe</option>
+    </select>
+  </div>
+</div>`,
+
+  costo: `<div class="dt-paso">
+  <p class="dt-paso-t">3 · Búsqueda de costo</p>
+  <div class="dt-fila">
+    <button class="dt-btn dt-btn--soft" type="button">Proveedor</button>
+    <button class="dt-btn dt-btn--soft" type="button">Web</button>
+    <button class="dt-btn dt-btn--soft" type="button">Lista</button>
+  </div>
+  <label class="dt-label">Nombre del proveedor</label>
+  <input class="dt-input" type="text" placeholder="Dónde se busca el costo">
+  <label class="dt-label">Enlace de la lista o web</label>
+  <input class="dt-input" type="url" placeholder="https://…">
+</div>`,
+
+  notas: `<div class="dt-paso">
+  <p class="dt-paso-t">Notas</p>
+  <textarea class="dt-input" rows="3" placeholder="Notas del producto…"></textarea>
+</div>`,
+
+  titulo: `<h2 class="dt-titulo">Título de la pantalla</h2>`,
+  texto: `<p class="dt-texto">Texto de ayuda breve, claro y directo.</p>`,
+  boton: `<button class="dt-btn dt-btn--primary" type="button">Continuar</button>`,
+  separador: `<hr class="dt-sep">`
+};
+
+const icono = (g) => `<span class="bloque-icono">${g}</span>`;
+
+const BLOQUES = [
+  /* Ayuda */
+  { id:'ayuda', label:'Ayuda empleada', category:'Ayuda', media: icono('?'), content: HTML.ayuda },
+  { id:'titulo', label:'Título', category:'Ayuda', media: icono('H'), content: HTML.titulo },
+  { id:'texto', label:'Texto', category:'Ayuda', media: icono('¶'), content: HTML.texto },
+  /* Relevamiento */
+  { id:'tarjeta', label:'Tarjeta producto', category:'Relevamiento', media: icono('▦'), content: HTML.tarjeta },
+  { id:'contar', label:'Contar cuántos', category:'Relevamiento', media: icono('#'), content: HTML.contar },
+  { id:'borrar', label:'¿Borrarlo?', category:'Relevamiento', media: icono('!'), content: HTML.borrar },
+  { id:'proveedor', label:'Proveedor de ingreso', category:'Relevamiento', media: icono('⇄'), content: HTML.proveedor },
+  { id:'costo', label:'Búsqueda de costo', category:'Relevamiento', media: icono('$'), content: HTML.costo },
+  { id:'notas', label:'Notas', category:'Relevamiento', media: icono('✎'), content: HTML.notas },
+  /* Básico */
+  { id:'boton', label:'Botón', category:'Básico', media: icono('▶'), content: HTML.boton },
+  { id:'separador', label:'Separador', category:'Básico', media: icono('─'), content: HTML.separador }
+];
+
+/* ---------- Plantillas reutilizables ---------- */
+const PLANTILLAS = {
+  completo: {
+    nombre: 'Relevamiento + ayuda',
+    detalle: 'La pantalla completa: ayuda para la empleada y un producto paso a paso.',
+    preview: 'Ayuda · Producto · Pasos · Notas',
+    html: `<div class="dt-pantalla">
+  <h1 class="dt-h1">Relevamiento local</h1>
+  <p class="dt-texto">Entre clientes: contar, confirmar y dejar listo cada producto.</p>
+  ${HTML.ayuda}
+  <article class="dt-card">
+    <h3>Alimento perro adulto 15 kg</h3>
+    <p class="dt-meta">Código 1001 · stock sistema 0 (sin confirmar) · web: sí · proveedor: Distribuidora Ejemplo</p>
+    ${HTML.contar}
+    ${HTML.borrar}
+    ${HTML.proveedor}
+    ${HTML.costo}
+    ${HTML.notas}
+  </article>
+</div>`
+  },
+  ayuda: {
+    nombre: 'Ayuda empleada',
+    detalle: 'Solo qué tengo que hacer, en pasos simples. Sin menú ni otras funciones.',
+    preview: 'Título · Ayuda paso a paso · Empezar',
+    html: `<div class="dt-pantalla">
+  <h1 class="dt-h1">Ayuda</h1>
+  <p class="dt-texto">Qué tengo que hacer, paso a paso.</p>
+  ${HTML.ayuda}
+  <button class="dt-btn dt-btn--primary" type="button">Empezar</button>
+</div>`
+  },
+  vacio: {
+    nombre: 'En blanco',
+    detalle: 'Una pantalla vacía para armar algo nuevo desde cero.',
+    preview: 'Arrastrá bloques desde la izquierda',
+    html: `<div class="dt-pantalla"></div>`
+  }
+};
+
+/* ---------- Sector de propiedades (solo B / G / N) ---------- */
+const COLORES = [
+  { id: '#111111', label: 'Negro' },
+  { id: '#555555', label: 'Gris oscuro' },
+  { id: '#9ca3af', label: 'Gris' },
+  { id: '#e5e7eb', label: 'Gris claro' },
+  { id: '#f4f4f5', label: 'Fondo suave' },
+  { id: '#ffffff', label: 'Blanco' }
+];
+
+const opciones = (lista) => lista.map(v => ({ id: v, label: v }));
+
+const SECTORES = [
+  {
+    name: 'Tamaño', open: true,
+    properties: [
+      { property:'width', type:'select', options:[
+        { id:'auto', label:'Auto' }, { id:'25%', label:'25%' }, { id:'50%', label:'50%' }, { id:'75%', label:'75%' }, { id:'100%', label:'100%' },
+        { id:'120px', label:'120 px' }, { id:'240px', label:'240 px' }, { id:'320px', label:'320 px' }, { id:'480px', label:'480 px' }, { id:'640px', label:'640 px' }, { id:'760px', label:'760 px' }
+      ]},
+      { property:'max-width', type:'select', options:[
+        { id:'none', label:'Sin límite' }, { id:'320px', label:'320 px' }, { id:'480px', label:'480 px' }, { id:'640px', label:'640 px' }, { id:'760px', label:'760 px' }, { id:'960px', label:'960 px' }, { id:'100%', label:'100%' }
+      ]},
+      { property:'min-height', type:'number', units:['px'] },
+      { property:'padding', type:'select', options: opciones(['0','4px','8px','12px','16px','20px','24px','32px']) },
+      { property:'margin', type:'select', options: opciones(['0','4px','8px','12px','16px','20px','24px','32px']) }
+    ]
+  },
+  {
+    name: 'Tipografía', open: true,
+    properties: [
+      { property:'font-size', type:'select', options: opciones(['12px','13px','14px','15px','16px','18px','20px','24px','28px','32px']) },
+      { property:'font-weight', type:'select', options:[
+        { id:'400', label:'Normal' }, { id:'500', label:'Medio' }, { id:'600', label:'Semi' }, { id:'700', label:'Negrita' }, { id:'800', label:'Extra' }
+      ]},
+      { property:'line-height', type:'select', options: opciones(['1.2','1.35','1.45','1.6','1.8']) },
+      { property:'letter-spacing', type:'select', options:[
+        { id:'normal', label:'Normal' }, { id:'.02em', label:'Poco' }, { id:'.04em', label:'Medio' }, { id:'.08em', label:'Mucho' }
+      ]},
+      { property:'text-align', type:'radio', options:[
+        { id:'left', label:'Izq' }, { id:'center', label:'Centro' }, { id:'right', label:'Der' }
+      ]},
+      { property:'text-transform', type:'select', options:[
+        { id:'none', label:'Normal' }, { id:'uppercase', label:'MAYÚSCULAS' }
+      ]}
+    ]
+  },
+  {
+    name: 'Color', open: true,
+    properties: [
+      { property:'color', type:'select', options: COLORES },
+      { property:'background-color', type:'select', options: [{ id:'transparent', label:'Transparente' }].concat(COLORES) }
+    ]
+  },
+  {
+    name: 'Borde', open: false,
+    properties: [
+      { property:'border-width', type:'number', units:['px'] },
+      { property:'border-style', type:'select', options: opciones(['none','solid','dashed','dotted']) },
+      { property:'border-color', type:'select', options: COLORES },
+      { property:'border-radius', type:'number', units:['px'] }
+    ]
+  },
+  {
+    name: 'Orden', open: false,
+    properties: [
+      { property:'display', type:'select', options: opciones(['block','flex','inline-block','inline','none']) },
+      { property:'flex-direction', type:'select', options: opciones(['row','column','row-reverse','column-reverse']) },
+      { property:'gap', type:'select', options: opciones(['0','4px','8px','10px','12px','16px','20px','24px']) },
+      { property:'align-items', type:'select', options: opciones(['stretch','flex-start','center','flex-end']) },
+      { property:'justify-content', type:'select', options: opciones(['flex-start','center','flex-end','space-between']) }
+    ]
+  }
+];
+
+/* ---------- Etiquetas en español para las propiedades ---------- */
+const ETIQUETAS_ES = {
+  'width':'Ancho', 'max-width':'Ancho máximo', 'min-height':'Alto mínimo', 'padding':'Espaciado interno', 'margin':'Espaciado externo',
+  'font-size':'Tamaño', 'font-weight':'Peso', 'line-height':'Interlínea', 'letter-spacing':'Espaciado letras', 'text-align':'Alineación', 'text-transform':'Mayúsculas',
+  'color':'Color de texto', 'background-color':'Fondo',
+  'border-width':'Grosor', 'border-style':'Estilo', 'border-color':'Color', 'border-radius':'Redondeo',
+  'display':'Mostrar', 'flex-direction':'Dirección', 'gap':'Separación', 'align-items':'Alinear', 'justify-content':'Distribuir'
+};
+
+/* ---------- Editor ---------- */
+const editor = grapesjs.init({
+  container: '#gjs',
+  height: '100%',
+  width: '100%',
+  fromElement: false,
+  showOffsets: true,
+  noticeOnUnload: false,
+  storageManager: {
+    id: 'dtup-editor',
+    type: 'local',
+    autosave: true,
+    autoload: true,
+    stepsBeforeSave: 1,
+    options: { local: { key: 'dtup-editor-project', checkLocal: true } }
+  },
+  panels: { defaults: [] },
+  blockManager: { appendTo: '#blocks', blocks: BLOQUES },
+  layerManager: { appendTo: '#layers', sortable: true, showWrapper: false },
+  styleManager: { appendTo: '#styles', sectors: SECTORES },
+  deviceManager: {
+    devices: [
+      { name: 'Escritorio', width: '' },
+      { name: 'Celular', width: '375px', widthMedia: '480px' }
+    ]
+  },
+  canvas: { css: 'body{background:#fff}' },
+  i18n: {
+    locale: 'es',
+    messages: {
+      es: {
+        styleManager: {
+          properties: ETIQUETAS_ES,
+          empty: 'Elegí un elemento en la pantalla para editar sus propiedades.'
+        }
+      },
+      en: {}
+    }
+  }
+});
+
+/* ---------- Lienzo: CSS base dentro del iframe ---------- */
+function inyectarBase() {
+  const doc = editor.Canvas.getDocument();
+  if (!doc || doc.getElementById('dtup-base')) return;
+  const st = doc.createElement('style');
+  st.id = 'dtup-base';
+  st.textContent = BASE_CSS;
+  doc.head.appendChild(st);
+}
+editor.on('load', inyectarBase);
+
+/* ---------- Nombres legibles en el panel de Capas ---------- */
+const NOMBRES_CAPA = {
+  'dt-pantalla':'Pantalla', 'dt-ayuda':'Ayuda empleada', 'dt-h1':'Título principal', 'dt-titulo':'Título', 'dt-texto':'Texto',
+  'dt-card':'Tarjeta producto', 'dt-meta':'Detalle', 'dt-paso':'Paso', 'dt-paso-t':'Título del paso', 'dt-fila':'Fila',
+  'dt-input':'Campo', 'dt-btn':'Botón', 'dt-badge':'Estado', 'dt-pregunta':'¿Borrarlo?', 'dt-label':'Etiqueta',
+  'dt-sep':'Separador', 'dt-nota':'Nota'
+};
+const NOMBRES_TAG = {
+  h1:'Título 1', h2:'Título 2', h3:'Título 3', p:'Párrafo', ol:'Lista', ul:'Lista', li:'Ítem',
+  button:'Botón', input:'Campo', select:'Desplegable', textarea:'Notas', label:'Etiqueta',
+  section:'Sección', article:'Tarjeta', a:'Enlace'
+};
+function nombrarComponente(c) {
+  if (!c) return;
+  if (c.get('type') === 'textnode') {
+    const t = String(c.get('content') || '').trim();
+    c.set('name', t ? '“' + t.slice(0, 30) + (t.length > 30 ? '…' : '') + '”' : 'texto', { silent: true });
+    return;
+  }
+  if (!c.get('tagName')) { c.components().forEach(nombrarComponente); return; }
+  let nombre = '';
+  for (const cls of c.getClasses()) { if (NOMBRES_CAPA[cls]) { nombre = NOMBRES_CAPA[cls]; break; } }
+  if (!nombre) nombre = NOMBRES_TAG[c.get('tagName')] || '';
+  if (nombre) c.set('name', nombre, { silent: true });
+  c.components().forEach(nombrarComponente);
+}
+function nombrarTodo() {
+  nombrarComponente(editor.getWrapper());
+  editor.Layers.render();
+}
+let nombrarTimer;
+function programarNombres() {
+  clearTimeout(nombrarTimer);
+  nombrarTimer = setTimeout(nombrarTodo, 150);
+}
+editor.on('component:add', programarNombres);
+
+/* ---------- Guardado automático: estado visible ---------- */
+const estadoEl = document.getElementById('estado-guardado');
+const estado = (txt) => { estadoEl.textContent = txt; };
+editor.on('storage:start:store', () => estado('Guardando…'));
+editor.on('storage:end:store', () => estado('Guardado ✓ ' + new Date().toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit' })));
+editor.on('storage:error', () => estado('No se pudo guardar'));
+editor.on('update', () => estado('Cambios sin guardar…'));
+
+/* ---------- Selección actual ---------- */
+const selInfo = document.getElementById('sel-info');
+function describir(c) {
+  if (!c) return 'nada seleccionado';
+  const tag = c.get('tagName') || '';
+  const cls = c.getClasses().join('.');
+  const tipo = c.get('type');
+  if (tipo === 'textnode') return 'texto';
+  if (!tag) return tipo || 'elemento';
+  return tag + (cls ? '.' + cls.split('.')[0] : '');
+}
+editor.on('component:selected', (c) => { selInfo.textContent = describir(c); });
+editor.on('component:deselected', () => { selInfo.textContent = 'nada seleccionado'; });
+
+/* ---------- Aviso flotante ---------- */
+let avisoTimer;
+function aviso(msg, tipo) {
+  const el = document.getElementById('aviso');
+  el.textContent = msg;
+  el.className = 'aviso on' + (tipo ? ' ' + tipo : '');
+  clearTimeout(avisoTimer);
+  avisoTimer = setTimeout(() => { el.className = 'aviso'; }, 2800);
+}
+
+/* ---------- Plantillas ---------- */
+function aplicarPlantilla(key, silencioso) {
+  const p = PLANTILLAS[key];
+  if (!p) return;
+  if (!silencioso && !confirm('Se reemplaza lo que hay en la pantalla por la plantilla "' + p.nombre + '". ¿Seguir?')) return;
+  editor.setComponents(p.html);
+  editor.setStyle('');
+  document.getElementById('plantilla-actual').textContent = 'Plantilla: ' + p.nombre;
+  programarNombres();
+  editor.store();
+  if (!silencioso) aviso('Plantilla aplicada: ' + p.nombre);
+}
+
+const modal = document.getElementById('modal-plantillas');
+function abrirModal() {
+  const grid = document.getElementById('modal-grid');
+  grid.innerHTML = '';
+  Object.entries(PLANTILLAS).forEach(([key, p]) => {
+    const card = document.createElement('button');
+    card.className = 'plantilla-card';
+    const b = document.createElement('b'); b.textContent = p.nombre;
+    const sp = document.createElement('span'); sp.textContent = p.detalle;
+    const em = document.createElement('em'); em.textContent = p.preview;
+    card.append(b, sp, em);
+    card.addEventListener('click', () => { cerrarModal(); aplicarPlantilla(key); });
+    grid.appendChild(card);
+  });
+  modal.classList.add('on');
+}
+function cerrarModal() { modal.classList.remove('on'); }
+modal.addEventListener('click', (e) => { if (e.target === modal) cerrarModal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarModal(); });
+
+/* ---------- Exportar ---------- */
+function pantallaCompleta() {
+  const css = BASE_CSS + '\n' + (editor.getCss() || '');
+  return '<!DOCTYPE html>\n<html lang="es-AR">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Pantalla DTup</title>\n<style>\n' + css + '\n</style>\n</head>\n<body>\n' + editor.getHtml() + '\n</body>\n</html>';
+}
+
+function abrirPantalla() {
+  const html = pantallaCompleta();
+  const w = window.open('', '_blank');
+  if (!w) { aviso('Permití las ventanas emergentes para abrir la pantalla.', 'mal'); return; }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
+function descargarHtml() {
+  const blob = new Blob([pantallaCompleta()], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'pantalla-dtup.html';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  aviso('HTML descargado.');
+}
+
+/* ---------- Definiciones en texto ---------- */
+function caminar(c, depth, out) {
+  const type = c.get('type');
+  const tag = c.get('tagName');
+  const pad = '  '.repeat(depth);
+  if (type === 'textnode') {
+    const t = String(c.get('content') || '').trim();
+    if (t) out.push(pad + '"' + t + '"');
+    return;
+  }
+  if (!tag) { c.components().forEach(ch => caminar(ch, depth, out)); return; }
+  const cls = c.getClasses().join('.');
+  const estilo = c.getStyle();
+  const oculto = estilo.display === 'none' ? ' [OCULTO]' : '';
+  let linea = pad + '- ' + tag + (cls ? '.' + cls : '') + oculto;
+  const texto = c.components()
+    .filter(ch => ch.get('type') === 'textnode')
+    .map(ch => String(ch.get('content') || '').trim())
+    .filter(Boolean)
+    .join(' ');
+  if (texto) linea += ': "' + texto.slice(0, 160) + '"';
+  const st = Object.entries(estilo).map(([k, v]) => k + ': ' + v).join('; ');
+  if (st) linea += ' { ' + st + ' }';
+  out.push(linea);
+  c.components().forEach(ch => caminar(ch, depth + 1, out));
+}
+
+function definiciones() {
+  const out = [];
+  out.push('DEFINICIONES DTUP — pantalla editada');
+  out.push('Fecha: ' + new Date().toLocaleString('es-AR'));
+  out.push('Origen: prototipo-editor.html (editor visual)');
+  out.push('');
+  out.push('ESTRUCTURA Y TEXTOS:');
+  caminar(editor.getWrapper(), 0, out);
+  out.push('');
+  out.push('ESTILOS PROPIOS (CSS):');
+  out.push(editor.getCss() || '(sin estilos propios)');
+  return out.join('\n');
+}
+
+async function copiarTexto(texto) {
+  try {
+    await navigator.clipboard.writeText(texto);
+    return true;
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = texto;
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+}
+
+async function copiarDefiniciones() {
+  const ok = await copiarTexto(definiciones());
+  aviso(ok ? 'Definiciones copiadas. Pegalas en el chat con Ly.' : 'No se pudo copiar. Usá “Descargar HTML”.', ok ? '' : 'mal');
+}
+
+/* ---------- Restablecer ---------- */
+function restablecer() {
+  if (!confirm('Se borran los cambios guardados en este navegador y vuelve la pantalla inicial. ¿Seguir?')) return;
+  Object.keys(localStorage).filter(k => k.indexOf('dtup-editor') === 0).forEach(k => localStorage.removeItem(k));
+  location.reload();
+}
+
+/* ---------- Vista previa ---------- */
+function alternarPrevia() {
+  const app = document.getElementById('app');
+  const on = app.classList.toggle('previa');
+  document.querySelector('[data-action="previa"]').textContent = on ? 'Volver a editar' : 'Vista previa';
+}
+
+/* ---------- Barra: acciones ---------- */
+document.querySelectorAll('[data-action]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const accion = btn.dataset.action;
+    if (accion === 'plantillas') abrirModal();
+    else if (accion === 'cerrar-modal') cerrarModal();
+    else if (accion === 'previa') alternarPrevia();
+    else if (accion === 'deshacer') editor.UndoManager.undo();
+    else if (accion === 'rehacer') editor.UndoManager.redo();
+    else if (accion === 'copiar') copiarDefiniciones();
+    else if (accion === 'descargar') descargarHtml();
+    else if (accion === 'abrir') abrirPantalla();
+    else if (accion === 'reset') restablecer();
+  });
+});
+
+/* ---------- Pestañas izquierda ---------- */
+document.querySelectorAll('[data-tab]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b === btn));
+    document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === btn.dataset.tab));
+  });
+});
+
+/* ---------- Dispositivo ---------- */
+document.querySelectorAll('#dispositivos [data-device]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#dispositivos [data-device]').forEach(b => b.classList.toggle('on', b === btn));
+    editor.setDevice(btn.dataset.device);
+  });
+});
+
+/* ---------- Primera vez: plantilla completa ---------- */
+editor.onReady(() => {
+  if (!localStorage.getItem('dtup-editor-project')) {
+    aplicarPlantilla('completo', true);
+    document.getElementById('plantilla-actual').textContent = 'Plantilla: ' + PLANTILLAS.completo.nombre;
+  }
+});
+</script>
+</body>
+</html>

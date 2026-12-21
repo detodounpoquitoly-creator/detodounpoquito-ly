@@ -531,7 +531,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
           <div className="min-w-0 text-xs text-muted">
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={siRet} onChange={(e) => { setSiRet(e.target.checked); if (!e.target.checked) setRetencion("0"); }} />Retención (Sí/No)</label>
             {siRet && <input className={`${numInput} mt-1 w-full`} value={retencion} onChange={(e) => setRetencion(e.target.value)} inputMode="decimal" aria-invalid={retSinImporte} placeholder="Importe (obligatorio si es Sí)" title="La retención no suma al total del comprobante" />}
-            {retSinImporte && <p className="mt-1 text-xs text-accent">Si marcás Sí, cargá el importe (mayor a 0).</p>}
+            {retSinImporte && <p className="mt-1 text-xs font-semibold text-neutral-900 dark:text-neutral-100">Si marcás Sí, cargá el importe (mayor a 0).</p>}
           </div>
           <label className="min-w-0 text-xs font-semibold text-fg @md:col-span-3 @4xl:col-span-4">Total{ctaCte ? " *" : ""}
             <input className={`${numInput} w-full bg-hover text-base font-semibold`} value={total} onChange={(e) => setTotal(e.target.value)} inputMode="decimal" />
@@ -549,10 +549,10 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <div className="rounded-xl border border-line bg-panel p-3">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Documento</p>
           {imagenUrl.includes(".pdf") ? (
-            <iframe src={imagenUrl} className="h-[520px] w-full rounded border border-line" />
+            <iframe src={imagenUrl} className="h-[75dvh] min-h-[480px] w-full rounded border border-line" />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={imagenUrl} alt="Comprobante" className="mx-auto max-h-[420px] rounded" />
+            <img src={imagenUrl} alt="Comprobante" className="mx-auto max-h-[75dvh] w-full rounded object-contain" />
           )}
           <a href={imagenUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm underline">Abrir original</a>
         </div>
@@ -562,93 +562,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         {catalogo.map((p) => <option key={p.id_producto} value={`${p.nombre} #${p.id_producto}`} />)}
       </datalist>
 
-      <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
-        <table className="w-full text-sm">
-          <thead className="bg-hover">
-            <tr className="text-left">
-              <th className="p-2">Producto / descripción</th>
-              <th className="p-2 text-right">Stock</th>
-              <th className="p-2 text-right">Cant.</th>
-              <th className="p-2 text-right" title="Unidades de stock por cada unidad facturada">Factor</th>
-              <th className="p-2 text-right">Precio</th>
-              <th className="p-2 text-right">Dto %</th>
-              <th className="p-2 text-right" title="Segundo descuento: se resta del costo base, igual que D-01">Dto2 %</th>
-              <th className="p-2 text-right" title="Tercer descuento (promo ocasional): se aplica sobre el costo ya descontado">Dto3 %</th>
-              <th className="p-2 text-right">IVA %</th>
-              <th className="p-2 text-right">Importe</th>
-              <th className="p-2 text-right">IVA $</th>
-              <th className="p-2 text-right">P.IIBB</th>
-              <th className="p-2 text-right">P.IVA</th>
-              <th className="p-2 text-right">Costo actual</th>
-              <th className="p-2 text-right">Costo comp.</th>
-              <th className="p-2 text-right">Dif.</th>
-              <th className="p-2 text-right">Costo</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filas.map((f, idx) => {
-              const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
-              // Costo comp. = X (sin descuento, sin IVA, sin percepciones). Regla única en lib/costo-renglon.ts.
-              const dtoX = descuentoDeRenglon(comoRenglon(f));
-              // Con D-02/D-03 el importe ya trae todos los descuentos: X por unidad de stock = precio / factor.
-              const unitario = f.dto2 > 0 || f.dto3 > 0 ? r2(f.precio / (f.factor || 1)) : costoXDeRenglon(comoRenglon(f));
-              // Sin precio (0) no hay costo que comparar ni aplicar.
-              const dif = unitario > 0 && actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
-              return (
-                <tr key={f.id_item} className="border-t border-line">
-                  <td className="p-2">
-                    <ProductoInput className={`${input} min-w-64 font-medium`} etiqueta={`Producto del renglón ${f.id_item}`} id={f.id_producto} nombre={f.id_producto ? nombreProd.get(f.id_producto) ?? "Producto" : ""} onElegir={(id) => setDato(f.id_item, { id_producto: id })} onEscanear={() => setEscaner(f.id_item)} />
-                    <input className={`${input} mt-1 text-xs`} aria-label={`Descripción del renglón ${f.id_item}`} value={f.descripcion} maxLength={250} onChange={(e) => setDato(f.id_item, { descripcion: e.target.value })} />
-                  </td>
-                  <td className="p-2 text-right tabular-nums">{f.id_producto ? stockProd.get(f.id_producto) ?? "—" : "—"}</td>
-                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Cantidad" valor={f.cantidad} onValor={(v) => setFila(f.id_item, "cantidad", v)} /></td>
-                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Factor" valor={f.factor} onValor={(v) => setFila(f.id_item, "factor", v)} /></td>
-                  <td className="p-2"><NumeroInput className={`${numInput} w-28`} aria-label="Precio" valor={f.precio} onValor={(v) => setFila(f.id_item, "precio", v)} /></td>
-                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Descuento %" valor={f.dto} onValor={(v) => setFila(f.id_item, "dto", v)} /></td>
-                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Descuento 2 %" valor={f.dto2} onValor={(v) => setFila(f.id_item, "dto2", v)} /></td>
-                  <td className="p-2"><NumeroInput className={`${numInput} w-[60px]`} aria-label="Descuento 3 %" valor={f.dto3} onValor={(v) => setFila(f.id_item, "dto3", v)} /></td>
-                  <td className="p-2"><select className={`${numInput} w-24`} value={String(f.iva)} onChange={(e) => setFila(f.id_item, "iva", e.target.value)} title="IVA del renglón: No (0%) o Sí con su alícuota">{[0, 10.5, 21, 27].includes(f.iva) ? null : <option value={String(f.iva)}>Sí {f.iva}%</option>}<option value="0">No</option><option value="10.5">Sí 10,5%</option><option value="21">Sí 21%</option><option value="27">Sí 27%</option></select></td>
-                  <td className="p-2"><NumeroInput className={`${numInput} w-28 font-semibold`} aria-label="Importe" valor={f.importe} onValor={(v) => setFila(f.id_item, "importe", v)} /></td>
-                  <td className="p-2 text-right">{money(r2(f.importe * f.iva / 100))}</td>
-                  <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iibb`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iibb", "0"); }} />Sí</label>{(siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iibb ?? 0} onChange={(e) => setPerc(f.id_item, "iibb", e.target.value)} inputMode="decimal" title="Percepción IIBB de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iibb ?? 0) > 0)} />}</td>
-                  <td className="p-2"><label className="mb-1 flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)} onChange={(e) => { setSiPerc((m) => ({ ...m, [`${f.id_item}:iva`]: e.target.checked })); if (!e.target.checked) setPerc(f.id_item, "iva", "0"); }} />Sí</label>{(siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0)) && <input className={`${numInput} w-20`} value={perc[idx]?.iva ?? 0} onChange={(e) => setPerc(f.id_item, "iva", e.target.value)} inputMode="decimal" title="Percepción IVA de este renglón (obligatorio si es Sí)" aria-invalid={!((perc[idx]?.iva ?? 0) > 0)} />}</td>
-                  <td className="p-2 text-right">{actual != null && actual > 0 ? money(actual) : "—"}</td>
-                  <td className="p-2 text-right font-semibold">{money(unitario)}</td>
-                  <td className={`p-2 text-right ${dif == null ? "text-muted" : dif > 0 ? "text-accent" : "text-neutral-600"}`}
-                    title={`Costo comp. = X (sin descuento, sin IVA): ${money(unitario)}
-Importe ${money(f.importe)} ÷ (1 − ${dtoX > 0 ? dtoX + "%" : "0%"} de descuento) ÷ ${f.cantidad} ÷ factor ${f.factor}
-Costo actual (costo base): ${actual != null && actual > 0 ? money(actual) : "—"}
-Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
-                    {dif == null ? "—" : `${dif > 0 ? "+" : ""}${dif.toFixed(1)}%`}
-                  </td>
-                  <td className="p-2 text-right">
-                    {f.id_producto !== original.get(f.id_item)?.id_producto ? (
-                      <span className="text-xs text-muted">guardá primero</span>
-                    ) : !(unitario > 0) ? (
-                      <span className="text-xs text-muted">sin precio</span>
-                    ) : actual != null && f.id_producto && (actual <= 0 || Math.abs(actual - unitario) > 0.01) ? (
-                      <button
-                        type="button"
-                        onClick={() => aplicarCosto(f.id_item, unitario)}
-                        disabled={aplicando !== null}
-                        className="rounded border border-line px-2 py-1 text-xs font-semibold hover:bg-hover disabled:opacity-40"
-                        title={`Aplicar ${money(unitario)} como costo de ${nombreProd.get(f.id_producto) ?? "el producto"}`}
-                      >
-                        {aplicando === f.id_item ? "…" : "Actualizar"}
-                      </button>
-                    ) : (
-                      <span className="text-xs text-muted">al día</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* En celular, cada renglón es una tarjeta con los campos a la vista. */}
-      <ul className="space-y-3 md:hidden">
+      {/* Cada renglón es una tarjeta a todo el ancho: todos los campos a la vista, sin scroll de costado. */}
+      <ul className="space-y-3">
         {filas.map((f, idx) => {
           const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
           const dtoX = descuentoDeRenglon(comoRenglon(f));
@@ -676,7 +591,7 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
                 <label className="block text-xs">
                   <span className="mb-0.5 block font-semibold text-muted">Cantidad</span>
                   <NumeroInput className={`${numInput} w-full`} aria-label="Cantidad" valor={f.cantidad} onValor={(v) => setFila(f.id_item, "cantidad", v)} />
@@ -777,7 +692,7 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
                     {money(unitario)}
                   </b>
                   {dif != null && (
-                    <span className={dif > 0 ? "text-accent" : "text-neutral-600"}>
+                    <span className={dif > 0 ? "font-bold text-neutral-900 dark:text-neutral-100" : "text-neutral-600"}>
                       {" "}· Dif. {dif > 0 ? "+" : ""}{dif.toFixed(1)}%
                     </span>
                   )}
@@ -892,10 +807,10 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
         <p>Suma de ítems: <b>{money(sumaItems)}</b> / Subtotal: <b>{money(subtotalN)}</b>{" "}
           {filas.length === 0
             ? <span className="font-bold text-muted">sin renglones cargados</span>
-            : <span className={okItems ? "font-bold text-neutral-600" : "font-bold text-accent"}>{okItems ? "CUADRA" : "NO CUADRA"}</span>}
+            : <span className={okItems ? "font-bold text-neutral-600" : "font-bold text-neutral-900 dark:text-neutral-100"}>{okItems ? "CUADRA" : "NO CUADRA"}</span>}
           {cuadre.excluyeBonificaciones && <span className="text-xs text-muted"> (sin las bonificaciones de {money(cuadre.bonificaciones)}; el subtotal del papel las deja afuera)</span>}</p>
         <p>Subtotal{dtoGeneral > 0 ? ` − descuento general ${money(dtoGeneral)}` : ""} + IVA + percepciones: <b>{money(totalCalc)}</b> / Total: <b>{money(totalN)}</b>{" "}
-          <span className={okTotal ? "font-bold text-neutral-600" : "font-bold text-accent"}>{okTotal ? "CUADRA" : "NO CUADRA"}</span></p>
+          <span className={okTotal ? "font-bold text-neutral-600" : "font-bold text-neutral-900 dark:text-neutral-100"}>{okTotal ? "CUADRA" : "NO CUADRA"}</span></p>
       </div>
       <p className="text-xs text-muted">Regla del descuento: el subtotal ya viene con los descuentos de los renglones. Si escribís un Descuento (el total del comprobante), sólo se resta lo que supera a esos descuentos, así no se resta dos veces. Las retenciones no suman. No cambia costos. Las bonificaciones (Dto 99,99%) a veces quedan fuera del subtotal del papel y a veces adentro: el cuadre acepta las dos lecturas y lo avisa.</p>
 
@@ -903,18 +818,18 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
 
       {/* Barra de acciones: queda pegada abajo mientras se recorre el comprobante, así no hay que
           volver al final para guardar o aplicar. En el celular los botones se acomodan en dos filas. */}
-      <div className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-panel/95 px-3 py-2 shadow-[0_-6px_16px_rgba(0,0,0,0.06)] backdrop-blur">
+      <div className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 shadow-[0_-6px_16px_rgba(0,0,0,0.12)] dark:bg-neutral-950">
         <button onClick={guardar} disabled={busy !== ""} className="rounded-lg border border-line px-3 py-1.5 text-sm font-semibold disabled:opacity-40">
           {busy === "guardar" ? "Guardando…" : "Guardar cambios"}
         </button>
         <button onClick={confirmarDatos} disabled={aprobado || estado === "CARGADO" || faltaTotal || faltaNumero || busy !== ""}
           title="Paso 1: confirma los requeridos (proveedor, fecha, tipo, número, fecha del comprobante y total). No aplica efectos."
-          className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-fg disabled:opacity-40">
+          className="rounded-lg bg-neutral-900 px-3 py-2 text-sm font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900 disabled:opacity-40">
           {estado === "CARGADO" ? "Datos confirmados ✓" : "1 · Confirmar datos"}
         </button>
         <button onClick={aplicarEfectos} disabled={aprobado || estado !== "CARGADO" || busy !== ""}
           title="Paso 2: Aprobar = SÍ. Aplica cuenta, stock y costo según la regla del proveedor para este tipo. Solo con los datos confirmados."
-          className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-fg disabled:opacity-40">
+          className="rounded-lg bg-neutral-900 px-3 py-2 text-sm font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900 disabled:opacity-40">
           {busy === "aprobar" ? "Aplicando…" : "2 · Aplicar efectos"}
         </button>
         {aprobado && (
@@ -944,7 +859,7 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
             <p>Se aplican solos los costos que suben y los nuevos (costo base sin descuento ni IVA). Los que bajan no se aplican: decidilos después con el botón Actualizar de cada renglón. No modifica comprobantes ni historial anteriores.</p>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" autoFocus onClick={cancelarEfectos} className="rounded-lg border border-line px-4 py-2 font-semibold">Cancelar (no aplicar nada)</button>
-              <button type="button" onClick={() => enviarEfectos()} className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-fg">Aprobar</button>
+              <button type="button" onClick={() => enviarEfectos()} className="rounded-lg bg-neutral-900 px-4 py-2 font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900">Aprobar</button>
             </div>
           </div>
         </div>
@@ -1021,7 +936,7 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
               </ul>
             )}
             {corr.bloqueos.length > 0 && (
-              <ul className="space-y-1 text-xs font-semibold text-accent">
+              <ul className="space-y-1 text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                 {corr.bloqueos.map((b, i) => <li key={i}>{b}</li>)}
               </ul>
             )}
@@ -1031,11 +946,11 @@ Descuento del renglón: ${dtoX > 0 ? dtoX + "%" : "0% (sin descuento)"}`}>
               <textarea className={`${input} min-h-16`} value={motivo} onChange={(e) => setMotivo(e.target.value)} disabled={corrBusy}
                 placeholder="Por qué se corrigen los efectos (queda en la auditoría)" />
             </label>
-            {corrMsg && <p role="status" className="font-semibold text-accent">{corrMsg}</p>}
+            {corrMsg && <p role="status" className="font-semibold text-neutral-900 dark:text-neutral-100">{corrMsg}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" autoFocus onClick={() => setCorr(null)} disabled={corrBusy} className="rounded-lg border border-line px-4 py-2 font-semibold disabled:opacity-40">Cancelar</button>
               <button type="button" onClick={corregirEfectos} disabled={corrBusy || corr.bloqueado}
-                className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-fg disabled:opacity-40">
+                className="rounded-lg bg-neutral-900 px-4 py-2 font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900 disabled:opacity-40">
                 {corrBusy ? "Corrigiendo…" : "Corregir efectos"}
               </button>
             </div>

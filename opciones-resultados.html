@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resultados visuales — HTML vs Miro MCP | DTup</title>
+<style>
+  :root{--bg:#f7f7f8;--panel:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7;--bad:#b91c1c;--accent:#2563eb}
+  @media(prefers-color-scheme:dark){:root{--bg:#0b0d12;--panel:#141821;--fg:#e5e7eb;--muted:#9ca3af;--line:#263041;--ok:#4ade80;--okbg:#052e16;--warn:#fbbf24;--warnbg:#3a2703;--accent:#60a5fa}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 16px 64px}
+  h1{font-size:28px;margin:0 0 6px} h2{font-size:19px;margin:32px 0 10px} p.lead{color:var(--muted);margin:0 0 18px}
+  .verdict{background:var(--okbg);border:1px solid var(--ok);border-radius:14px;padding:16px 18px}
+  .verdict strong{font-size:17px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:16px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card h3{margin:0 0 6px;font-size:16px}.card p{margin:4px 0;color:var(--muted);font-size:14px}
+  .badge{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--okbg);color:var(--ok)}
+  .badge.warn{background:var(--warnbg);color:var(--warn)} .badge.bad{background:#fee2e2;color:var(--bad)}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:12px;overflow:hidden;font-size:14px}
+  th,td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+  th{background:var(--panel)} td:first-child{font-weight:700;white-space:nowrap}
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+  code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px}
+  pre{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto}
+  a{color:var(--accent)} .muted{color:var(--muted);font-size:13px} ul{margin:6px 0;padding-left:20px} li{margin:4px 0}
+  @media(max-width:640px){td:first-child{white-space:normal} h1{font-size:23px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Ver resultados: HTML local vs Miro MCP</h1>
+  <p class="lead">Para DTup (diagramas de procesos, costos, stock, auditorías). Revisado el 11/12/2026 contra la documentación y precios oficiales de Miro.</p>
+
+  <div class="verdict">
+    <strong>Recomendación rápida y barata: HTML local (esta página).</strong><br>
+    $0, sin cuenta, sin límite de resultados, se ve al instante en este panel y queda versionable en el repo.
+    Miro MCP solo vale la pena si vas a <strong>colaborar en vivo sobre un lienzo</strong> con otra persona.
+  </div>
+
+  <div class="cards">
+    <section class="card">
+      <h3>1 · HTML local <span class="badge">MEJOR OPCIÓN</span></h3>
+      <p><strong>Costo:</strong> $0 · <strong>Cuenta:</strong> no · <strong>Límite:</strong> ninguno</p>
+      <p>El agente crea un <code>.html</code> y se abre acá. Ideal para informes, tablas, comparaciones y prototipos.</p>
+    </section>
+    <section class="card">
+      <h3>2 · Miro MCP (gratis) <span class="badge warn">LIMITADO</span></h3>
+      <p><strong>Costo:</strong> $0 · <strong>Cuenta:</strong> sí, OAuth tuyo</p>
+      <p>3 tableros editables, 100 llamadas MCP/día y 10 créditos de IA/mes. El agente crea diagramas/tablas en el tablero.</p>
+    </section>
+    <section class="card">
+      <h3>3 · Mermaid / draw.io / Excalidraw <span class="badge">GRATIS</span></h3>
+      <p><strong>Costo:</strong> $0 · <strong>Cuenta:</strong> no (draw.io / Excalidraw web)</p>
+      <p>Mermaid = diagrama como texto, versionable en Git. draw.io = diagramas técnicos. Excalidraw = boceto rápido.</p>
+    </section>
+  </div>
+
+  <h2>Comparación</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Criterio</th><th>HTML local</th><th>Miro MCP gratis</th><th>Miro pago</th><th>Mermaid + HTML</th></tr></thead>
+    <tbody>
+      <tr><td>Costo</td><td>$0</td><td>$0</td><td>Starter US$8 / miembro/mes · Business US$20</td><td>$0</td></tr>
+      <tr><td>Velocidad para ver un resultado</td><td>⭐⭐⭐⭐⭐ inmediata</td><td>⭐⭐ hay que crear cuenta y autorizar OAuth</td><td>⭐⭐ igual setup</td><td>⭐⭐⭐⭐ inmediata</td></tr>
+      <tr><td>Límite de uso</td><td>Sin límite</td><td><strong>100 llamadas MCP/día</strong> · 3 tableros · 10 créditos IA/mes</td><td>Starter 500/día · Business 2.000/día</td><td>Sin límite</td></tr>
+      <tr><td>Colaboración en vivo</td><td>No (compartís el archivo)</td><td>Sí, en el lienzo</td><td>Sí + invitados</td><td>No</td></tr>
+      <tr><td>Historial / versión</td><td>Git</td><td>Historial de Miro</td><td>Sí</td><td>Git</td></tr>
+      <tr><td>Editar a mano</td><td>Código</td><td>Arrastrar en el tablero</td><td>Sí</td><td>Texto</td></tr>
+      <tr><td>Datos sensibles DTup</td><td>Quedan en tu máquina/repo</td><td>Suben a Miro (tu cuenta)</td><td>Idem</td><td>Quedan locales</td></tr>
+      <tr><td>Compatible con OpenCode</td><td>Sí, panel interno</td><td>Sí, MCP remoto manual (ver abajo)</td><td>Sí</td><td>Sí</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">Precios y límites verificados en miro.com/pricing y help.miro.com (Miro MCP Server overview): Free 100 llamadas MCP/día, Starter 500, Business 2.000, Enterprise 10.000.</p>
+
+  <h2>Cuándo conviene cada uno</h2>
+  <ul>
+    <li><strong>HTML local:</strong> informes de costos/stock, auditorías, comparaciones, prototipos de pantallas del panel. <em>Es lo que estás viendo ahora.</em></li>
+    <li><strong>Mermaid:</strong> diagramas de procesos DTup (aprobación de comprobantes, efectos por regla, carga por Drive) que queden guardados con el código.</li>
+    <li><strong>Miro MCP:</strong> sesión de planificación con otra persona, lluvia de ideas, o cuando querés que el agente dibuje y vos muevas piezas en vivo.</li>
+    <li><strong>draw.io / Excalidraw:</strong> diagrama técnico puntual sin cuenta.</li>
+  </ul>
+
+  <h2>Si igual querés Miro MCP (cuenta gratis)</h2>
+  <p>La cuenta y el OAuth los tiene que hacer <strong>vos</strong> (tu mail/contraseña). Son 3 pasos:</p>
+  <ol>
+    <li>Crear cuenta gratis en <a href="https://miro.com/app/">miro.com/app</a> (plan Free: 3 tableros editables).</li>
+    <li>Agregar el MCP remoto en tu cliente MCP (OpenCode / Claude Code / Cursor / VS Code):</li>
+  </ol>
+  <pre>{
+  "mcpServers": {
+    "miro-mcp": {
+      "url": "https://mcp.miro.com/",
+      "disabled": false,
+      "autoApprove": []
+    }
+  }
+}</pre>
+  <ol start="3">
+    <li>Tocar <strong>Connect</strong> y autorizar con OAuth 2.1 en Miro, eligiendo el equipo correcto. Recién ahí el agente puede crear/leer tableros.</li>
+  </ol>
+  <p class="muted">OpenCode no está en la lista oficial de plugins de Miro (Claude.ai, Claude Code, Cursor, ChatGPT/Codex, VS Code, Gemini CLI), pero la conexión manual por JSON con <code>https://mcp.miro.com/</code> es el camino documentado para otros clientes MCP.</p>
+
+  <h2>Veredicto para tu uso (DTup, solo/abastecimiento)</h2>
+  <ul>
+    <li><strong>Empezá con HTML + Mermaid: $0, ya funciona, cero fricción.</strong></li>
+    <li>Sumá Miro gratis solo si surge una sesión colaborativa: con 100 llamadas/día alcanza para probar, pero un diagrama grande puede gastarlas enseguida.</li>
+    <li>No pagues Miro ($8–20/mes por miembro) salvo que lo uses seguido con más gente.</li>
+  </ul>
+
+  <h2>Fuentes oficiales</h2>
+  <ul>
+    <li><a href="https://help.miro.com/hc/en-us/articles/31624028247058-Miro-MCP-Server-overview">Miro MCP Server overview — Help Center</a></li>
+    <li><a href="https://miro.com/pricing/">Miro Pricing</a></li>
+    <li><a href="https://developers.miro.com/docs/connecting-to-miro-mcp">Connecting to Miro MCP — JSON manual</a></li>
+  </ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTIPO para definir — Relevamiento local</title>
+<style>
+  :root{--bg:#f7f7f8;--panel:#fff;--fg:#111827;--muted:#6b7280;--line:#e5e7eb;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7;--bad:#b91c1c;--badbg:#fee2e2;--accent:#2563eb}
+  @media(prefers-color-scheme:dark){:root{--bg:#0b0d12;--panel:#141821;--fg:#e5e7eb;--muted:#9ca3af;--line:#263041;--ok:#4ade80;--okbg:#052e16;--badbg:#2a0a0a;--accent:#60a5fa}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+  .wrap{max-width:980px;margin:0 auto;padding:22px 14px 64px}
+  h1{font-size:24px;margin:0 0 6px} h2{font-size:18px;margin:30px 0 10px}
+  .banner{background:var(--warnbg);border:1.5px dashed var(--warn);border-radius:14px;padding:12px 15px;font-weight:600;font-size:14px}
+  .lead{color:var(--muted);font-size:14px}
+  .barra{position:sticky;top:0;z-index:5;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-weight:800;font-size:15px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0}
+  .card h3{margin:0 0 2px;font-size:17px}
+  .meta{color:var(--muted);font-size:13px}
+  .paso{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+  .paso-t{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+  .fila{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .fila input[type=number]{width:120px}
+  input,select,textarea{border:1px solid var(--line);border-radius:10px;padding:10px 11px;background:var(--panel);color:var(--fg);font-size:15px;min-height:44px}
+  input[type=text],input[type=url],input[type=password],select{flex:1;min-width:180px}
+  textarea{width:100%;min-height:64px}
+  button{border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:10px;padding:10px 16px;font-weight:800;min-height:44px;cursor:pointer;font-size:14px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+  button.okbtn{background:var(--ok);border-color:var(--ok);color:#fff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .badge{display:inline-block;font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:var(--okbg);color:var(--ok)}
+  .badge.gris{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+  .pregunta-borrar{background:var(--badbg);border:1px solid var(--bad);border-radius:12px;padding:12px}
+  .pregunta-borrar p{margin:0 0 10px;font-weight:800;font-size:16px}
+  .modos{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+  .modos button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+  .sub{display:none}.sub.on{display:block}
+  .sub label{font-size:12px;font-weight:700;display:block;margin:8px 0 3px}
+  .estado{font-size:13px;font-weight:800}.ok{color:var(--ok)}.falta{color:var(--bad)}.pend{color:var(--muted)}
+  .nota{font-size:13px;color:var(--muted)}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Prototipo para ver, editar y definir — Relevamiento local</h1>
+  <div class="banner">⚠ PROTOTIPO HTML — datos de ejemplo, no es el sistema real y no guarda nada definitivo. Fácil, rápido y práctico: para resolver en los momentos sin clientes de mostrador, como responsabilidad diaria. Recién con tu OK se pasa a código real.</div>
+  <p class="lead">Por cada producto: contar cuántos (confirmar/editar) → si es 0, ¿confirmás borrarlo? → si no se borra, proveedor de ingreso → búsqueda de costo (proveedor / web / lista) → notas.</p>
+
+  <div class="barra" id="resumen">Resueltos: 0 de 3</div>
+  <div id="lista"></div>
+
+  <h2>✏️ Definir / editar (decidís vos antes del código real)</h2>
+  <div class="card">
+    <label class="paso-t">¿Qué textos/botones cambiarías?</label>
+    <textarea id="def-textos" placeholder="Ej.: que el botón diga CONFIRMAR CANTIDAD en vez de Confirmar…"></textarea>
+    <label class="paso-t" style="margin-top:14px">¿Qué campos sobran o faltan?</label>
+    <textarea id="def-campos" placeholder="Ej.: agregar foto · proveedor obligatorio siempre…"></textarea>
+    <label class="paso-t" style="margin-top:14px">¿Qué otra regla querés?</label>
+    <textarea id="def-reglas" placeholder="Ej.: si es 0 y no se borra, igual pedir proveedor para reponer…"></textarea>
+    <div class="fila" style="margin-top:12px">
+      <button class="primary" id="btnCopiar">Copiar mis definiciones</button>
+      <button id="btnLimpiar">Limpiar definiciones</button>
+    </div>
+    <p class="nota" id="copiado"></p>
+    <p class="nota">Las definiciones quedan solo en este navegador hasta que las copies y me las pegás en el chat.</p>
+  </div>
+</main>
+
+<script>
+const EJEMPLOS = [
+  {nombre:"Alimento perro adulto 15 kg — ejemplo", codigo:"1001", stockSistema:0, confirmado:false, web:true,  provSistema:"Distribuidora Ejemplo"},
+  {nombre:"Juguete pelota — ejemplo",              codigo:"1002", stockSistema:5, confirmado:true,  web:true,  provSistema:"Mayorista Ejemplo"},
+  {nombre:"Shampoo mascotas 500 ml — ejemplo",     codigo:"1003", stockSistema:2, confirmado:false, web:false, provSistema:"— sin proveedor cargado —"},
+];
+const PROVS = ["Distribuidora Ejemplo","Mayorista Ejemplo","Proveedor Web SA","PetShop Web Mayorista"];
+const $l = (c,f)=>c.querySelector(`[data-f="${f}"]`);
+const valNum = v => { const t=String(v).trim().replace(",","."); const n=Number(t); return t!==""&&Number.isFinite(n)&&n>=0?n:null; };
+
+function tarjeta(p){
+  const card=document.createElement("article"); card.className="card";
+  card.dataset.confirmada="-1"; card.dataset.decision=""; card.dataset.modo="";
+  card.innerHTML=`
+    <h3>${p.nombre} <span class="meta">(cód. ${p.codigo})</span></h3>
+    <p class="meta">Sistema: stock ${p.stockSistema} ${p.confirmado?"(confirmado)":"(sin confirmar)"} · web: ${p.web?"Sí":"No"} · proveedor sistema: ${p.provSistema}</p>
+
+    <div class="paso">
+      <p class="paso-t">1 · Contar cuántos</p>
+      <div class="fila">
+        <input type="number" min="0" step="any" data-f="cantidad" placeholder="Cantidad real" aria-label="Cantidad real">
+        <button class="primary" data-f="btnConfirmar">Confirmar</button>
+        <button data-f="btnEditar" class="hidden">Editar</button>
+        <span class="badge gris" data-f="badgeCant">Sin contar</span>
+      </div>
+    </div>
+
+    <div class="paso hidden" data-b="borrar">
+      <div class="pregunta-borrar">
+        <p>Stock cero: ¿confirmás BORRARLO?</p>
+        <div class="fila">
+          <button class="danger" data-f="siBorrar">Sí, borrarlo</button>
+          <button data-f="noBorrar">No borrarlo</button>
+          <span class="badge" data-f="decBadge"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="paso hidden" data-b="prov">
+      <p class="paso-t">2 · Proveedor de ingreso</p>
+      <div class="fila">
+        <select data-f="provIngreso" aria-label="Proveedor de ingreso">
+          <option value="">— elegir proveedor —</option>
+          ${PROVS.map(x=>`<option value="${x}">${x}</option>`).join("")}
+          <option value="__noexiste__">No existe</option>
+        </select>
+      </div>
+      <div class="fila hidden" data-b="provNuevo" style="margin-top:8px">
+        <input type="text" data-f="provNuevo" placeholder="Nombre del proveedor que no existe" aria-label="Nombre del proveedor nuevo">
+      </div>
+    </div>
+
+    <div class="paso hidden" data-b="costo">
+      <p class="paso-t">3 · Búsqueda de costo</p>
+      <div class="modos" role="group" aria-label="Dónde buscar el costo">
+        <button data-f="modoProveedor" aria-pressed="false">Proveedor</button>
+        <button data-f="modoWeb" aria-pressed="false">Web</button>
+        <button data-f="modoLista" aria-pressed="false">Lista</button>
+      </div>
+
+      <div class="sub" data-b="subProveedor">
+        <label>PROVEEDOR: NOMBRE</label>
+        <input type="text" data-f="provNombre" list="provs" placeholder="Nombre del proveedor donde se busca el costo">
+      </div>
+
+      <div class="sub" data-b="subWeb">
+        <label>WEB: DIRECCIÓN DE ENLACE</label>
+        <input type="url" data-f="webLink" placeholder="https://…">
+        <label>WEB: USUARIO</label>
+        <input type="text" data-f="webUsuario" placeholder="Usuario de la web del proveedor">
+        <label>WEB: CLAVE</label>
+        <input type="password" data-f="webClave" placeholder="Clave (solo en esta pantalla)">
+      </div>
+
+      <div class="sub" data-b="subLista">
+        <label>LISTA: CARGAR ARCHIVO</label>
+        <input type="file" data-f="listaArchivo" accept=".csv,.txt,.pdf,.xlsx,.xls">
+        <label>LISTA: COMPARTIR LINK</label>
+        <input type="url" data-f="listaLink" placeholder="https://… (link de la lista)">
+        <div class="fila" style="margin-top:10px">
+          <input type="text" data-f="listaDrive" placeholder="Buscar en Drive: nombre de la lista…" aria-label="Buscar en Drive">
+          <button data-f="btnDrive">Buscar en Drive</button>
+        </div>
+        <p class="nota" data-f="driveResult"></p>
+        <label class="fila" style="margin-top:8px;font-size:14px;font-weight:700;text-transform:none;letter-spacing:0">
+          <input type="checkbox" data-f="listaVigente" style="width:auto;min-height:0;flex:none"> Confirmar existente vigente del proveedor
+        </label>
+      </div>
+    </div>
+
+    <div class="paso">
+      <p class="paso-t">Notas</p>
+      <textarea data-f="nota" placeholder="Notas del producto…"></textarea>
+      <div class="fila" style="margin-top:8px"><span class="estado pend" data-f="estado">Sin empezar</span></div>
+    </div>`;
+  return card;
+}
+
+function actualizar(card){
+  const cant = Number(card.dataset.confirmada);
+  const confirmada = card.dataset.confirmada!=="-1" && Number.isFinite(cant);
+  const decision = card.dataset.decision; // "" | "si" | "no"
+  const esCero = confirmada && cant===0;
+  const borrarSi = esCero && decision==="si";
+
+  card.querySelector('[data-b="borrar"]').classList.toggle("hidden", !esCero);
+  card.querySelector('[data-f="decBadge"]').textContent = decision==="si" ? "Marcado para borrar" : decision==="no" ? "No se borra" : "";
+  card.querySelector('[data-f="decBadge"]').classList.toggle("hidden", decision==="");
+
+  const mostrarProv = confirmada && (!esCero || decision==="no");
+  card.querySelector('[data-b="prov"]').classList.toggle("hidden", !mostrarProv);
+  card.querySelector('[data-b="costo"]').classList.toggle("hidden", !mostrarProv);
+
+  const provSel = $l(card,"provIngreso").value;
+  card.querySelector('[data-b="provNuevo"]').classList.toggle("hidden", provSel!=="__noexiste__");
+
+  const modo = card.dataset.modo;
+  [["Proveedor","subProveedor"],["Web","subWeb"],["Lista","subLista"]].forEach(([m,sub])=>{
+    card.querySelector(`[data-f="modo${m}"]`).setAttribute("aria-pressed", String(modo===m.toLowerCase()));
+    card.querySelector(`[data-b="${sub}"]`).classList.toggle("on", modo===m.toLowerCase());
+  });
+
+  // Estado rápido: resuelto o qué falta.
+  let texto="Sin empezar", cls="estado pend";
+  if(confirmada && borrarSi){ texto="Resuelto — a borrar (stock real 0)"; cls="estado ok"; }
+  else if(confirmada){
+    const faltaProv = mostrarProv && (provSel==="" || (provSel==="__noexiste__" && $l(card,"provNuevo").value.trim()===""));
+    if(esCero && decision==="") { texto="Falta decidir: ¿borrarlo o no?"; cls="estado falta"; }
+    else if(faltaProv){ texto="Falta proveedor de ingreso"; cls="estado falta"; }
+    else if(modo===""){ texto="Falta búsqueda de costo (proveedor / web / lista)"; cls="estado falta"; }
+    else { texto="Resuelto"; cls="estado ok"; }
+  }
+  const est=$l(card,"estado"); est.textContent=texto; est.className=cls;
+  resumir();
+}
+
+function resumir(){
+  let resueltos=0, borrar=0;
+  document.querySelectorAll("#lista .card").forEach(c=>{
+    const cant=Number(c.dataset.confirmada);
+    if(c.dataset.confirmada!=="-1" && cant===0 && c.dataset.decision==="si") borrar++;
+    if($l(c,"estado").textContent.startsWith("Resuelto")) resueltos++;
+  });
+  document.getElementById("resumen").textContent=`Resueltos: ${resueltos} de ${EJEMPLOS.length} · A borrar: ${borrar}`;
+}
+
+const listaEl=document.getElementById("lista");
+EJEMPLOS.forEach(p=>{
+  const card=tarjeta(p); listaEl.appendChild(card);
+  const inp=$l(card,"cantidad"), btnC=$l(card,"btnConfirmar"), btnE=$l(card,"btnEditar"), badge=$l(card,"badgeCant");
+
+  btnC.onclick=()=>{
+    const n=valNum(inp.value);
+    if(n===null){ badge.textContent="Cantidad inválida"; badge.className="badge gris"; inp.focus(); return; }
+    card.dataset.confirmada=String(n);
+    if(n!==0) card.dataset.decision="";
+    inp.readOnly=true; btnC.classList.add("hidden"); btnE.classList.remove("hidden");
+    badge.textContent=`Confirmado: ${n}`; badge.className="badge";
+    actualizar(card);
+  };
+  btnE.onclick=()=>{
+    card.dataset.confirmada="-1"; card.dataset.decision="";
+    inp.readOnly=false; btnC.classList.remove("hidden"); btnE.classList.add("hidden");
+    badge.textContent="Sin contar"; badge.className="badge gris"; inp.focus();
+    actualizar(card);
+  };
+  inp.addEventListener("input", ()=>{ if(card.dataset.confirmada==="-1"){ /* al tipear no se confirma solo */ } });
+
+  $l(card,"siBorrar").onclick=()=>{ card.dataset.decision="si"; actualizar(card); };
+  $l(card,"noBorrar").onclick=()=>{ card.dataset.decision="no"; actualizar(card); };
+  $l(card,"provIngreso").addEventListener("change", ()=>actualizar(card));
+  $l(card,"provNuevo").addEventListener("input", ()=>actualizar(card));
+  ["modoProveedor","modoWeb","modoLista"].forEach(m=>{
+    $l(card,m).onclick=()=>{ card.dataset.modo=m.replace("modo","").toLowerCase(); actualizar(card); };
+  });
+  $l(card,"btnDrive").onclick=()=>{
+    const q=$l(card,"listaDrive").value.trim();
+    $l(card,"driveResult").textContent = q ? `Drive: se buscaría “${q}” en las listas del proveedor…` : "Escribí el nombre de la lista a buscar en Drive.";
+    actualizar(card);
+  };
+  $l(card,"listaVigente").addEventListener("change", ()=>actualizar(card));
+  actualizar(card);
+});
+resumir();
+
+// Definiciones (decisiones de Ly sobre el prototipo)
+const ids=["def-textos","def-campos","def-reglas"];
+ids.forEach(id=>{
+  const el=document.getElementById(id);
+  el.value=localStorage.getItem("proto2-"+id)||"";
+  el.addEventListener("input",()=>localStorage.setItem("proto2-"+id,el.value));
+});
+document.getElementById("btnCopiar").onclick=async()=>{
+  const titulos=["Textos/botones a cambiar","Campos que sobran o faltan","Reglas nuevas"];
+  const txt="DEFINICIONES SOBRE EL PROTOTIPO DE RELEVAMIENTO:\n"+ids.map((id,i)=>`- ${titulos[i]}: ${document.getElementById(id).value||"(sin cambio)"}`).join("\n");
+  try{ await navigator.clipboard.writeText(txt); document.getElementById("copiado").textContent="Copiado. Pegalo en el chat y lo incorporo antes de tocar el sistema real."; }
+  catch(e){ document.getElementById("copiado").textContent="No se pudo copiar solo; copiá los textos a mano."; }
+};
+document.getElementById("btnLimpiar").onclick=()=>{
+  ids.forEach(id=>{ document.getElementById(id).value=""; localStorage.removeItem("proto2-"+id); });
+  document.getElementById("copiado").textContent="";
+};
+</script>
+</body>
+</html>
