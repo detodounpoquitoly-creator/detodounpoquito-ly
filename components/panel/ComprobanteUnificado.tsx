@@ -7,7 +7,7 @@ import { Camera } from "lucide-react";
 import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
 import LectorCodigo from "@/components/panel/lector-codigo";
 import { cuadreItems, descuentoGeneral, descuentoRenglones, leerImporte, totalCuadre } from "@/lib/comprobante-cuadre";
-import { costoXDeRenglon, descuentoDeRenglon } from "@/lib/costo-renglon";
+import { costoXDeRenglon } from "@/lib/costo-renglon";
 import { calcular } from "@/lib/calculos-costos";
 import { TIPOS_COMPROBANTE, labelTipoComprobante } from "@/lib/tipos-comprobante";
 import type { PreviaCostos } from "@/lib/previa-costos";
@@ -30,7 +30,18 @@ type ItemDb = {
 type Fila = { id_item: number; descripcion: string; id_producto: number | null; cantidad: number; precio: number; dto: number; dto2: number; dto3: number; iva: number; importe: number; factor: number };
 type CampoNum = "cantidad" | "precio" | "dto" | "dto2" | "dto3" | "iva" | "importe" | "factor";
 type Proveedor = { id_proveedor: number; razon_social: string; cuit: string | null };
-type Prod = { id_producto: number; nombre: string; stock_actual?: number | null; codigo_ean?: string | null; codigo_interno?: string | null };
+type Prod = {
+  id_producto: number; nombre: string; stock_actual?: number | null; codigo_ean?: string | null; codigo_interno?: string | null;
+  // Costo final actual del producto (con descuentos e impuestos: precios.costo_unitario) y sus fraccionados.
+  costo_final?: number | null;
+  fracciones?: { cantidad: number; tipo: string | null }[];
+};
+// Nombre de un fraccionado con su unidad: «250 cc» queda «x250 cc»; «kg» con 3 queda «x3 kg».
+const nombreFraccion = (cantidad: number, tipo: string | null) => {
+  const t = (tipo ?? "").trim();
+  if (/\d/.test(t)) return `x${t}`;
+  return `x${String(cantidad).replace(".", ",")}${t ? ` ${t.toLowerCase()}` : ""}`;
+};
 type Costo = { id_producto: number; costo_unitario: number };
 type Tildes = { ctaCte: boolean; stock: boolean; costo: boolean };
 // Elección libre por comprobante (la regla del proveedor es solo la sugerencia inicial).
@@ -141,6 +152,10 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const original = useMemo(() => new Map(items.map((i) => [i.id_item, i])), [items]);
   const [msg, setMsg] = useState(aviso ?? "");
   const [idCompara, setIdCompara] = useState<number | null>(null);
+  // Comparación de costos: cerrada por defecto; el cálculo completo se abre aparte.
+  const [verComparacion, setVerComparacion] = useState(false);
+  const [verCalculo, setVerCalculo] = useState(false);
+  const [verReglaDto, setVerReglaDto] = useState(false);
   const [aplicando, setAplicando] = useState<number | null>(null);
   const router = useRouter();
   const [busy, setBusy] = useState<"" | "guardar" | "aprobar">("");
@@ -157,6 +172,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
   const nombreProd = useMemo(() => new Map([...catalogo, ...productos].map((p) => [p.id_producto, p.nombre])), [catalogo, productos]);
   const costoProd = useMemo(() => new Map(costos.map((c) => [c.id_producto, Number(c.costo_unitario)])), [costos]);
+  const prodPorId = useMemo(() => new Map(productos.map((p) => [p.id_producto, p])), [productos]);
   const stockProd = useMemo(
     () => new Map(productos.filter((p) => p.stock_actual != null).map((p) => [p.id_producto, Number(p.stock_actual)])),
     [productos],
@@ -260,6 +276,18 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     });
   }
   const perc = percPorFila();
+  // Cadena de costos de un renglón (misma regla que lib/calculos-costos.ts; no cambia ningún cálculo).
+  function cadenaCostos(f: Fila, idx: number) {
+    const unidades = r2((f.cantidad || 0) * (f.factor || 1));
+    // Con D-02/D-03 el importe ya trae todos los descuentos: X es precio unitario × cantidad (bruto).
+    // Sin ellos se mantiene el criterio de siempre (X derivado del importe con el D% del renglón).
+    const X = f.dto2 > 0 || f.dto3 > 0 ? r2(f.precio * (f.cantidad || 0)) : r2(costoXDeRenglon(comoRenglon(f)) * unidades);
+    const pIibb = perc[idx]?.iibb ?? 0, pIva = perc[idx]?.iva ?? 0;
+    const c = calcular({ X, descPct: f.dto, desc2Pct: f.dto2, desc3Pct: f.dto3, ivaPct: f.iva, piibbPct: 0, pivaPct: 0 });
+    const finalTotal = r2(c.costo03 + c.iva + pIibb + pIva);
+    const unitFinal = unidades > 0 ? finalTotal / unidades : 0;
+    return { unidades, X, pIibb, pIva, c, finalTotal, unitFinal };
+  }
   const percSiSinImporte = filas.some((f, idx) => ((siPerc[`${f.id_item}:iibb`] ?? false) && !((perc[idx]?.iibb ?? 0) > 0)) || ((siPerc[`${f.id_item}:iva`] ?? false) && !((perc[idx]?.iva ?? 0) > 0)));
 
   // Ly: P.IIBB y P.IVA se editan por renglón igual que Dto % e IVA %; el total de la cabecera sigue
@@ -275,13 +303,15 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   }
 
   // Aplica el costo del renglón (el que muestra la columna "Costo comp.") al producto, con su historial.
-  async function aplicarCosto(idItem: number, costo: number) {
+  async function aplicarCosto(idItem: number, costo: number, costoFinal?: number) {
     if (!(costo > 0)) return; // un importe en 0 nunca pisa un costo
     // Alerta de sobrescritura: reemplaza el costo vigente del producto. Solo a futuro; no toca comprobantes ni historial anteriores.
     const it = filas.find((x) => x.id_item === idItem);
     const prodNombre = it?.id_producto ? nombreProd.get(it.id_producto) ?? "el producto" : "el producto";
     const act = it?.id_producto ? costoProd.get(it.id_producto) : undefined;
-    if (!window.confirm(`Vas a REEMPLAZAR el costo base (limpio, sin descuento ni IVA) de ${prodNombre}: ${act != null ? money(act) : "sin costo"} → ${money(costo)}.\n\n¿Es a propósito o fue sin querer? Solo a futuro: no modifica comprobantes ni historial anteriores.`)) return;
+    const actFinal = it?.id_producto ? Number(prodPorId.get(it.id_producto)?.costo_final ?? 0) : 0;
+    const lineaFinal = costoFinal != null ? `Costo final: ${actFinal > 0 ? money(actFinal) : "sin costo"} → ${money(costoFinal)}.\n` : "";
+    if (!window.confirm(`Vas a REEMPLAZAR el costo de ${prodNombre}.\n${lineaFinal}Costo base (sin descuento ni IVA): ${act != null ? money(act) : "sin costo"} → ${money(costo)}.\n\n¿Es a propósito o fue sin querer? Solo a futuro: no modifica comprobantes ni historial anteriores.`)) return;
     setAplicando(idItem); setMsg("");
     const res = await fetch(`/api/admin/comprobantes/${comp.id_comprobante}/costos`, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -290,7 +320,7 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
     const data = await res.json().catch(() => ({}));
     setAplicando(null);
     if (!res.ok) { setMsg(data.error ?? "No se pudo actualizar el costo"); return; }
-    setMsg(`Costo actualizado: ${money(costo)}`);
+    setMsg(`Costo actualizado: ${money(costoFinal ?? costo)}`);
     router.refresh();
   }
 
@@ -600,13 +630,38 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
       <ul className="space-y-3">
         {filas.map((f, idx) => {
           const actual = f.id_producto ? costoProd.get(f.id_producto) : undefined;
-          const dtoX = descuentoDeRenglon(comoRenglon(f));
           const unitario = costoXDeRenglon(comoRenglon(f));
-          const dif = unitario > 0 && actual && actual > 0 ? (unitario / actual - 1) * 100 : null;
           const iibbSi = siPerc[`${f.id_item}:iibb`] ?? ((perc[idx]?.iibb ?? 0) > 0);
           const ivaSi = siPerc[`${f.id_item}:iva`] ?? ((perc[idx]?.iva ?? 0) > 0);
           return (
             <li key={f.id_item} className="space-y-2 rounded-xl border border-line bg-panel p-3">
+              {(() => {
+                // Arriba del renglón: costo final actual del producto contra el costo final unitario de este
+                // comprobante, los dos con descuentos e impuestos (misma base).
+                const { unitFinal } = cadenaCostos(f, idx);
+                const finalActual = f.id_producto ? Number(prodPorId.get(f.id_producto)?.costo_final ?? 0) : 0;
+                const difFinal = unitFinal > 0 && finalActual > 0 ? (unitFinal / finalActual - 1) * 100 : null;
+                return (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line px-2 py-1.5 text-xs">
+                    <span>Costo actual: <b className="tabular-nums">{finalActual > 0 ? money(finalActual) : "—"}</b></span>
+                    <span>Costo final unitario: <b className="tabular-nums">{unitFinal > 0 ? money(unitFinal) : "—"}</b></span>
+                    {difFinal != null && (
+                      <span className={difFinal > 0 ? "font-bold" : "text-muted"}>Dif. {difFinal > 0 ? "+" : ""}{difFinal.toFixed(1)}%</span>
+                    )}
+                    <span className="ml-auto">
+                      {!f.id_producto ? <span className="text-muted">sin vincular</span>
+                        : f.id_producto !== original.get(f.id_item)?.id_producto ? <span className="text-muted">guardá primero</span>
+                        : !(unitario > 0) ? <span className="text-muted">sin precio</span>
+                        : actual != null && (actual <= 0 || Math.abs(actual - unitario) > 0.01) ? (
+                          <button type="button" onClick={() => aplicarCosto(f.id_item, unitario, unitFinal)} disabled={aplicando !== null}
+                            className="min-h-9 rounded-lg border border-neutral-900 px-3 py-1 font-semibold hover:bg-hover disabled:opacity-40 touch-manipulation dark:border-neutral-100">
+                            {aplicando === f.id_item ? "…" : `Actualizar costo a ${money(unitFinal)}`}
+                          </button>
+                        ) : <span className="text-muted">costo al día</span>}
+                    </span>
+                  </div>
+                );
+              })()}
               <div>
                 <ProductoInput
                   className={`${input} font-medium`}
@@ -720,89 +775,75 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
                   Stock del producto:{" "}
                   <b className="tabular-nums">{f.id_producto ? stockProd.get(f.id_producto) ?? "—" : "sin vincular"}</b>
                 </p>
-                <p className="mt-1">
-                  Costo actual: <b>{actual != null && actual > 0 ? money(actual) : "—"}</b> · Costo comp.:{" "}
-                  <b title={`X = importe ${money(f.importe)} ÷ (1 − ${dtoX > 0 ? dtoX + "%" : "0%"}) ÷ ${f.cantidad} ÷ factor ${f.factor}`}>
-                    {money(unitario)}
-                  </b>
-                  {dif != null && (
-                    <span className={dif > 0 ? "font-bold text-neutral-900 dark:text-neutral-100" : "text-neutral-600"}>
-                      {" "}· Dif. {dif > 0 ? "+" : ""}{dif.toFixed(1)}%
-                    </span>
-                  )}
-                </p>
-                <div className="mt-1">
-                  {f.id_producto !== original.get(f.id_item)?.id_producto ? (
-                    <span className="text-muted">guardá primero</span>
-                  ) : !(unitario > 0) ? (
-                    <span className="text-muted">sin precio</span>
-                  ) : actual != null && f.id_producto && (actual <= 0 || Math.abs(actual - unitario) > 0.01) ? (
-                    <button
-                      type="button"
-                      onClick={() => aplicarCosto(f.id_item, unitario)}
-                      disabled={aplicando !== null}
-                      className="rounded border border-line bg-panel px-2 py-1 text-xs font-semibold hover:bg-hover disabled:opacity-40"
-                    >
-                      {aplicando === f.id_item ? "…" : `Actualizar costo a ${money(unitario)}`}
-                    </button>
-                  ) : (
-                    <span className="text-muted">costo al día</span>
-                  )}
-                </div>
+
               </div>
             </li>
           );
         })}
       </ul>
 
-      {/* Tabla de Comparaciones: la cadena de costos del renglón elegido (misma regla que lib/calculos-costos.ts). */}
+      {/* Comparación de costos: cerrada por defecto. Resumen a la vista y el cálculo completo aparte.
+          Mismos números de siempre (lib/calculos-costos.ts): solo cambia cómo se muestran. */}
       {filas.length > 0 && (() => {
         const f = filas.find((x) => x.id_item === idCompara) ?? filas[0];
         const idx = filas.indexOf(f);
-        const unidades = r2((f.cantidad || 0) * (f.factor || 1));
-        // Con D-02/D-03 el importe ya trae todos los descuentos: X es precio unitario × cantidad (bruto).
-        // Sin ellos se mantiene el criterio de siempre (X derivado del importe con el D% del renglón).
-        const X = f.dto2 > 0 || f.dto3 > 0 ? r2(f.precio * (f.cantidad || 0)) : r2(costoXDeRenglon(comoRenglon(f)) * unidades);
-        const pIibb = perc[idx]?.iibb ?? 0, pIva = perc[idx]?.iva ?? 0;
-        const c = calcular({ X, descPct: f.dto, desc2Pct: f.dto2, desc3Pct: f.dto3, ivaPct: f.iva, piibbPct: 0, pivaPct: 0 });
-        const finalTotal = r2(c.costo03 + c.iva + pIibb + pIva);
-        const unitFinal = unidades > 0 ? finalTotal / unidades : 0;
+        const { unidades, pIibb, pIva, c, finalTotal, unitFinal } = cadenaCostos(f, idx);
         const pctIibb = c.costo03 > 0 ? r2(pIibb / c.costo03 * 100) : 0;
         const pctIva = c.costo03 > 0 ? r2(pIva / c.costo03 * 100) : 0;
         const stockActual = f.id_producto ? stockProd.get(f.id_producto) ?? null : null;
+        const fracs = f.id_producto ? (prodPorId.get(f.id_producto)?.fracciones ?? []) : [];
         const linea = (k: string, v: ReactNode) => (
-          <div key={k} className="flex items-baseline justify-between gap-3 border-t border-line py-1">
+          <div key={k} className="flex items-baseline justify-between gap-3 border-t border-line py-1.5">
             <span className="text-muted">{k}</span><span className="text-right font-mono tabular-nums">{v}</span>
           </div>
         );
-        const fracciones: [string, number][] = [["x250", 0.25], ["x500", 0.5], ["x1", 1], ["x3", 3], ["x5", 5]];
         return (
-          <section className="rounded-xl border border-line bg-panel p-4">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-bold uppercase tracking-wide">Tabla de comparaciones</h2>
-              <select value={f.id_item} onChange={(e) => setIdCompara(Number(e.target.value))} aria-label="Renglón de la comparación"
-                className="max-w-full rounded-lg border border-line bg-panel px-2 py-1 text-xs">
-                {filas.map((x) => <option key={x.id_item} value={x.id_item}>{x.descripcion || `Renglón ${x.id_item}`}</option>)}
-              </select>
-            </div>
-            <div className="text-sm">
-              {linea("Costo-01 sin impuestos, sin descuentos", money(c.costo01))}
-              {linea(`Descuento-01 % (${nf(f.dto)})`, money(c.desc01))}
-              {linea(`Descuento-02 % (${nf(f.dto2)})`, money(c.desc02))}
-              {linea("Costo-01 menos descuento-01 menos descuento-02", money(c.costo02))}
-              {linea(`Descuento-03 % (${nf(f.dto3)})`, money(c.desc03))}
-              {linea("Costo-02 menos descuento-03", money(c.costo03))}
-              {linea(`IVA % (${nf(f.iva)})`, money(c.iva))}
-              {linea(`P.IIBB % (${nf(pctIibb)})`, money(pIibb))}
-              {linea(`P.IVA % (${nf(pctIva)})`, money(pIva))}
-              {linea("Costo-03 más IVA más P.IIBB más P.IVA", <b>{money(finalTotal)}</b>)}
-              {linea("Cantidad", nf(unidades))}
-              {linea("Costo final unitario (para fraccionados)", <b>{money(unitFinal)}</b>)}
-              {fracciones.map(([t, k]) => linea(t, money(unitFinal * k)))}
-              {stockActual != null && linea(`Stock actual · ${stock ? "suma" : "sin efecto"} ${nf(unidades)} · queda`, `${nf(stockActual)} → ${nf(r2(stockActual + (stock ? unidades : 0)))}`)}
-            </div>
-            {f.dto3 > 0 && (
-              <p className="mt-2 text-xs text-muted">Aviso: el Dto3 es un descuento ocasional (promo) para cuadrar el costo final; dejalo en 0 si no corresponde.</p>
+          <section className="rounded-xl border border-line bg-panel">
+            <button type="button" onClick={() => setVerComparacion((v) => !v)} aria-expanded={verComparacion}
+              className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-2 text-left touch-manipulation">
+              <span className="text-sm font-bold uppercase tracking-wide">Comparación de costos</span>
+              <span className="text-xs font-semibold">{verComparacion ? "Cerrar" : "Abrir"}</span>
+            </button>
+            {verComparacion && (
+              <div className="space-y-3 px-4 pb-4">
+                {filas.length > 1 && (
+                  <select value={f.id_item} onChange={(e) => setIdCompara(Number(e.target.value))} aria-label="Renglón de la comparación"
+                    className="w-full rounded-lg border border-line bg-panel px-2 py-2 text-sm">
+                    {filas.map((x) => <option key={x.id_item} value={x.id_item}>{x.descripcion || `Renglón ${x.id_item}`}</option>)}
+                  </select>
+                )}
+                <div className="text-sm">
+                  {linea("Precio sin impuestos", money(c.costo01))}
+                  {linea("Descuentos", money(r2(c.desc01 + c.desc02 + c.desc03)))}
+                  {linea("IVA y percepciones", money(r2(c.iva + pIibb + pIva)))}
+                  {linea("Costo final unitario", <b>{money(unitFinal)}</b>)}
+                  {stockActual != null && linea(`Stock actual · ${stock ? `suma ${nf(unidades)}` : "sin efecto"} · queda`, `${nf(stockActual)} → ${nf(r2(stockActual + (stock ? unidades : 0)))}`)}
+                </div>
+                <button type="button" onClick={() => setVerCalculo((v) => !v)} aria-expanded={verCalculo}
+                  className="min-h-11 w-full rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-hover touch-manipulation sm:w-auto">
+                  {verCalculo ? "Ocultar cálculo completo" : "Ver cálculo completo"}
+                </button>
+                {verCalculo && (
+                  <div className="text-sm">
+                    {linea("Sin impuestos (sin descuentos)", money(c.costo01))}
+                    {linea(`Descuento 1 (${nf(f.dto)} %)`, money(c.desc01))}
+                    {linea(`Descuento 2 (${nf(f.dto2)} %)`, money(c.desc02))}
+                    {linea("Con descuentos 1 y 2", money(c.costo02))}
+                    {linea(`Descuento 3 (${nf(f.dto3)} %)`, money(c.desc03))}
+                    {linea("Con descuentos", money(c.costo03))}
+                    {linea(`IVA (${nf(f.iva)} %)`, money(c.iva))}
+                    {linea(`Percepción IIBB (${nf(pctIibb)} %)`, money(pIibb))}
+                    {linea(`Percepción IVA (${nf(pctIva)} %)`, money(pIva))}
+                    {linea("Con impuestos", <b>{money(finalTotal)}</b>)}
+                    {linea("Cantidad", nf(unidades))}
+                    {linea("Costo final unitario", <b>{money(unitFinal)}</b>)}
+                    {fracs.map((fr) => linea(nombreFraccion(fr.cantidad, fr.tipo), money(unitFinal * fr.cantidad)))}
+                  </div>
+                )}
+                {f.dto3 > 0 && (
+                  <p className="text-xs text-muted">El descuento 3 es ocasional (promo) para cuadrar el costo final; dejalo en 0 si no corresponde.</p>
+                )}
+              </div>
             )}
           </section>
         );
@@ -848,7 +889,13 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         <p>Subtotal{dtoGeneral > 0 ? ` − descuento general ${money(dtoGeneral)}` : ""} + IVA + percepciones: <b>{money(totalCalc)}</b> / Total: <b>{money(totalN)}</b>{" "}
           <span className={okTotal ? "font-bold text-neutral-600" : "font-bold text-neutral-900 dark:text-neutral-100"}>{okTotal ? "CUADRA" : "NO CUADRA"}</span></p>
       </div>
-      <p className="text-xs text-muted">Regla del descuento: el subtotal ya viene con los descuentos de los renglones. Si escribís un Descuento (el total del comprobante), sólo se resta lo que supera a esos descuentos, así no se resta dos veces. Las retenciones no suman. No cambia costos. Las bonificaciones (Dto 99,99%) a veces quedan fuera del subtotal del papel y a veces adentro: el cuadre acepta las dos lecturas y lo avisa.</p>
+      <div className="text-xs">
+        <button type="button" onClick={() => setVerReglaDto((v) => !v)} aria-expanded={verReglaDto}
+          className="min-h-9 rounded-lg border border-line px-3 py-1 font-semibold hover:bg-hover touch-manipulation">
+          {verReglaDto ? "Ocultar ayuda del descuento" : "Ayuda: regla del descuento"}
+        </button>
+        {verReglaDto && <p className="mt-1 text-muted">Regla del descuento: el subtotal ya viene con los descuentos de los renglones. Si escribís un Descuento (el total del comprobante), sólo se resta lo que supera a esos descuentos, así no se resta dos veces. Las retenciones no suman. No cambia costos. Las bonificaciones (Dto 99,99%) a veces quedan fuera del subtotal del papel y a veces adentro: el cuadre acepta las dos lecturas y lo avisa.</p>}
+      </div>
 
       {msg && <p role="status" className="text-sm font-semibold">{msg}</p>}
 

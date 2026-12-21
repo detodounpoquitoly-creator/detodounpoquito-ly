@@ -56,9 +56,24 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     : { data: [] };
 
   const ids = [...new Set((items ?? []).map((i) => i.id_producto).filter((x): x is number => !!x))];
-  const [{ data: prods }] = ids.length
-    ? await Promise.all([sb.from("productos").select("id_producto,nombre,costo_base,descuento_pct,stock_actual").in("id_producto", ids)])
-    : [{ data: [] }];
+  const [{ data: prodsBase }, { data: preciosProd }, { data: hijos }] = ids.length
+    ? await Promise.all([
+        sb.from("productos").select("id_producto,nombre,costo_base,descuento_pct,stock_actual").in("id_producto", ids),
+        // Costo final actual (con descuentos e impuestos) para comparar con el costo final unitario del renglón.
+        sb.from("precios").select("id_producto,costo_unitario").in("id_producto", ids),
+        // Fraccionados de cada producto: la comparación muestra x250, x1, x3… solo si el producto se fracciona.
+        sb.from("productos").select("id_producto_padre,cantidad_fraccion,tipo_fraccion").eq("es_fraccion", true).in("id_producto_padre", ids),
+      ])
+    : [{ data: [] }, { data: [] }, { data: [] }];
+  const finalPorProd = new Map((preciosProd ?? []).map((p) => [p.id_producto, Number(p.costo_unitario) || 0]));
+  const prods = (prodsBase ?? []).map((p) => ({
+    ...p,
+    costo_final: finalPorProd.get(p.id_producto) ?? null,
+    fracciones: (hijos ?? [])
+      .filter((h) => h.id_producto_padre === p.id_producto && Number(h.cantidad_fraccion) > 0)
+      .map((h) => ({ cantidad: Number(h.cantidad_fraccion), tipo: h.tipo_fraccion as string | null }))
+      .sort((a, b) => a.cantidad - b.cantidad),
+  }));
 
   // Costo actual = costo base limpio X (productos.costo_base), comparable con el X del renglón.
   const costosComparables = (prods ?? []).map((p) => ({
