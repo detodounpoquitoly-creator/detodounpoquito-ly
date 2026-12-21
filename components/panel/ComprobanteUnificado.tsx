@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Camera } from "lucide-react";
 import BorrarComprobante from "@/app/panel/proveedores/borrar-comprobante";
 import LectorCodigo from "@/components/panel/lector-codigo";
@@ -45,7 +45,7 @@ type Correccion = {
     sube: number; baja: number; igual: number; nuevo: number; total: number;
     detalle: { id_producto: number; nombre: string; antes: number; despues: number; omite?: boolean }[];
   };
-  avisos: string[]; bloqueado: boolean; bloqueos: string[];
+  avisos: string[]; bloqueado: boolean; bloqueos: string[]; faltanRenglones?: boolean;
 };
 
 const money = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(n) || 0);
@@ -126,6 +126,9 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   const [ctaCte, setCtaCte] = useState(!!comp.imputa_cta_cte);
   const [stock, setStock] = useState(!!comp.imputa_stock);
   const [costo, setCosto] = useState(!!comp.imputa_costo);
+  // Sin stock ni costo no hacen falta renglones: se ocultan salvo que se pidan (por ejemplo, para corregir efectos).
+  const [verRenglones, setVerRenglones] = useState(false);
+  const renglonesRef = useRef<HTMLDivElement>(null);
   const [percFila, setPercFila] = useState<Record<number, { iibb: number; iva: number }>>({});
   // Bandera Sí/No de cada percepción por renglón. Sin entrada = derivado (Sí si el importe es > 0). Con Sí el importe es obligatorio (> 0).
   const [siPerc, setSiPerc] = useState<Record<string, boolean>>({});
@@ -199,7 +202,9 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
   // Ly: una transferencia (pago de Mercado Pago) no tiene renglones ni IVA: el importe ES el total.
   // El OCR la rotuló FACTURA_A; al corregir el tipo a TRANSFERENCIA se aprueba sin cuadre de ítems.
   const esTransferencia = /transferencia/i.test(tipo);
-  const exigeCuadre = ctaCte && !esTransferencia;
+  const sinRenglones = !stock && !costo;
+  const exigeCuadre = ctaCte && !esTransferencia && !sinRenglones;
+  const mostrarRenglones = !sinRenglones || verRenglones || (filas.length > 0 && conEfectos);
   const soloStock = stock && !ctaCte && !esTransferencia;
 
   function setDato(id: number, datos: Partial<Pick<Fila, "descripcion" | "id_producto">>) {
@@ -291,6 +296,27 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
 
   // Corregir efectos (solo APROBADO): la previa NO escribe; el motivo queda en la auditoría.
   const urlCorreccion = `/api/admin/comprobantes/${comp.id_comprobante}/corregir-efectos`;
+  // Ly: las tildes de la barra muestran lo REALMENTE aplicado (movimientos de cuenta, stock y costo),
+  // no la marca guardada, que puede quedar distinta (ej. stock tildado sin stock aplicado).
+  useEffect(() => {
+    if (!aprobado) return;
+    let vivo = true;
+    fetch(urlCorreccion, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ solo_previa: true }) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { actual?: Tildes } | null) => {
+        if (!vivo || !d?.actual) return;
+        setCtaCte(!!d.actual.ctaCte); setStock(!!d.actual.stock); setCosto(!!d.actual.costo);
+      })
+      .catch(() => { /* sin conexión: quedan las marcas guardadas */ });
+    return () => { vivo = false; };
+  }, [aprobado, urlCorreccion, comp.estado, comp.imputa_cta_cte, comp.imputa_stock, comp.imputa_costo]);
+
+  // Desde el aviso «Faltan renglones»: cierra la corrección y lleva a cargar los renglones.
+  function irARenglones() {
+    setCorr(null);
+    setVerRenglones(true);
+    setTimeout(() => renglonesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
   async function pedirCorreccion(acciones?: AccionesCorr) {
     setCorrBusy(true); setCorrMsg("");
     const res = await fetch(urlCorreccion, {
@@ -562,6 +588,14 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         {catalogo.map((p) => <option key={p.id_producto} value={`${p.nombre} #${p.id_producto}`} />)}
       </datalist>
 
+      <div ref={renglonesRef} />
+      {!mostrarRenglones && (
+        <section className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line p-4 text-sm">
+          <span className="min-w-0 flex-1">Sin stock ni costo: alcanza con fecha, número y total. No hace falta cargar renglones.</span>
+          <button type="button" onClick={() => setVerRenglones(true)} className="rounded-lg border border-line px-4 py-2 font-semibold hover:bg-hover touch-manipulation">Mostrar renglones</button>
+        </section>
+      )}
+      {mostrarRenglones && <>
       {/* Cada renglón es una tarjeta a todo el ancho: todos los campos a la vista, sin scroll de costado. */}
       <ul className="space-y-3">
         {filas.map((f, idx) => {
@@ -774,6 +808,8 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
         );
       })()}
 
+      </>}
+
       {/* Cuenta corriente: saldo actual ± el total del comprobante = saldo nuevo. El signo sale del tipo. */}
       {!esTransferencia && (
         <section className="rounded-xl border border-line bg-panel p-4">
@@ -874,26 +910,40 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
               Elegí libremente por ESTE comprobante (la regla del proveedor es solo la sugerencia inicial).
               Lo que falta se aplica y lo que sobra se revierte. No cambia la regla del proveedor.
             </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-muted">Cuenta corriente
-                <select className={`${input} mt-1`} value={corrAcciones.cta} onChange={(e) => cambiarAccion("cta", e.target.value)} disabled={corrBusy}>
-                  <option value="sin_accion">No imputa</option>
-                  <option value="suma">Suma deuda</option>
-                  <option value="resta">Resta deuda</option>
-                </select>
-              </label>
-              <label className="block text-xs font-semibold text-muted">Stock
-                <select className={`${input} mt-1`} value={corrAcciones.stock} onChange={(e) => cambiarAccion("stock", e.target.value)} disabled={corrBusy}>
-                  <option value="sin_accion">No mueve stock</option>
-                  <option value="suma">Suma stock</option>
-                  <option value="resta">Resta stock</option>
-                </select>
-              </label>
+            <div className="space-y-2">
+              {([
+                ["cta", "Cuenta corriente", [["sin_accion", "No imputa"], ["suma", "Suma deuda"], ["resta", "Resta deuda"]]],
+                ["stock", "Stock", [["sin_accion", "No mueve"], ["suma", "Suma stock"], ["resta", "Resta stock"]]],
+              ] as const).map(([campo, titulo, opciones]) => (
+                <div key={campo}>
+                  <p className="text-xs font-semibold text-muted">{titulo}</p>
+                  <div className="mt-1 grid grid-cols-3 gap-1.5">
+                    {opciones.map(([valor, texto]) => (
+                      <button key={valor} type="button" aria-pressed={corrAcciones[campo] === valor} disabled={corrBusy}
+                        onClick={() => { if (corrAcciones[campo] !== valor) void cambiarAccion(campo, valor); }}
+                        className={`min-h-11 rounded-lg border px-2 py-2 text-sm font-semibold touch-manipulation disabled:opacity-50 ${corrAcciones[campo] === valor ? "border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900" : "border-line bg-panel hover:bg-hover"}`}>
+                        {texto}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <div>
+                <p className="text-xs font-semibold text-muted">Costo (aplica el costo de este comprobante)</p>
+                <div className="mt-1 grid grid-cols-2 gap-1.5">
+                  {([[false, "No aplica"], [true, "Aplica costo"]] as const).map(([valor, texto]) => (
+                    <button key={texto} type="button" aria-pressed={corrAcciones.costo === valor} disabled={corrBusy}
+                      onClick={() => { if (corrAcciones.costo !== valor) void cambiarCosto(); }}
+                      className={`min-h-11 rounded-lg border px-2 py-2 text-sm font-semibold touch-manipulation disabled:opacity-50 ${corrAcciones.costo === valor ? "border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900" : "border-line bg-panel hover:bg-hover"}`}>
+                      {texto}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-            <label className="flex items-center gap-2 text-base font-semibold"><input type="checkbox" className="size-5" checked={corrAcciones.costo} onChange={cambiarCosto} disabled={corrBusy} /> Costo (aplica el costo de este comprobante)</label>
 
             {corr.cuenta && (
-              <p>Deuda del proveedor: <b>{money(corr.cuenta.antes)} → {money(corr.cuenta.despues)}</b> ({corr.propuesto.ctaCte ? (corr.cuenta.signo >= 0 ? "suma" : "resta") : "se deshace"} el total {money(totalN)}).</p>
+              <p>Deuda del proveedor: <b>{money(corr.cuenta.antes)} → {money(corr.cuenta.despues)}</b> ({corr.propuesto.ctaCte ? `${corr.actual.ctaCte ? "se da vuelta: ahora " : ""}${corr.cuenta.signo >= 0 ? "suma" : "resta"}` : "se deshace"} el total {money(totalN)}).</p>
             )}
 
             {corr.stock.length > 0 && (
@@ -939,6 +989,12 @@ export default function ComprobanteUnificado({ comp, items, proveedor, cuit, pro
               <ul className="space-y-1 text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                 {corr.bloqueos.map((b, i) => <li key={i}>{b}</li>)}
               </ul>
+            )}
+            {corr.faltanRenglones && (
+              <button type="button" onClick={irARenglones}
+                className="min-h-11 w-full rounded-lg border border-neutral-900 px-4 py-2 font-semibold hover:bg-hover touch-manipulation dark:border-neutral-100">
+                Cargar los renglones
+              </button>
             )}
 
             <label className="block">

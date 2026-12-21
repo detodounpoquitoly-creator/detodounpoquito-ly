@@ -1,13 +1,56 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Camera, ExternalLink, FolderOpen, HardDrive } from "lucide-react";
 import CargarLista from "../proveedores/cargar-lista";
 import DriveElegir, { type ArchivoDriveElegido } from "./drive-elegir";
 import CamaraDocumento from "./camara-documento";
 
 type Prov = { id_proveedor: number; razon_social: string };
+export type ReglaEfecto = { id_proveedor: number; tipo_comprobante: string; accion_cta_cte: string | null; accion_stock: string | null; accion_costo: string | null };
+type Accion = "suma" | "resta" | "sin_accion";
+type Efectos = { cta: Accion; stock: Accion; costo: Accion };
+type CampoEfecto = keyof Efectos;
+
+// Nombres de los tipos para los botones (los que no estén acá se muestran con guiones como espacios).
+const NOMBRE_TIPO: Record<string, string> = {
+  FACTURA_A: "Factura A", FACTURA_C: "Factura C", FACTURA_X: "Factura X", COMPROBANTE_X: "Comprobante X",
+  NOTA_CREDITO_A: "Nota de crédito A", NOTA_CREDITO_X: "Nota de crédito X", NOTA_DEBITO_A: "Nota de débito A",
+  REMITO: "Remito", TRANSFERENCIA: "Transferencia", RECIBO: "Recibo", PEDIDO: "Pedido",
+};
+const ORDEN_TIPO = Object.keys(NOMBRE_TIPO);
+const nombreTipo = (t: string) => NOMBRE_TIPO[t] ?? t.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+// Sin regla, la dirección sale del tipo: notas de crédito, recibos y transferencias restan.
+const restaPorTipo = (t: string) => /NOTA_CREDITO|RECIBO|TRANSFERENCIA|PAGO/i.test(t);
+const accion = (v: string | null | undefined): Accion => (v === "suma" || v === "resta" ? v : "sin_accion");
+const TEXTO_EFECTO: Record<CampoEfecto, { titulo: string; suma: string; resta: string; no: string }> = {
+  cta: { titulo: "Cuenta corriente", suma: "Suma deuda", resta: "Resta deuda", no: "No imputa" },
+  stock: { titulo: "Stock", suma: "Suma stock", resta: "Resta stock", no: "No mueve" },
+  costo: { titulo: "Costo", suma: "Aplica costo", resta: "Aplica costo", no: "No aplica" },
+};
+
+// Fotos: se achican antes de subirlas (lado mayor 2000 px, JPEG 85%). Se leen igual de bien y no pasan
+// el límite de los lectores (Groq rechaza imágenes de más de 4 MB). Los PDF no se tocan.
+const LADO_MAX = 2000;
+async function achicarFoto(f: File): Promise<File> {
+  if (!f.type.startsWith("image/") || f.type === "image/gif") return f;
+  try {
+    const bmp = await createImageBitmap(f);
+    const escala = Math.min(1, LADO_MAX / Math.max(bmp.width, bmp.height));
+    if (escala === 1 && f.size <= 1_500_000) { bmp.close(); return f; }
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * escala);
+    c.height = Math.round(bmp.height * escala);
+    const ctx = c.getContext("2d");
+    if (!ctx) { bmp.close(); return f; }
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.85));
+    if (!blob || blob.size >= f.size) return f;
+    return new File([blob], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch { return f; }
+}
 
 // Artefacto «LISTAS» (Google Apps Script): la app completa de 5 pasos (OCR, mapeo de columnas, staging,
 // edición y alta) cuando se quiere trabajar fuera del Tablero. Se abre en otra pestaña.
@@ -31,8 +74,11 @@ export default function CargaDocumentos({
   origenInicial,
   tipoInicial,
   proveedorInicial = "",
+  reglas = [],
 }: {
   proveedores: Prov[];
+  // Regla de efectos por proveedor + tipo: precarga cuenta, stock y costo del bloque 4.
+  reglas?: ReglaEfecto[];
   // Elección hecha desde el tablero o la URL: resalta cámara, archivo o Drive y precarga tipo/proveedor.
   origenInicial?: "camara" | "archivo" | "drive";
   tipoInicial?: "comprobante" | "lista";
@@ -57,6 +103,47 @@ export default function CargaDocumentos({
   const [textoLista, setTextoLista] = useState("");
   const [ivaLista, setIvaLista] = useState<boolean | null>(null);
   const [fechaLista, setFechaLista] = useState<string | null>(null);
+  // 4 · Efectos: tipo elegido ("" = lo decide la lectura automática) y efectos precargados con la regla.
+  const [tipoComp, setTipoComp] = useState("");
+  const [efectos, setEfectos] = useState<Efectos | null>(null);
+  // Apagar algo que la regla tiene prendido pide confirmación (para no perder stock por un toque).
+  const [confirmarApagar, setConfirmarApagar] = useState<CampoEfecto | null>(null);
+  const reglasProv = useMemo(() => reglas.filter((r) => String(r.id_proveedor) === prov), [reglas, prov]);
+  const tiposProv = useMemo(() => [...new Set(reglasProv.map((r) => r.tipo_comprobante))]
+    .sort((a, b) => (ORDEN_TIPO.indexOf(a) + 1 || 99) - (ORDEN_TIPO.indexOf(b) + 1 || 99)), [reglasProv]);
+  const reglaTipo = useMemo(() => reglasProv.find((r) => r.tipo_comprobante === tipoComp) ?? null, [reglasProv, tipoComp]);
+  const sugeridos: Efectos | null = useMemo(() => (tipoComp
+    ? { cta: accion(reglaTipo?.accion_cta_cte), stock: accion(reglaTipo?.accion_stock), costo: reglaTipo?.accion_costo === "suma" ? "suma" : "sin_accion" }
+    : null), [tipoComp, reglaTipo]);
+
+  function elegirProv(v: string) {
+    setProv(v); setTipoComp(""); setEfectos(null); setConfirmarApagar(null);
+  }
+  function elegirTipoComp(t: string) {
+    setConfirmarApagar(null);
+    if (!t || t === tipoComp) { setTipoComp(""); setEfectos(null); return; }
+    const r = reglasProv.find((x) => x.tipo_comprobante === t);
+    setTipoComp(t);
+    setEfectos({ cta: accion(r?.accion_cta_cte), stock: accion(r?.accion_stock), costo: r?.accion_costo === "suma" ? "suma" : "sin_accion" });
+  }
+  // Prender: con la dirección de la regla o, sin regla, la del tipo. Apagar lo que la regla prende: pide «¿seguro?».
+  function tocarEfecto(campo: CampoEfecto, prender: boolean) {
+    if (!efectos) return;
+    if (!prender && efectos[campo] !== "sin_accion" && sugeridos && sugeridos[campo] !== "sin_accion") {
+      setConfirmarApagar(campo); return;
+    }
+    const dir: Accion = campo === "costo" ? "suma" : (sugeridos && sugeridos[campo] !== "sin_accion" ? sugeridos[campo] : (restaPorTipo(tipoComp) ? "resta" : "suma"));
+    setEfectos({ ...efectos, [campo]: prender ? dir : "sin_accion" });
+    setConfirmarApagar(null);
+  }
+  function apagarConfirmado() {
+    if (!efectos || !confirmarApagar) return;
+    setEfectos({ ...efectos, [confirmarApagar]: "sin_accion" });
+    setConfirmarApagar(null);
+  }
+  const elegidos = tipoComp && efectos ? { tipo_comprobante: tipoComp, efectos } : {};
+  const sinRenglones = !!efectos && efectos.stock === "sin_accion" && efectos.costo === "sin_accion";
+
   // Explorador de Drive (solo comprobantes: una lista se carga desde el archivo).
   const [driveAbierto, setDriveAbierto] = useState(origenInicial === "drive");
 
@@ -68,14 +155,19 @@ export default function CargaDocumentos({
     } catch { return null; }
   }
 
-  async function elegir(f: File | null) {
+  // Hash del archivo tal como llegó (antes de achicarlo): es el que detecta el mismo documento cargado de nuevo.
+  const [hashOriginal, setHashOriginal] = useState<string | null>(null);
+
+  async function elegir(original: File | null) {
     setMsg("");
     setDriveElegido(null);
     setYaCargado(null);
+    const hash = original ? await hashDe(original) : null;
+    setHashOriginal(hash);
+    const f = original ? await achicarFoto(original) : null;
     setFile(f);
     if (preview) URL.revokeObjectURL(preview);
     setPreview(f && f.type.startsWith("image/") ? URL.createObjectURL(f) : null);
-    const hash = f ? await hashDe(f) : null;
     if (!hash) return;
     // Solo avisa si la ruta de control respondió (si falta la migración, sigue sin bloquear).
     try {
@@ -133,10 +225,10 @@ export default function CargaDocumentos({
       const upData = await up.json().catch(() => ({}));
       if (!up.ok) { setMsg(upData.error ?? "No se pudo subir el archivo"); return; }
 
-      const hash = await hashDe(file);
+      const hash = hashOriginal ?? await hashDe(file);
       const r = await fetch("/api/admin/comprobantes/borrador", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_proveedor: Number(prov), imagen_path: upData.path, ...(hash ? { hash_archivo: hash } : {}) }),
+        body: JSON.stringify({ id_proveedor: Number(prov), imagen_path: upData.path, ...(hash ? { hash_archivo: hash } : {}), ...elegidos }),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) { setMsg(data.error ?? "No se pudo crear el borrador"); return; }
@@ -150,7 +242,10 @@ export default function CargaDocumentos({
   // Si el comprobante ya existía (duplicado), se borra este borrador vacío y se abre el original.
   async function leerYAbrir(idComp: number) {
     setMsg("Leyendo el documento…");
-    const lec = await fetch(`/api/admin/comprobantes/${idComp}/extraer`, { method: "POST" });
+    const lec = await fetch(`/api/admin/comprobantes/${idComp}/extraer`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mantener: !!tipoComp }),
+    });
     const lecData = await lec.json().catch(() => ({}));
     if (lec.ok && lecData.documento === "lista") {
       setMsg("El documento es una lista de precios: usá el tipo \"Lista de precios\".");
@@ -181,7 +276,7 @@ export default function CargaDocumentos({
     try {
       const r = await fetch("/api/admin/comprobantes/desde-drive", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_proveedor: Number(prov), id_archivo_drive: archivo.id }),
+        body: JSON.stringify({ id_proveedor: Number(prov), id_archivo_drive: archivo.id, ...elegidos }),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) { setMsg(data.error ?? "No se pudo crear el borrador desde Drive"); return; }
@@ -294,7 +389,7 @@ export default function CargaDocumentos({
       <section className="space-y-2">
         <label className="block">
           <span className={PASO}>3 · Proveedor</span>
-          <select value={prov} onChange={(e) => setProv(e.target.value)}
+          <select value={prov} onChange={(e) => elegirProv(e.target.value)}
             className="mt-2 w-full rounded-2xl border border-neutral-300 bg-white px-3 py-3 text-base text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100">
             <option value="">Elegí el proveedor</option>
             {proveedores.map((p) => <option key={p.id_proveedor} value={p.id_proveedor}>{p.razon_social}</option>)}
@@ -303,14 +398,79 @@ export default function CargaDocumentos({
         {!prov && <p className="text-xs text-neutral-500 dark:text-neutral-400">Se puede elegir después, pero hace falta para crear el borrador.</p>}
       </section>
 
-      {/* 4 · Efectos: opcionales. No se cargan acá; el comprobante los muestra antes de aplicar. */}
-      <section className="space-y-1 rounded-2xl border border-dashed border-neutral-300 p-4 dark:border-neutral-700">
-        <p className={PASO}>4 · Efectos (opcional)</p>
-        <p className="text-sm text-neutral-600 dark:text-neutral-300">
-          Cuenta corriente, stock y costo arrancan con la regla del proveedor para ese tipo. No hace falta tocar nada acá:
-          si querés cambiarlos, se hace en el comprobante antes de aplicar.
-        </p>
-      </section>
+      {/* 4 · Efectos: precargados con la regla del proveedor para el tipo elegido; se toca solo la excepción. */}
+      {tipo === "comprobante" && (
+        <section className="space-y-3">
+          <p className={PASO}>4 · Tipo y efectos</p>
+          {!prov ? (
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">Elegí el proveedor para ver sus tipos y efectos.</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={!tipoComp} onClick={() => elegirTipoComp("")}
+                  className={`min-h-12 rounded-2xl border px-4 py-2 text-sm font-bold touch-manipulation ${!tipoComp ? ELEGIDA : NORMAL}`}>
+                  Que lo lea el sistema
+                </button>
+                {tiposProv.map((t) => (
+                  <button key={t} type="button" aria-pressed={tipoComp === t} onClick={() => elegirTipoComp(t)}
+                    className={`min-h-12 rounded-2xl border px-4 py-2 text-sm font-bold touch-manipulation ${tipoComp === t ? ELEGIDA : NORMAL}`}>
+                    {nombreTipo(t)}
+                  </button>
+                ))}
+              </div>
+              {!tipoComp && (
+                <p className="text-sm text-neutral-600 dark:text-neutral-300">
+                  {tiposProv.length
+                    ? "Si elegís el tipo, los efectos se precargan con la regla del proveedor y podés cambiar la excepción."
+                    : "Este proveedor no tiene reglas de efectos: el tipo y los efectos los toma la lectura y los ves en el comprobante."}
+                </p>
+              )}
+              {tipoComp && efectos && (
+                <div className="space-y-2">
+                  {(["cta", "stock", "costo"] as CampoEfecto[]).map((campo) => {
+                    const t = TEXTO_EFECTO[campo];
+                    const prendido = efectos[campo] !== "sin_accion";
+                    const dirSi: Accion = prendido ? efectos[campo]
+                      : sugeridos && sugeridos[campo] !== "sin_accion" ? sugeridos[campo]
+                      : campo !== "costo" && restaPorTipo(tipoComp) ? "resta" : "suma";
+                    const textoSi = dirSi === "resta" ? t.resta : t.suma;
+                    const distinto = sugeridos && efectos[campo] !== sugeridos[campo];
+                    return (
+                      <div key={campo} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
+                        <span className="text-sm font-semibold">
+                          {t.titulo}
+                          {distinto && <span className="ml-2 text-xs font-normal text-neutral-500 dark:text-neutral-400">(cambiado: la regla dice {sugeridos && sugeridos[campo] === "sin_accion" ? t.no.toLowerCase() : (sugeridos && sugeridos[campo] === "resta" ? t.resta : t.suma).toLowerCase()})</span>}
+                        </span>
+                        <button type="button" aria-pressed={prendido} onClick={() => tocarEfecto(campo, true)}
+                          className={`min-h-12 min-w-32 rounded-xl border px-3 py-2 text-sm font-bold touch-manipulation ${prendido ? ELEGIDA : NORMAL}`}>
+                          {textoSi}
+                        </button>
+                        <button type="button" aria-pressed={!prendido} onClick={() => tocarEfecto(campo, false)}
+                          className={`min-h-12 min-w-28 rounded-xl border px-3 py-2 text-sm font-bold touch-manipulation ${!prendido ? ELEGIDA : NORMAL}`}>
+                          {t.no}
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {confirmarApagar && (
+                    <div role="alertdialog" className="flex flex-wrap items-center gap-2 rounded-2xl border border-neutral-900 bg-neutral-100 p-3 text-sm dark:border-neutral-100 dark:bg-neutral-800">
+                      <span className="min-w-0 flex-1 font-semibold">
+                        {`Esta ${nombreTipo(tipoComp).toLowerCase()} normalmente ${sugeridos?.[confirmarApagar] === "resta" ? TEXTO_EFECTO[confirmarApagar].resta.toLowerCase() : TEXTO_EFECTO[confirmarApagar].suma.toLowerCase()}. ¿Seguro que lo apagás?`}
+                      </span>
+                      <button type="button" onClick={apagarConfirmado} className="min-h-11 rounded-xl bg-neutral-900 px-4 py-2 font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900 touch-manipulation">Sí, apagar</button>
+                      <button type="button" onClick={() => setConfirmarApagar(null)} className={CHIP}>No, dejarlo</button>
+                    </div>
+                  )}
+                  {!reglaTipo && <p className="text-xs text-neutral-500 dark:text-neutral-400">Sin regla para este tipo: elegí los efectos a mano.</p>}
+                  {sinRenglones && (
+                    <p className="text-sm text-neutral-600 dark:text-neutral-300">Sin stock ni costo: el comprobante pide solo fecha, número y total, sin renglones.</p>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
 
       {/* Acción: siempre disponible; si falta algo, el mensaje dice qué. */}
       {tipo === "comprobante" ? (

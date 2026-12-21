@@ -158,8 +158,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .select("saldo_deuda").eq("id_proveedor", c.id_proveedor).maybeSingle();
   const saldoActual = r2(Number(cuenta?.saldo_deuda ?? 0));
   let cuentaPrevia: { antes: number; despues: number; signo: number } | null = null;
-  if (prop.ctaCte !== actual.ctaCte) {
-    const despues = prop.ctaCte ? r2(saldoActual + signo * total) : r2(saldoActual - ctaNeto);
+  // Cambio de signo con la cuenta ya aplicada (ej. quedó sumando y era resta): se deshace y se vuelve a
+  // aplicar con el signo nuevo en un solo paso.
+  const daVuelta = prop.ctaCte && actual.ctaCte && Math.sign(ctaNeto) !== signo;
+  if (prop.ctaCte !== actual.ctaCte || daVuelta) {
+    const despues = prop.ctaCte ? r2(saldoActual - (daVuelta ? ctaNeto : 0) + signo * total) : r2(saldoActual - ctaNeto);
     cuentaPrevia = { antes: saldoActual, despues, signo };
   }
 
@@ -267,11 +270,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (prop.ctaCte && !actual.ctaCte && !(total > 0)) {
     bloqueos.push("El comprobante no tiene total: no se puede imputar a la cuenta corriente.");
   }
-  if (prop.stock && !actual.stock && activos.length === 0) {
-    bloqueos.push("Este comprobante no tiene renglones cargados: el stock no se puede mover. Poné Stock en «No mueve stock» para seguir con el resto.");
-  }
-  if (prop.stock && !actual.stock && sinProducto.length > 0) {
+  const vinculados = activos.filter((f) => f.id_producto);
+  let faltanRenglones = false;
+  if (prop.stock && !actual.stock && vinculados.length === 0) {
+    faltanRenglones = true;
+    bloqueos.push(activos.length === 0
+      ? "Faltan renglones para sumar stock: este comprobante no tiene renglones cargados."
+      : "Faltan renglones para sumar stock: ningún renglón está vinculado a un producto.");
+  } else if (prop.stock && !actual.stock && sinProducto.length > 0) {
+    faltanRenglones = true;
     bloqueos.push("Para mover stock, todos los renglones del comprobante tienen que estar vinculados a un producto.");
+  }
+  if (prop.costo && !actual.costo && !esNota(tipo) && vinculados.length === 0) {
+    faltanRenglones = true;
+    bloqueos.push("Faltan renglones para aplicar el costo: no hay renglones vinculados a un producto.");
+  }
+  if (daVuelta) {
+    avisos.push(`La cuenta ya estaba aplicada ${ctaNeto > 0 ? "sumando" : "restando"} deuda: se deshace y se vuelve a aplicar ${signo > 0 ? "sumando" : "restando"}.`);
   }
   if (prop.ctaCte && !actual.ctaCte && (accionCta === "suma" || accionCta === "resta") && ctaAccionProp !== accionCta) {
     avisos.push(`La regla de este proveedor sugiere “${accionCta}” para la cuenta, pero elegiste “${ctaAccionProp}” para ESTE comprobante: manda tu elección.`);
@@ -303,6 +318,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       avisos,
       bloqueado: bloqueos.length > 0,
       bloqueos,
+      faltanRenglones,
     });
   }
 
@@ -339,8 +355,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const res = (r.data ?? {}) as Record<string, unknown>;
   const pasos: string[] = [];
-  if (Number(res.cuenta_aplicada ?? 0) > 0) pasos.push("Cuenta corriente imputada.");
-  if (Number(res.cuenta_revertida ?? 0) > 0) pasos.push("Cuenta corriente deshecha.");
+  if (Number(res.cuenta_aplicada ?? 0) > 0 && !(Number(res.cuenta_revertida ?? 0) > 0)) pasos.push("Cuenta corriente imputada.");
+  if (Number(res.cuenta_revertida ?? 0) > 0 && Number(res.cuenta_aplicada ?? 0) > 0) pasos.push("Cuenta corriente dada vuelta (se deshizo y se aplicó con el signo nuevo).");
+  else if (Number(res.cuenta_revertida ?? 0) > 0) pasos.push("Cuenta corriente deshecha.");
   if (Number(res.stock_aplicados ?? 0) > 0) pasos.push(`Stock sumado en ${res.stock_aplicados} producto(s).`);
   if (Number(res.stock_revertidos ?? 0) > 0) pasos.push(`Stock revertido en ${res.stock_revertidos} producto(s).`);
   if (Number(res.stock_ya_estaban ?? 0) > 0) pasos.push(`${res.stock_ya_estaban} producto(s) ya tenían su stock aplicado.`);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { usuarioActual } from "@/lib/supabase/server";
+import { camposCarga } from "@/lib/efectos-carga";
 
 // Crea un comprobante en estado BORRADOR con la imagen ya subida.
 // El número provisorio se reemplaza en la pantalla unificada antes de aprobar.
@@ -9,6 +10,8 @@ export async function POST(req: NextRequest) {
   if (rol !== "administrador") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
 
   const body = await req.json().catch(() => null) as { id_proveedor?: number; imagen_path?: string; hash_archivo?: string } | null;
+  // Tipo y efectos elegidos en la carga (opcional): si vienen, mandan sobre la lectura automática.
+  const elegidos = camposCarga(body);
   const idProveedor = Number(body?.id_proveedor);
   if (!Number.isInteger(idProveedor) || idProveedor <= 0) return NextResponse.json({ error: "Elegí un proveedor" }, { status: 400 });
   const hash = typeof body?.hash_archivo === "string" && /^[a-f0-9]{64}$/i.test(body.hash_archivo) ? body.hash_archivo.toLowerCase() : null;
@@ -21,6 +24,7 @@ export async function POST(req: NextRequest) {
     fecha_comprobante: hoy,
     estado: "BORRADOR",
     usuario_responsable: (nombre || user.email || "admin").slice(0, 150),
+    ...(elegidos ?? {}),
   };
 
   // Se agregan imagen y hash si vinieron; si la base todavía no tiene alguna columna, se saca

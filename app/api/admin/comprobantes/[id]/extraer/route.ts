@@ -99,6 +99,9 @@ async function conGroqTexto(clave: string, textoDoc: string): Promise<RespuestaL
 // Groq con la imagen (API compatible con OpenAI). Los PDF no van por acá: Groq no los acepta como imagen.
 // Prueba los modelos de visión en orden (algunos fueron retirados: 400/404 → siguiente).
 async function conGroqVision(clave: string, media: string, b64: string): Promise<RespuestaLector> {
+  // Groq rechaza las imágenes en base64 de más de 4 MB («Request too large»): no se manda y sigue otro lector.
+  // La pantalla de carga ya achica las fotos; esto cubre archivos viejos o traídos de Drive.
+  if (b64.length > 3_900_000) return { error: "Groq visión: la imagen es muy pesada para Groq, sigue otro lector" };
   let ultimo = "";
   const fallosVision: string[] = [];
   for (const modelo of MODELOS_GROQ_VISION) {
@@ -203,10 +206,15 @@ async function conAnthropic(apiKey: string, media: string, b64: string): Promise
   return texto ? { texto } : { error: "Anthropic no devolvió texto" };
 }
 
-export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { user, rol, sb } = await usuarioActual();
   if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
   if (rol !== "administrador") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+
+  // «mantener»: el tipo y los efectos se eligieron en la carga (bloque 4): la lectura no los pisa.
+  let cuerpo: { mantener?: boolean } | null = null;
+  try { cuerpo = (await req.json()) as { mantener?: boolean } | null; } catch { /* sin cuerpo */ }
+  const mantener = cuerpo?.mantener === true;
 
   // Lectores disponibles: Groq (clave del entorno), Gemini (directo o Edge Function) y Anthropic.
   const groqKey = claveGroq();
@@ -320,23 +328,30 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   if (cuitDoc && cuitProv && cuitDoc !== cuitProv) avisos.push(`El CUIT del documento (${cuitDoc}) no coincide con el del proveedor elegido (${cuitProv}).`);
   if (lec.calidad && lec.calidad !== "buena") avisos.push(`Calidad ${lec.calidad}: revisá los datos${lec.observaciones ? ` (${lec.observaciones})` : ""}.`);
 
-  // 4) Efectos desde la regla del proveedor para ese tipo.
+  // 4) Efectos desde la regla del proveedor para ese tipo (salvo que se hayan elegido en la carga).
   let efectos: { cta: boolean; stock: boolean; costo: boolean } | null = null;
-  if (tipo) {
+  let efectosRegla: { efecto_cta_cte: string; efecto_stock: string; efecto_costo: string } | null = null;
+  if (mantener) {
+    if (tipo && tipo !== comp.tipo_comprobante) avisos.push(`El documento parece ${tipo.replace(/_/g, " ")}, pero se cargó como ${String(comp.tipo_comprobante).replace(/_/g, " ")}: quedó lo que elegiste.`);
+  } else if (tipo) {
     const { data: regla } = await sb.from("regla_impacto_proveedor").select("accion_cta_cte,accion_stock,accion_costo")
       .eq("id_proveedor", comp.id_proveedor).eq("tipo_comprobante", tipo).maybeSingle();
     if (regla && regla.accion_cta_cte != null) {
       efectos = { cta: regla.accion_cta_cte !== "sin_accion", stock: regla.accion_stock !== "sin_accion", costo: regla.accion_costo !== "sin_accion" };
+      // Se escriben también los efecto_*: si no, el borrador conserva los del tipo provisorio (FACTURA_A)
+      // y las tildes muestran la regla equivocada.
+      efectosRegla = { efecto_cta_cte: regla.accion_cta_cte, efecto_stock: regla.accion_stock ?? "sin_accion", efecto_costo: regla.accion_costo ?? "sin_accion" };
     } else avisos.push("No hay regla de efectos para este proveedor y tipo: elegilos a mano.");
   }
 
   // 5) Guardar la cabecera (solo lo que se pudo leer).
   const cab: Record<string, unknown> = { subtotal, total_iva: iva, total_percepciones: perc, total_comprobante: total };
   if (ret > 0) cab.retenciones = ret;
-  if (tipo) cab.tipo_comprobante = tipo;
+  if (tipo && !mantener) cab.tipo_comprobante = tipo;
   if (numero) cab.numero_comprobante = numero;
   if (fecha) cab.fecha_comprobante = fecha;
   if (efectos) Object.assign(cab, { imputa_cta_cte: efectos.cta, imputa_stock: efectos.stock, imputa_costo: efectos.costo });
+  if (efectosRegla) Object.assign(cab, efectosRegla);
   const up = await sb.from("comprobantes_compra").update(cab).eq("id_comprobante", idComp);
   if (up.error) {
     // Factura repetida: lo bloquea el trigger (23505 o el control por número) aunque ya esté aprobada.

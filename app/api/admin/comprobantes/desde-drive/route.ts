@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
+import { camposCarga } from "@/lib/efectos-carga";
 import { usuarioActual } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { descargarArchivo, metadatosArchivo } from "@/lib/google-drive";
@@ -68,6 +69,7 @@ export async function POST(req: NextRequest) {
       imagen_path: path,
       id_archivo_drive: idArchivo,
       hash_archivo: hash,
+      ...(camposCarga(body) ?? {}),
     };
     let ins = await admin.from("comprobantes_compra").insert(base).select("id_comprobante").single();
     // Tolerancia si falta una columna nueva en algún entorno (el archivo igual queda subido):

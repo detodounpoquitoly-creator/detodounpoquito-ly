@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { usuarioActual } from "@/lib/supabase/server";
-import CargaDocumentos from "@/app/panel/cargadedocumentos/carga-documentos";
+import CargaDocumentos, { type ReglaEfecto } from "@/app/panel/cargadedocumentos/carga-documentos";
 import BorrarBorrador from "@/app/panel/cargadedocumentos/borrar-borrador";
 
 export const metadata = { title: "Cargar comprobantes | De Todo Un Poquito" };
 
 // Pantalla única para cargar comprobantes y listas (desde el tablero y desde el panel).
-// Orden: tipo de documento, foto o archivo, proveedor y efectos (opcional).
+// Orden: tipo de documento, foto o archivo, proveedor y efectos (precargados con la regla del proveedor).
 export default async function Page({ searchParams }: { searchParams: Promise<{ origen?: string; tipo?: string; proveedor?: string }> }) {
   const { user, rol, sb } = await usuarioActual();
   if (!user) redirect("/login?next=/cargadedocumentos");
@@ -18,9 +18,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   const tipoInicial = sp.tipo === "lista" ? "lista" : sp.tipo === "comprobante" ? "comprobante" : undefined;
   const proveedorInicial = sp.proveedor && /^\d+$/.test(sp.proveedor) ? sp.proveedor : "";
 
-  const [{ data: provs }, { data: borradores }] = await Promise.all([
+  const [{ data: provs }, { data: borradores }, { data: reglas }] = await Promise.all([
     sb.from("proveedores").select("id_proveedor,razon_social").order("razon_social"),
     sb.from("comprobantes_compra").select("id_comprobante,fecha_comprobante,id_proveedor,numero_comprobante").eq("estado", "BORRADOR").order("id_comprobante", { ascending: false }).limit(20),
+    // Regla de efectos por proveedor + tipo: precarga el bloque «4 · Efectos».
+    sb.from("regla_impacto_proveedor").select("id_proveedor,tipo_comprobante,accion_cta_cte,accion_stock,accion_costo"),
   ]);
 
   const nombreProv = new Map((provs ?? []).map((p) => [p.id_proveedor, p.razon_social]));
@@ -45,6 +47,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         origenInicial={origenInicial}
         tipoInicial={tipoInicial}
         proveedorInicial={proveedorInicial}
+        reglas={(reglas ?? []) as ReglaEfecto[]}
       />
 
       <section className="space-y-3">
