@@ -25,7 +25,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     { key: "drive", href: "/panel/drive", label: "Drive", icon: HardDrive, show: puede(rol, permisos, "drive") },
     { key: "propuestas", href: "/panel/propuestas", label: "Propuestas de compra $", icon: ClipboardList, show: puede(rol, permisos, "propuestas") },
     { key: "costos", href: "/panel/ingreso/costos", label: "Costos de comprobantes", icon: Receipt, show: admin },
-    { key: "cargar_documentos", href: "/panel/cargadedocumentos", label: "Cargar documentos", icon: Camera, show: admin },
+    { key: "cargar_documentos", href: "/cargadedocumentos", label: "Cargar documentos", icon: Camera, show: admin },
     { key: "comprobantes", href: "/panel/ingreso/comprobantes", label: "Comprobantes", icon: FileText, show: admin },
     { key: "stock_rapido", href: "/panel/stock-rapido", label: "Stock rápido", icon: PackageCheck, show: admin || permisos.includes("productos.stock") },
     { key: "laboratorio", href: "/panel/laboratorio", label: "Laboratorio", icon: FlaskConical, show: admin },

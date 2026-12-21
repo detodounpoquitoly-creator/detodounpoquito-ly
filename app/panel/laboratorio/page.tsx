@@ -12,7 +12,7 @@ const MENU: Item[] = [
   { href: "/panel/asistente", titulo: "Asistente", detalle: "Asistente del panel." },
   { href: "/panel/ayuda", titulo: "Ayuda", detalle: "Guía de uso del panel." },
   { href: "/panel/apariencia", titulo: "Apariencia", detalle: "Colores, imágenes y aspecto de la tienda." },
-  { href: "/panel/cargadedocumentos", titulo: "Cargar documentos", detalle: "Carga manual de comprobantes y listas." },
+  { href: "/cargadedocumentos", titulo: "Cargar documentos", detalle: "Carga manual de comprobantes y listas." },
   { href: "/panel/ingreso/costos", titulo: "Costos de comprobantes", detalle: "Comparar costos de comprobantes contra el costo actual." },
   { href: "/panel/productos", titulo: "Producto venta", detalle: "Vista vieja de productos y precios." },
   { href: "/panel/propuestas", titulo: "Propuestas de compra $", detalle: "Propuestas de compra a proveedores." },
